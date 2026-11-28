@@ -14,6 +14,30 @@
   // 1.5.6: 1–2 RR anomali su un ritmo per il resto regolare (≥ 70% degli RR entro ± 12% della mediana) = più probabile
   // un QRS perso/in più nella lettura (o un'extrasistole) che un ritmo irregolare: non rende il ritmo «non classificato»
   function rrOutliers(R) { if (!R || !R.rr || R.rr.length < 5) return null; const v = R.rr.slice().sort((a, b) => a - b), md = v[v.length >> 1]; const inl = R.rr.filter(x => Math.abs(x - md) <= md * 0.12).length; return inl / R.rr.length >= 0.7 ? R.rr.filter(x => Math.abs(x - md) > md * 0.12) : null; }
+  /* 1.5.7 – FIBRILLAZIONE ATRIALE DAGLI RR (segnalazione di Cimox 28/11: FA a risposta rapida evidente letta come
+     «ritmo non classificato»). Senza P coerenti, RR «irregolarmente irregolari»: ≥ 7 RR, nRMSSD (RMSSD / RR medio)
+     ≥ 0,08, ≥ 50% delle differenze successive > 50 ms (pNN50), meno del 70% degli RR entro ± 12% della mediana e
+     irregolarità NON spiegata da un battito perso (RR ≈ 2×) o in più (coppia di RR corti che sommati danno ≈ 1×).
+     Riferimenti per gli indici di irregolarità RR nella rilevazione automatica della FA: Dash S et al. Ann Biomed
+     Eng 2009 (RMSSD normalizzato, turning point ratio, entropia); ESC 2024 FA (diagnosi su ECG a 12 derivazioni:
+     RR irregolarmente irregolari e assenza di onde P distinte). */
+  function afLike(R) {
+    if (!R || !R.rr || R.rr.length < 7 || R.pPresenti) return null;
+    const rr = R.rr, n = rr.length, mean = rr.reduce((a, b) => a + b, 0) / n;
+    const v = rr.slice().sort((a, b) => a - b), md = v[n >> 1];
+    const d = []; for (let i = 1; i < n; i++) d.push(rr[i] - rr[i - 1]);
+    const rmssd = Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length), nrmssd = rmssd / mean;
+    const pnn50 = d.filter(x => Math.abs(x) > 50).length / d.length;
+    const inl = rr.filter(x => Math.abs(x - md) <= md * 0.12).length / n;
+    // battito perso (≈ 2× mediana) o QRS in più (due RR corti consecutivi che sommati ≈ mediana)
+    let spieg = 0; for (let i = 0; i < n; i++) { const x = rr[i]; if (Math.abs(x - md) <= md * 0.12 || Math.abs(x - 2 * md) <= md * 0.15) spieg++; else if (i + 1 < n && (Math.abs(x + rr[i + 1] - md) <= md * 0.15 || (x < md && Math.abs(x + rr[i + 1] - 2 * md) <= md * 0.12))) { spieg += 2; i++; } } // + extrasistole con pausa compensatoria (corto + lungo ≈ 2×)
+    const spiegati = spieg / n >= 0.85;
+    // bigeminismo (corto-lungo alternati regolari) = extrasistoli, non FA
+    let alt = 0; for (let i = 1; i < d.length; i++) if (d[i] * d[i - 1] < 0 && Math.abs(Math.abs(d[i]) - Math.abs(d[i - 1])) < 0.3 * Math.max(Math.abs(d[i]), Math.abs(d[i - 1]))) alt++;
+    const bigem = d.length >= 4 && alt / (d.length - 1) >= 0.8;
+    const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && inl < 0.7 && !spiegati && !bigem;
+    return ok ? { nrmssd: Math.round(nrmssd * 100) / 100, pnn50: Math.round(pnn50 * 100), min: v[0], max: v[n - 1], n } : null;
+  }
   function isIrregular(R) { if (!(R && R.rr && R.rr.length >= 3 && R.rrVar > Math.max(120, 0.15 * R.rrMean))) return false; const o = R.pPresenti ? rrOutliers(R) : null; return !(o && o.length <= 2); } // solo con P coerenti (mai in FA: nessuna P)
 
   // affidabilità: 'alta' | 'media' | 'bassa' | 'insufficiente'
@@ -35,7 +59,7 @@
       if (nInc >= 4) { liv = 'bassa'; motivi.push(nInc + '/12 derivazioni incerte o non misurate'); }
     }
     const R = A.rhythm;
-    let ritmo = !R ? 'insufficiente' : (R.pPresenti && !isIrregular(R) ? (liv === 'alta' ? 'alta' : 'media') : 'bassa');
+    let ritmo = !R ? 'insufficiente' : (R.pPresenti && !isIrregular(R) ? (liv === 'alta' ? 'alta' : 'media') : afLike(R) ? 'media' : 'bassa');
     if (liv === 'insufficiente' && ritmo !== 'insufficiente') ritmo = 'bassa';
     const limb = ['I', 'II', 'III', 'aVF', 'aVL'];
     const limbOk = limb.filter(k => L[k] && L[k].R != null && !L[k].rVar && !L[k].sVar && !L[k].rLim && !L[k].sLim).length;
@@ -83,6 +107,7 @@
     opts = opts || {};
     const conf = confidence(A);
     const lowConf = {}; const stEsclusi = [];
+    delete data.asseNonProposto; delete data.autoAF;
     data.autoConf = { livello: conf.livello, motivo: conf.motivo, ritmo: conf.ritmo, asse: conf.asse };
     if (!A || !A.ok) return { lowConf, stEsclusi, conf };
     const photo = A.source === 'foto';
@@ -154,6 +179,17 @@
             if (photo) lowConf['ritmo.ondeP'] = 'P riconosciute automaticamente' + (R.pSrc && R.pSrc !== 'II' ? ' in ' + R.pSrc + ' (non in II): verifica che siano positive in II' : '');
           }
         }
+        // 1.5.7: FA proposta dagli RR irregolarmente irregolari senza P, anche se le ampiezze delle derivazioni non
+        // sono affidabili (gli RR vengono dai QRS, non dalle ampiezze; caso 17: bassi voltaggi, qualità 55)
+        { const af = afLike(R);
+          // prudenza: non con derivazioni non assegnabili o QRS largo dalla foto (caso 15 a bassa risoluzione: righe
+          // scambiate, RR spuri, QRS 188 → falsa FA)
+          const qrsW = (A.glob || {}).qrs;
+          if (af && !(photo && (A.leadsUnreliable || (A.quality && A.quality.score < 50) || (qrsW != null && qrsW >= 120)))) {
+            set('ritmo.ondeP', 'fibrillazione'); set('ritmo.regolarita', 'irregolare');
+            lowConf['ritmo.ondeP'] = 'FA proposta dalla lettura automatica: RR irregolarmente irregolari (' + Math.round(af.min) + '–' + Math.round(af.max) + ' ms, ' + af.n + ' RR) senza onde P organizzate: verifica';
+            data.autoAF = af;
+          } }
         if (R.rr && R.rr.length >= 3) { const mx = Math.max.apply(null, R.rr), md = R.rr.slice().sort((a, b) => a - b)[R.rr.length >> 1]; if (mx >= 2000 && mx >= 1.5 * md) set('ritmo.pausaMax', String(Math.round(mx))); }
       } else if (M.fc != null) set('ritmo.fc', String(M.fc));
       // 1.5.3: blocco di branca riconosciuto automaticamente (morfologia + QRS ≥ 120 ms)
@@ -175,12 +211,19 @@
       if (M.assi && M.assi.qrs != null) set('asse.gradi', String(M.assi.qrs));
       // 1.5.0: asse calcolato dalla foto sull'intero tracciato (6 periferiche, battito mediano): sulle 9 foto reali
       // scarto ≤ 4° dall'asse stampato; proposto solo con affidabilità almeno media
-      else if (photo && G.asse != null && isFinite(G.asse) && !A.leadsUnreliable && conf.asse !== 'insufficiente') { set('asse.gradi', String(Math.round(G.asse))); lowConf['asse.gradi'] = 'asse calcolato dalla foto'; }
+      else if (photo && G.asse != null && isFinite(G.asse) && !A.leadsUnreliable && conf.asse !== 'insufficiente') {
+        // 1.5.7: con QRS periferici molto piccoli (tutti < 3,2 mm picco-picco) l'asse dalla foto è instabile (caso 17:
+        // −179° / 90° a risoluzioni diverse; stampato «asse indeterminato» 95°) → non proposto
+        const amp = ['I', 'II', 'III', 'aVL', 'aVF'].map(k => A.leads[k] && A.leads[k].R != null ? (A.leads[k].R || 0) + Math.abs(A.leads[k].S || 0) : null).filter(v => v != null);
+        data.asseNonProposto = amp.length >= 3 && Math.max.apply(null, amp) < 3.2;
+        if (data.asseNonProposto) lowConf['asse.gradi'] = 'asse non proposto: QRS periferici molto piccoli (< 3 mm), calcolo instabile – misuralo nella scheda Calcoli';
+        else { set('asse.gradi', String(Math.round(G.asse))); lowConf['asse.gradi'] = 'asse calcolato dalla foto'; }
+      }
     }
     return { lowConf, stEsclusi, conf };
   }
 
-  const API = { confidence, apply, isIrregular, morphology, LEADS };
+  const API = { confidence, apply, isIrregular, morphology, afLike, LEADS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.ECGAuto = API;
 })(typeof window !== 'undefined' ? window : this);

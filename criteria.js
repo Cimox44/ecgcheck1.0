@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.5.6',
-    criteriaVersion: '2026.11.10',
+    version: '1.5.7',
+    criteriaVersion: '2026.11.11',
     lastReview: '2026-11-23',
     nextReview: '2026-11-30',
     riferimenti: [
@@ -155,7 +155,10 @@
 
     const ag = n((d.asse || {}).gradi);
     if (ag !== null) { m.asse = ag; m.asseFonte = 'inserito'; }
-    else {
+    else if (d.asseNonProposto && d.fotoDaVerificare && !Object.keys(d.asseCalc || {}).some(k => n(d.asseCalc[k]) !== null)) {
+      // 1.5.7: QRS periferici molto piccoli letti dalla foto → asse non calcolato (instabile), come «asse indeterminato»
+      m.asseFonte = 'non determinabile dalla foto (QRS periferici < 3 mm)';
+    } else {
       // 1.3.0: asse esassiale ai minimi quadrati sulle periferiche disponibili (QRS netto R − Q − S;
       // guadagno √3/2 delle aumentate), con eventuali QRS netti sovrascritti nel calcolatore dell'asse
       const ANGd = { I: 0, II: 60, III: 120, aVR: -150, aVL: -30, aVF: 90 }, ov = d.asseCalc || {};
@@ -275,8 +278,8 @@
       if (hr && hr > 100) { t = 'Fibrillazione atriale a risposta ventricolare rapida'; id = 'fa-rvr'; }
       else if (hr && hr < 60) { t = 'Fibrillazione atriale a bassa risposta ventricolare'; id = 'fa-slow'; }
       F.add(CAT.RITMO, id, t, LIV.ALTO,
-        ['Assenza di onde P organizzate, linea di base fibrillatoria, RR irregolarmente irregolari' + (hr ? ', FC media ' + r0(hr) + '/min' : '') + '.',
-          'Obiettivo controllo frequenza iniziale (lenient): FC a riposo < 110/min (ESC 2024).'],
+        (d.autoAF && !(d.manual || {})['ritmo.ondeP'] ? ['Proposta dalla lettura automatica: RR irregolarmente irregolari ' + r0(d.autoAF.min) + '–' + r0(d.autoAF.max) + ' ms su ' + d.autoAF.n + ' intervalli (RMSSD normalizzato ' + String(d.autoAF.nrmssd).replace('.', ',') + ', ' + d.autoAF.pnn50 + '% delle differenze successive > 50 ms), nessuna onda P organizzata. Verifica la linea di base (onde f) e l\'assenza di P; DD: flutter a conduzione variabile, tachicardia atriale multifocale, extrasistolia frequente, aritmia sinusale marcata con P non viste.'] : []).concat(['Assenza di onde P organizzate, linea di base fibrillatoria, RR irregolarmente irregolari' + (hr ? ', FC media ' + r0(hr) + '/min' : '') + '.',
+          'Obiettivo controllo frequenza iniziale (lenient): FC a riposo < 110/min (ESC 2024).']),
         'ESC 2024 FA', 'Valutare stabilità emodinamica, CHA2DS2-VA, anticoagulazione; nel post-cardiochirurgia FA post-operatoria (POAF) frequente.');
       if (hr && hr >= 150) F.add(CAT.RITMO, 'fa-150', 'Risposta ventricolare ≥ 150/min', LIV.CRIT, ['Rischio di instabilità emodinamica.'], 'ESC 2024 FA', 'Cardioversione elettrica sincronizzata se instabile.');
       return;
@@ -412,7 +415,10 @@
       // 1.5.0 (sicurezza): ritmo letto automaticamente con affidabilità bassa (onde P non riconosciute, battiti
       // persi o in più): nessuna classificazione automatica (foto 9: falso «irregolarmente irregolare»)
       ctx.ritmo = 'nc';
-      F.add(CAT.RITMO, 'ritmo-nc', 'Ritmo non classificato – lettura automatica a bassa affidabilità: verifica', LIV.MOD,
+      // 1.5.7 (richiesta di Cimox: «non voglio più vedere ritmo non classificato»): titolo descrittivo con ciò che è
+      // stato letto (regolarità, QRS, FC) e ciò che manca (onde P), invece di una formula generica
+      const qrsTxt = m.qrs !== null ? (m.qrs >= 120 ? 'a QRS largo' : 'a QRS stretto') : '';
+      F.add(CAT.RITMO, 'ritmo-nc', ('Ritmo ' + (reg === 'irregolare' ? 'irregolare' : reg === 'regolare' ? 'regolare' : '') + (qrsTxt ? ' ' + qrsTxt : '')).replace(/ +/g, ' ').trim() + ', FC ' + r0(hr) + '/min – onde P non riconosciute dalla foto: verifica', LIV.MOD,
         ['FC ' + r0(hr) + '/min dalla lettura automatica.' + (m.rrStats && m.rrStats.n > 2 ? ' RR ' + r0(m.rrStats.min) + '–' + r0(m.rrStats.max) + ' ms' + (reg === 'irregolare' ? ': variabili (battito perso/in più nella lettura? oppure FA/extrasistoli)' : '') + '.' : ''),
           'Indica le onde P (sinusali, assenti, flutter…) e la regolarità nella scheda Ritmo, oppure usa «Marca R / Marca P»: il referto si aggiorna subito.'], 'AHA/ACCF/HRS 2009');
     } else if (!P && reg === 'irregolare' && hr !== null) {

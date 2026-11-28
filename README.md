@@ -1,4 +1,4 @@
-# ECGcheck 1.5.6 — Analisi ECG assistita (PWA)
+# ECGcheck 1.5.7 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -93,6 +93,18 @@ Il **PDF esportato dall'elettrocardiografo** resta la fonte più precisa (tracci
 - `criteria.js → META.version / criteriaVersion / lastReview / nextReview`: alla scadenza l'app mostra un
   avviso e, se autorizzata, una notifica.
 - Ogni revisione: aggiorna i file, incrementa `VERSION` in `sw.js`, nota nel registro modifiche (Info).
+
+## Aggiornamento 1.5.7 (28/11/2026) — fibrillazione atriale automatica
+
+| Area | 1.5.6 | 1.5.7 |
+|---|---|---|
+| FA (RR irregolarmente irregolari senza P) | «ritmo non classificato» | «Fibrillazione atriale (a risposta rapida)» proposta automaticamente con indici RR (RMSSD normalizzato, pNN50) e DD; esclusi battiti persi/in più, extrasistoli, bigeminismo |
+| Righe spurie a metà tra le righe | tolte solo con copertura < 0,75 | tolte anche con copertura < 0,9 se a metà strada |
+| Foto 3000–4000 px | a volte «griglia non visibile» | riduzione di alta qualità + nuovo tentativo ad altre risoluzioni |
+| Asse con QRS periferici < 3 mm | proposto (instabile) | non proposto («non determinabile dalla foto») |
+| Ritmo non classificabile | «Ritmo non classificato» | descrizione: regolare/irregolare, QRS, FC, cosa manca |
+
+Fonti: Hindricks/Van Gelder et al., ESC 2024 Guidelines for AF (diagnosi ECG: RR irregolarmente irregolari, assenza di onde P distinte); Dash S et al., Ann Biomed Eng 2009 (indici di irregolarità RR per la rilevazione automatica della FA).
 
 ## Aggiornamento 1.5.6 (27/11/2026) — ritmo e onde P più robusti
 

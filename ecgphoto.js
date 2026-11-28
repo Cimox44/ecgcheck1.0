@@ -871,7 +871,12 @@
         gd.filter(g => g > pxmm * 12).forEach(g => { const sup = gd.filter(o => near(o, g) || near(o, 2 * g) || near(o, 3 * g)).length; if (!best || sup > best.sup || (sup === best.sup && g > best.g)) best = { g, sup }; });
         if (best && best.sup >= 3) {
           const st = median(gd.filter(o => near(o, best.g)));
-          const keep = r => { if (r.ext.cov >= 0.75) return true; const d = Math.min.apply(null, hi.map(y => Math.abs(r.y - y))); const k = Math.max(1, Math.round(d / st)); return Math.abs(d - k * st) < st * 0.15; };
+          const keep = r => {
+            const d = Math.min.apply(null, hi.map(y => Math.abs(r.y - y))); const fr = d / st - Math.round(d / st); const off = Math.abs(fr);
+            if (d < st * 0.5 && d / st < 0.85 && d / st > 0.15 && r.ext.cov < 0.9) return false; // 1.5.7: riga a metà strada da una riga continua (caso 17: copertura 0,78–0,82)
+            if (r.ext.cov >= 0.75) return true;
+            return off < 0.15 && d >= st * 0.85;
+          };
           const drop = rows.filter(r => !keep(r));
           if (drop.length && opts_dbg) console.log('righe spurie fuori passo', st.toFixed(1), drop.map(r => Math.round(r.y)).join(','));
           if (drop.length && rows.length - drop.length >= 3) rows = rows.filter(keep);
@@ -1411,6 +1416,10 @@
       if (cons && Math.abs(cons.med - m) / cons.med > 0.08) {
         warnings.push('FC: la riga del ritmo (' + Math.round(60000 / m) + '/min) non concorda con i QRS sincroni delle altre derivazioni (' + Math.round(60000 / cons.med) + '/min): proposta la seconda, verificala sul tracciato.');
         m = cons.med; useRR = clean(cons.rr); if (useRR.length < 2) useRR = cons.rr;
+      } else if (cons && cons.rr.length >= 6 && useRR.length < 3) {
+        // 1.5.7: riga del ritmo con pochi QRS riconosciuti (bassi voltaggi, caso 17) → RR dai QRS sincroni di tutte le
+        // derivazioni (necessari anche per riconoscere la FA dagli RR)
+        useRR = clean(cons.rr); if (useRR.length < 2) useRR = cons.rr.slice(); m = median(useRR);
       } else if (cons && cons.rr.length >= 4 && relVar({ rr: cons.rr }) <= 0.12 && (relVar({ rr: useRR }) > 0.15 || useRR.some(v => Math.abs(v - cons.med) > cons.med * 0.25))) {
         // 1.5.6: riga del ritmo irregolare ma QRS sincroni regolari → battito perso/in più nella riga del ritmo
         useRR = clean(cons.rr); if (useRR.length < 2) useRR = cons.rr;
@@ -1532,12 +1541,22 @@
     const url = URL.createObjectURL(file);
     try {
       const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Immagine non leggibile')); i.src = url; });
+      // 1.5.7: riduzione con interpolazione di alta qualità; se la lettura fallisce o è scadente si riprova ad altre
+      // risoluzioni e si tiene la migliore (caso 17: a 3200 px «griglia non visibile», a 2400/4000 px lettura corretta)
+      const read = MAX => {
+        const k = Math.min(1, MAX / Math.max(im.naturalWidth, im.naturalHeight));
+        const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+        return { c, res: analyzePhoto(g.getImageData(0, 0, c.width, c.height), opts) };
+      };
       const MAX = opts && opts.maxSide || 2600;
-      const k = Math.min(1, MAX / Math.max(im.naturalWidth, im.naturalHeight));
-      const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
-      const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
-      const data = g.getImageData(0, 0, c.width, c.height);
-      const res = analyzePhoto(data, opts);
+      const big = Math.max(im.naturalWidth, im.naturalHeight);
+      let best = read(MAX);
+      const qOf = r => !r.ok ? -1 : (r.quality ? r.quality.score : 0) - (r.leadsUnreliable ? 30 : 0);
+      if (!(opts && opts.maxSide) && qOf(best.res) < 70) {
+        [2200, 3000].filter(m => m !== MAX && (m < big || m === 2200)).forEach(m => { const alt = read(m); if (qOf(alt.res) > qOf(best.res) + 5) best = alt; });
+      }
+      const c = best.c, res = best.res;
       let out = c;
       if (res.rect) {
         out = document.createElement('canvas'); out.width = res.rect.width; out.height = res.rect.height;
