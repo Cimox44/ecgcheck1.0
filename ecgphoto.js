@@ -1265,7 +1265,7 @@
         const mg = pulseRight ? 1.4 : 1.0; // con l'impulso a destra l'inizio della riga è stimato: margine maggiore
         const a = xs + ci * w + (ci ? pxmm * mg : 0), b = Math.min(xe, xs + (ci + 1) * w - (ci < names.length - 1 ? pxmm * mg : 0));
         const pts = r.pts.filter(p => p[0] >= a && p[0] <= b);
-        segs.push({ name: nm, x0: a, x1: b, y: r.y, ci });
+        segs.push({ name: nm, x0: a, x1: b, y: r.y, ci, ri });
         overlay.push({ t: 'label', x: a + pxmm, y: r.y - pxmm * 9, s: nm.replace('*', '') });
         if (nm.endsWith('*')) { if (!rhythmPts) { rhythmPts = pts; rhythmName = nm.replace('*', '') + ' (striscia)'; } return; }
         if (pts.length < pxmm * 20 || leads[nm]) return;
@@ -1357,8 +1357,10 @@
     // Si rianalizza la riga con i QRS SINCRONI delle altre derivazioni della stessa colonna (consenso) e si tiene la
     // lettura con RR più regolari / P più coerenti
     const relVar = a => { if (!a || a.rr.length < 2) return 9; const v = a.rr.slice().sort((p, q) => p - q); const md = v[v.length >> 1]; return (v[Math.floor(v.length * 0.9)] - v[Math.floor(v.length * 0.1)]) / md; };
+    let stripL = null; // 1.6.0: striscia del ritmo per la Visualizzazione
     rhythmSources.forEach((src, k) => {
       let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
+      if (k === 0 && rhythmPts) stripL = L;
       let rr = S.analyzeRhythm(L);
       const hx = consX && src.ci != null && consX[src.ci] ? consX[src.ci].filter(x => x >= src.x0 + pxmm * 2 && x <= src.x1 - pxmm * 2) : null;
       if (hx && hx.length >= 3) {
@@ -1556,13 +1558,28 @@
     const level = score >= 75 ? 'buona' : score >= 50 ? 'accettabile' : 'insufficiente';
     if (level === 'insufficiente') warnings.unshift('Qualità insufficiente: rifai la foto (foglio piatto, telefono parallelo, buona luce, niente movimento).');
 
+    // 1.6.0 – TRACCE DIGITALIZZATE per la «Visualizzazione» della schermata iniziale (tipo PMcardio): segnale di ogni
+    // derivazione con riga/colonna di origine, più la striscia del ritmo se presente
+    let waves = null;
+    try {
+      if (S.waveOf) {
+        waves = { leads: {}, speed, gain };
+        segs.forEach(sg => {
+          const nm = sg.name; if (nm.endsWith('*') || !leads[nm] || waves.leads[nm]) return;
+          const wv = S.waveOf(leads[nm]); if (wv) waves.leads[nm] = Object.assign(wv, { ri: sg.ri, ci: sg.ci });
+        });
+        if (stripL) { const wv = S.waveOf(stripL); if (wv) waves.strip = Object.assign(wv, { name: rhythmName }); }
+        if (!Object.keys(waves.leads).length) waves = null;
+      }
+    } catch (e) { waves = null; }
+
     return {
       ok: Object.keys(leads).length > 0, source: 'foto', profile: prof.nome, quality: { score, level, items: Q },
       rotation: (quarter ? 90 : 0) + (flip ? 180 : 0), skew: th, shear: ph - th, pxPerMm: pxmm, ptPerMm: pxmm, persp,
       calMethod: (digital ? 'griglia ' + GRID + ' (immagine digitale/screenshot' + (pulseRight ? ', taratura a fine riga' : '') + ')' : 'griglia della foto') + ' – ' + pxO.toFixed(2) + ' px/mm' + (pulseMm ? ' + impulso ' + pulseMm.toFixed(1) + ' mm' : ''),
       digital, gridColor: GRID, upscale: upK,
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
-      leads, rhythm, glob, overlay, warnings, leadsUnreliable, machine: {}, textLines: [], rect, ms: Date.now() - t0,
+      leads, rhythm, glob, overlay, warnings, leadsUnreliable, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
       decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
       debug: opts.debug ? { dc: dc && dc.tracks, dm: opts.debug === 2 ? dm : undefined, W: outW, H: outH, rows: rows.map(r => ({ y: r.y, th: r.th, pts: r.pts.filter((p, i) => i % 2 === 0) })), pulses: pulses.map(o => o.p), segs, dkThr: dk.thr, pulsesL, pulsesR, ori } : undefined
     };

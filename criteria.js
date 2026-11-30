@@ -8,11 +8,14 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.5.8',
-    criteriaVersion: '2026.11.12',
+    version: '1.6.0',
+    criteriaVersion: '2026.11.13',
     lastReview: '2026-11-30',
     nextReview: '2026-12-07',
     riferimenti: [
+      'Davie AP et al. Value of the electrocardiogram in identifying heart failure due to left ventricular systolic dysfunction. BMJ 1996;312:222 (doi:10.1136/bmj.312.7025.222)',
+      'Heart 2004;90:755-759 (doi:10.1136/hrt.2002.006460): valore predittivo negativo dell\'ECG normale per FE < 50% e ≤ 40%',
+      'Nielsen OW et al. Risk assessment of left ventricular systolic dysfunction in primary care. BMJ 2000;320:220-224',
       'Zimetbaum PJ, Josephson ME. Use of the electrocardiogram in acute myocardial infarction. N Engl J Med 2003;348:933-940 (localizzazione dell\'arteria colpita)',
       'Fiol M et al. ECG algorithm based on ups and downs of ST in assessment of a culprit artery in evolving inferior AMI. Am J Cardiol 2004;94:709-714',
       'Almansori M, Armstrong PW, Fu Y, Kaul P. ECG identification of the culprit artery in inferior STEMI. Can J Cardiol 2010;26:293-296 (STE III > II: Se 86%, Sp 52%; STD in I: Se 84%, Sp 60%)',
