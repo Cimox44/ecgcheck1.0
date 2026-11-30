@@ -1,4 +1,4 @@
-# ECGcheck 1.6.0 — Analisi ECG assistita (PWA)
+# ECGcheck 1.6.1 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,16 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.6.1 (30/11/2026)
+
+| Area | Modifica |
+|---|---|
+| Scheda Infarto | Senza infarto: «Nessun segno di STEMI · STEMI-equivalente · OMI · NSTEMI». Con infarto: tipo (STEMI / STEMI-equivalente / OMI / NSTEMI), **area** e **coronaria colpita** con confidenza, criteri soddisfatti |
+| Non conclusivo | Spiega quali derivazioni non sono state lette; pulsante «Misura lo ST in …»; «Basso» solo se nessuna coppia contigua è del tutto non letta |
+| Lettura foto | ST misurato anche quando le R/S toccano la riga vicina (voltaggi precordiali alti), se J, ST e linea di base PR sono liberi e coerenti |
+| Sicurezza | «STEMI probabile» con derivazione intermedia non letta (es. STE in V2 e V4, V3 non letta) e «STEMI non escludibile» |
+| Funzione ventricolare | Spostata nella pagina Referto |
 
 ## Novità 1.6.0 (30/11/2026) — interfaccia in stile PMcardio
 

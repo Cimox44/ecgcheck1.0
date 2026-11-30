@@ -13,6 +13,7 @@ const casi = [
   ['EAS → possibile', base([sin, F('eas', 'Disturbi di conduzione', 'moderato')]), {}, 'possibile'],
   ['OMI in atto → possibile', base([sin, F('stemi', 'Infarto miocardico / OMI', 'critico', { tag: 'omi' })]), {}, 'possibile'],
   ['QRS 128 senza blocco classificato → possibile', base([sin], { qrs: 128 }), {}, 'possibile'],
+  ['Ritardo aspecifico QRS 112 ms → indeterminata (non è un blocco di branca)', base([sin, F('ivcd', 'Disturbi di conduzione', 'moderato')], { qrs: 112 }), {}, 'indeterminata'],
   ['BAV I isolato → indeterminata', base([sin, F('bav1', 'Disturbi di conduzione', 'moderato')]), {}, 'indeterminata'],
   ['8/12 derivazioni → non valutabile', base([sin], {}, 8), {}, 'nv'],
   ['Ritmo non classificato → non valutabile', base([F('ritmo-nc', 'Ritmo', 'moderato')]), {}, 'nv'],
