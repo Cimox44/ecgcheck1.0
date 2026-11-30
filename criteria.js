@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.6.0',
-    criteriaVersion: '2026.11.13',
+    version: '1.6.1',
+    criteriaVersion: '2026.11.14',
     lastReview: '2026-11-30',
     nextReview: '2026-12-07',
     riferimenti: [
@@ -1105,6 +1105,29 @@
         F.add(CAT.OMI, 'stemi', 'STEMI (criteri della IV Definizione Universale di IMA)', LIV.CRIT, det,
           'IV UDMI 2018; V UDMI 2026; ESC 2023 ACS; ACC/AHA 2025 ACS', 'Attivare la rete STEMI: angioplastica primaria (obiettivo diagnosi→filo ≤ 90 min ESC 2023).', 'omi');
       }
+      // 1.6.1 – SICUREZZA (falso NEGATIVO trovato provando i voltaggi precordiali alti: STE 2,5 mm in V2 e V4 con V3 non
+      // letta dalla foto → «nessun criterio»): una derivazione NON LETTA tra due derivazioni contigue con STE sopra soglia
+      // impedisce il criterio delle 2 contigue → «STEMI probabile»; con una sola contigua sopra soglia → «non escludibile»
+      if (!F.has('stemi') && !(lvhSte && !lvhSte.ok)) {
+        const forte = [], debole = [];
+        LEADS.filter(l => l !== 'aVR' && stv[l] === null).forEach(x => {
+          const part = CONTIG.filter(c => c.includes(x)).map(c => c[0] === x ? c[1] : c[0]).filter(l => steOK.includes(l));
+          if (part.length >= 2) forte.push({ x, part }); else if (part.length === 1) debole.push({ x, part });
+        });
+        const txt = g => g.part.map(l => l + ' ' + f1(stv[l]) + ' mm').join(' e ');
+        if (forte.length) {
+          const ls = Array.from(new Set([].concat.apply([], forte.map(g => g.part)))), nl = forte.map(g => g.x);
+          F.add(CAT.OMI, 'stemi-gap', 'STEMI probabile: ST sopraslivellato in ' + ls.join(', ') + ' (' + nl.join(', ') + ' non letta)', LIV.CRIT,
+            ['STE sopra soglia in ' + forte.map(txt).join('; ') + '; la derivazione intermedia ' + nl.join(', ') + ' non è stata letta: il criterio delle 2 derivazioni contigue non è verificabile ma è molto probabile.',
+              'Territorio: ' + territorioDi(ls.concat(nl)).join(', ') + '.', 'Misura lo ST in ' + nl.join(', ') + ' con lo strumento «ST» (pagina Modifica) per confermare.'],
+            'IV UDMI 2018; ESC 2023 ACS', 'Con clinica compatibile: attivare la rete STEMI senza attendere; ECG ripetuto.', 'omi');
+        } else if (debole.length) {
+          F.add(CAT.OMI, 'stemi-nv', 'STEMI non escludibile: ST sopraslivellato in ' + debole.map(g => g.part[0]).join(', ') + ' con ' + debole.map(g => g.x).join(', ') + ' non letta', LIV.ALTO,
+            ['STE sopra soglia in ' + debole.map(g => txt(g) + ' (contigua a ' + g.x + ', non letta)').join('; ') + ': se lo STE è presente anche in ' + debole.map(g => g.x).join(', ') + ' i criteri di STEMI sono soddisfatti.',
+              'Misura lo ST in ' + debole.map(g => g.x).join(', ') + ' con lo strumento «ST» (pagina Modifica).'],
+            'IV UDMI 2018; ESC 2023 ACS', 'ECG ripetuto; con clinica compatibile valutazione medica immediata.', 'omiSosp');
+        }
+      }
 
       // Posteriore (V7–V9)
       const post = n(ex.stPost);
@@ -1659,7 +1682,7 @@
       ['FEVS da eco (HFrEF < 50% / HFpEF ≥ 50%, ESC 2026)', 'info'], ['Contesto post-cardiochirurgico', 'info']]]
   ];
 
-  const API = { META, LEADS, CAT, LIV, analizza, misure, CATALOGO, sogliaSTE };
+  const API = { META, LEADS, CAT, LIV, CONTIG, analizza, misure, CATALOGO, sogliaSTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.ECGCriteria = API;
 })(typeof window !== 'undefined' ? window : this);

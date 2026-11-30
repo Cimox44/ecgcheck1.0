@@ -80,7 +80,7 @@
       }
       if (prox >= 1) {
         motivi.push.apply(motivi, pm);
-        return out('Anteriore' + (lat.length ? 'laterale' : '') + ' (esteso)', 'IVA prossimale', conf(prox, 3, 1), motivi,
+        return out((lat.length ? 'Anterolaterale' : 'Anteriore') + ' (esteso)', 'IVA prossimale', conf(prox, 3, 1), motivi,
           ['IVA media (STE V2–V4 senza criteri prossimali)', 'Tronco comune (STE aVR > V1, STD diffuso)', 'Takotsubo (STE senza reciprocità, aVR con STD, V1 risparmiata)'],
           'Engelen DJ et al. JACC 1999; Zimetbaum & Josephson NEJM 2003; ESC 2023 SCA', 'Attivare la rete STEMI: coronarografia urgente.');
       }

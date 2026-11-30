@@ -1299,7 +1299,19 @@
         if (r.merged && (mR || mS)) {
           // battiti con colonne fuse nel QRS: punto J (e quindi ST, ST60, QRS) non affidabile
           const okB = bb.filter(b => { const xa = L.toX(b.on) * pxmm - pxmm, xb = L.toX(b.off) * pxmm + pxmm * 1.5; for (let x = Math.max(0, Math.floor(xa)); x <= Math.min(outW - 1, Math.ceil(xb)); x++) if (r.merged[x]) return false; return true; });
-          const md = k => { const v = okB.map(b => b[k]).filter(v => v != null && isFinite(v)); return v.length ? median(v) : null; };
+          let useB = okB;
+          // 1.6.1 (segnalazione di Cimox 30/11: ECG normale ELI 280 «non conclusivo», ST non letto in V2, V3, V4, V6, aVR):
+          // con voltaggi precordiali alti le R/S toccano la riga vicina in TUTTI i battiti e lo ST veniva scartato in
+          // blocco. La traccia si ferma al punto di contatto (R/S = valore minimo «≥»), ma il punto J, il tratto ST
+          // (J → J+100 ms) e la linea di base PR restano separati: se le colonne fuse sono SOLO nel corpo del QRS lo ST
+          // si misura su questi battiti, purché coerente (≥ 2 battiti, J e J+60 entro 0,5 mm tra loro)
+          if (!okB.length) {
+            const clean = (a, b) => { for (let x = Math.max(0, Math.floor(a)); x <= Math.min(outW - 1, Math.ceil(b)); x++) if (r.merged[x]) return false; return true; };
+            const nb = bb.filter(b => { const on = L.toX(b.on) * pxmm, off = L.toX(b.off) * pxmm; return clean(on - pxmm * 3, on - pxmm * 0.3) && clean(off - pxmm * 0.5, off + pxmm * 2.5); });
+            const sp = k => { const v = nb.map(b => b[k]).filter(v => v != null && isFinite(v)); return v.length >= 2 ? Math.max.apply(null, v) - Math.min.apply(null, v) : 99; };
+            if (nb.length >= 2 && sp('st') <= 0.5 && sp('st60') <= 0.5) { useB = nb; L.stCore = true; }
+          }
+          const md = k => { const v = useB.map(b => b[k]).filter(v => v != null && isFinite(v)); return v.length ? median(v) : null; };
           if (okB.length < bb.length) { L.st = md('st'); L.st60 = md('st60'); L.qrs = md('qrs'); L.stLim = L.st === null; }
         }
         // punti usati per R e S (battito più vicino alla mediana): base, apice R, nadir S – trascinabili nell'app
