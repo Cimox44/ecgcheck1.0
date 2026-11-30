@@ -1,7 +1,7 @@
 /* =====================================================================
    ECGcheck — Pagina «Criteri»: testo di consultazione (offline)
    Tabelle sinottiche con fonte e data di ogni sezione.
-   Revisione: 23/11/2026 (criteri 2026.11.7)
+   Revisione: 30/11/2026 (criteri 2026.11.12)
    ===================================================================== */
 (function (root) {
   'use strict';
@@ -54,6 +54,22 @@
           ['Smith-modified Sgarbossa', 'sostituisce il 3° criterio con STE discordante / S ≥ 0,25', 'sens. 80–91%, spec. 90–99%; validato anche nel ritmo da PM (VD)'],
           ['Barcellona (2020)', 'deviazione ST concordante ≥ 1 mm in qualunque derivazione, oppure discordante ≥ 1 mm con max(R|S) ≤ 6 mm', 'solo BBSx; validazione esterna limitata']
         ])
+    },
+    {
+      id: 'arteria', titolo: 'Arteria colpita probabile (localizzazione ECG dell\'occlusione)', data: '11/2026',
+      fonte: 'Zimetbaum PJ, Josephson ME. N Engl J Med 2003;348:933-940; Engelen DJ et al. JACC 1999;34:389-395; Fiol M et al. Am J Cardiol 2004;94:709-714; Almansori M et al. Can J Cardiol 2010;26:293-296; Nair R, Glancy DL. Chest 2002;122:134-139; Durant E, Singh A. Am J Emerg Med 2015; Yamaji H et al. JACC 2001;38:1348; ESC 2023 SCA',
+      html: '<p>Modulo <b>culprit.js</b> (1.5.8): per ogni STEMI/OMI l\'app propone territorio, arteria probabile e una <b>confidenza alta/media/bassa</b> (numero di criteri concordi), con motivazione e diagnosi differenziale. Nessuna percentuale inventata: dominanza coronarica, IVA «wrap-around», collaterali e malattia multivasale modificano la localizzazione; il riferimento resta la coronarografia.</p>' +
+        T(['Territorio', 'Criteri ECG', 'Arteria probabile'], [
+          ['Anteriore + aVR/V1 > 2,5 mm/BBDx/STD inferiore/STE aVL', 'occlusione prima della 1ª settale/diagonale (Engelen 1999)', 'IVA prossimale'],
+          ['Anteriore V2–V4 senza criteri prossimali', '—', 'IVA media'],
+          ['Anteriore + inferiore senza STD reciproco', 'IVA lunga che avvolge l\'apice', 'IVA media/distale («wrap-around»)'],
+          ['STE I, aVL, V2 con STD III («South African flag»)', 'STE scarso in V3–V5', '1ª diagonale o IVA prossimale alla D1'],
+          ['Inferiore con STE III > II, STD I e aVL', 'STD in I: Se 84%, Sp 60%; STE III > II: Se 86%, Sp 52% (Almansori 2010, n = 710)', 'Coronaria destra'],
+          ['Inferiore + STE V1 o V4R ≥ 1 mm', 'infarto del ventricolo destro', 'CDx prossimale'],
+          ['Inferiore con STE II ≥ III, STE I/aVL/V5–V6, STD V1–V3', '—', 'Circonflessa'],
+          ['STD massimo in V1–V4 senza STE inferiore', 'OMI posteriore (V7–V9)', 'Circonflessa o CDx dominante'],
+          ['STE aVR ≥ 1 mm con STD in ≥ 6–8 derivazioni', 'aVR > V1 depone per tronco comune', 'Tronco comune / multivasale (ischemia subendocardica)']
+        ]) + '<p class="hint">Punteggio CDx di Almansori (2010): STE aVF > 1 mm +1; STD aVL > 1 mm +1; STD in I +2; STD in V6 +1; STD in V1 −1; STD in V3 −1 (alto > 2, medio 1–2, basso ≤ 0). L\'app aggiunge +1 per STE III > II e −1 per STE II ≥ III, STE I/aVL o V5–V6.</p>'
     },
     {
       id: 'ondat', titolo: 'Onda T: iperacuta, ischemica o di altra eziologia (calcolatore «Onda T»)', data: '11/2026',

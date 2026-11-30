@@ -59,7 +59,8 @@
       if (nInc >= 4) { liv = 'bassa'; motivi.push(nInc + '/12 derivazioni incerte o non misurate'); }
     }
     const R = A.rhythm;
-    let ritmo = !R ? 'insufficiente' : (R.pPresenti && !isIrregular(R) ? (liv === 'alta' ? 'alta' : 'media') : afLike(R) ? 'media' : 'bassa');
+    const nVarC = LEADS.filter(k => L[k] && (L[k].rVar || L[k].sVar)).length; // 1.5.8: lettura caotica → ritmo a bassa affidabilità
+    let ritmo = !R ? 'insufficiente' : (R.pPresenti && !isIrregular(R) ? (liv === 'alta' ? 'alta' : 'media') : afLike(R) && nVarC < 10 ? 'media' : 'bassa');
     if (liv === 'insufficiente' && ritmo !== 'insufficiente') ritmo = 'bassa';
     const limb = ['I', 'II', 'III', 'aVF', 'aVL'];
     const limbOk = limb.filter(k => L[k] && L[k].R != null && !L[k].rVar && !L[k].sVar && !L[k].rLim && !L[k].sLim).length;
@@ -131,7 +132,9 @@
       // compromesso: con R/S variabili si accetta lo ST solo se è un SOPRASLIVELLAMENTO ≥ 1,5 mm coerente tra i battiti
       // (segnale da STEMI che non deve andare perso); i sottoslivellamenti restano esclusi (falsi OMI posteriori
       // da BBDx/IVS sulle foto 4 e 6)
-      const stOk = !(photo && (l.stLim || ((l.rVar || l.sVar) && !(l.st != null && l.st >= 1.5))));
+      // 1.5.8: ST «robusto» (battiti anomali esclusi o battito mediano coerente, l.stRobust) accettato anche con R/S
+      // variabili (caso 18: V2 con 1 battito tagliato dal bordo della colonna e 1 con artefatto)
+      const stOk = !(photo && (l.stLim || ((l.rVar || l.sVar) && !((l.stRobust && l.st != null && l.st > -0.5) || (l.st != null && l.st >= 1.5)))));
       if (stOk && photo && (l.rVar || l.sVar) && l.st != null) lowConf[P + 'st'] = 'R/S variabili tra i battiti, sopraslivellamento coerente: verifica';
       if (!stOk) stEsclusi.push(k);
       if (l.st != null && stOk) { set(P + 'st', String(r1(l.st))); if (photo && conf.livello === 'bassa') lowConf[P + 'st'] = 'ST dalla foto con qualità bassa'; }
@@ -139,12 +142,28 @@
       if (l.T != null && stOk) set(P + 't', String(r1(l.T)));
     });
     if (!unrel && A.leads.V3 && A.leads.V3.st60 != null && stEsclusi.indexOf('V3') < 0) set('extra.ste60V3', String(r1(A.leads.V3.st60)));
+    /* 1.5.8 – DISTORSIONE TERMINALE DEL QRS proposta automaticamente (caso 18, richiesta di Cimox 29/11): in V2 o V3
+       sopraslivellamento ST (J o J+60 ≥ 1 mm) con onda R presente (≥ 1 mm) e onda S ASSENTE (< 0,3 mm), QRS < 120 ms.
+       Definizione: assenza sia dell'onda S sia dell'onda J in V2 o V3 (Lee DH, Walsh B, Smith SW. Am J Emerg Med
+       2016;34:2182-2185: 0/171 ripolarizzazioni precoci benigne; grado 3 di ischemia di Birnbaum-Sclarovsky). Dalla foto
+       l'onda J (notch) non è riconoscibile: proposta come «da verificare». */
+    delete data.autoTQD;
+    if (!unrel && opts.all !== false) {
+      const qG = (A.glob || {}).qrs;
+      const tqd = ['V2', 'V3'].filter(k => { const l = A.leads[k]; if (!l || l.unrel || l.sLim || l.rVar || stEsclusi.indexOf(k) >= 0) return false; const ste = Math.max(l.st != null ? l.st : -9, l.st60 != null ? l.st60 : -9); return l.R != null && l.R >= 1 && l.S != null && l.S < 0.3 && ste >= 1; });
+      if (tqd.length && (qG == null || qG < 120)) { set('pattern.distorsioneTerminale', true); lowConf['pattern.distorsioneTerminale'] = 'proposta dalla lettura automatica: S assente con ST sopraslivellato in ' + tqd.join(', ') + ' – verifica che non ci sia un\'onda J (notch)'; data.autoTQD = tqd; }
+    }
     const prd = unrel ? {} : (A.prDep || {});
     const dep = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => prd[k] != null && prd[k] <= -0.4);
     if (dep.length >= 3) { set('pattern.prDep', true); lowConf['pattern.prDep'] = 'proposto dalla lettura automatica'; }
     if (prd.aVR != null && prd.aVR >= 0.3 && dep.length >= 2) set('pattern.prAVR', true);
     if (opts.all !== false) {
-      const M = A.machine || {}, G = A.glob || {}, R = A.rhythm;
+      const M = A.machine || {}, G = A.glob || {}, R0 = A.rhythm;
+      // 1.5.8 (caso 17 a 1800 px: FA letta come «ritmo sinusale + BAV I, PR 330»): «P» con PR > 300 ms su RR
+      // irregolarmente irregolari = onde f/artefatti scambiati per P → si valuta come ritmo senza P
+      const pSpur = R0 && R0.pPresenti && R0.pr > 300 && afLike(Object.assign({}, R0, { pPresenti: false }));
+      const R = pSpur ? Object.assign({}, R0, { pPresenti: false, pr: null }) : R0;
+      if (pSpur) data.pSpurie = Math.round(R0.pr); else delete data.pSpurie;
       const pick = (m, g) => m != null ? m : (g != null ? Math.round(g) : null);
       // 1.5.3 (caso 14: PR 244 letto vs 184 stampato → falso BAV I): PR dalla foto solo se coerente tra i battiti
       // (dispersione ≤ 45 ms; sui casi reali con PR corretto 6–36 ms, nel caso 14 60 ms)
@@ -185,10 +204,15 @@
           // prudenza: non con derivazioni non assegnabili o QRS largo dalla foto (caso 15 a bassa risoluzione: righe
           // scambiate, RR spuri, QRS 188 → falsa FA)
           const qrsW = (A.glob || {}).qrs;
-          if (af && !(photo && (A.leadsUnreliable || (A.quality && A.quality.score < 50) || (qrsW != null && qrsW >= 120)))) {
+          // 1.5.8: non se R/S variano da battito a battito in ≥ 10/12 derivazioni (lettura caotica: caso 15 alla risoluzione
+          // della chat, righe scambiate → falsa FA)
+          const nVar = LEADS.filter(k => A.leads[k] && (A.leads[k].rVar || A.leads[k].sVar)).length;
+          if (af && !(photo && (A.leadsUnreliable || nVar >= 10 || (A.quality && A.quality.score < 50) || (qrsW != null && qrsW >= 120)))) {
             set('ritmo.ondeP', 'fibrillazione'); set('ritmo.regolarita', 'irregolare');
             lowConf['ritmo.ondeP'] = 'FA proposta dalla lettura automatica: RR irregolarmente irregolari (' + Math.round(af.min) + '–' + Math.round(af.max) + ' ms, ' + af.n + ' RR) senza onde P organizzate: verifica';
             data.autoAF = af;
+            // 1.5.8: in FA la FC è la media (non la mediana) degli RR (come «RR medio» degli elettrocardiografi; caso 17)
+            if (M.fc == null && R.rr.length >= 5) { const mRR = R.rr.reduce((a, b) => a + b, 0) / R.rr.length; set('ritmo.rr', String(Math.round(mRR))); set('ritmo.fc', String(Math.round(60000 / mRR))); }
           } }
         if (R.rr && R.rr.length >= 3) { const mx = Math.max.apply(null, R.rr), md = R.rr.slice().sort((a, b) => a - b)[R.rr.length >> 1]; if (mx >= 2000 && mx >= 1.5 * md) set('ritmo.pausaMax', String(Math.round(mx))); }
       } else if (M.fc != null) set('ritmo.fc', String(M.fc));

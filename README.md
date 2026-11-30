@@ -1,4 +1,4 @@
-# ECGcheck 1.5.7 — Analisi ECG assistita (PWA)
+# ECGcheck 1.5.8 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -15,6 +15,7 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 |---|---|
 | `index.html` | Struttura dell'app (schede ECG, Ritmo, Derivazioni, Calcoli, Pattern, Referto, Criteri, Archivio, Catalogo, Info) |
 | `style.css` | Grafica (tema chiaro/scuro, stampa) |
+| `culprit.js` | **Arteria colpita probabile** negli STEMI/OMI (IVA prossimale/media, diagonale, CDx vs Cx, posteriore, tronco comune) con confidenza e motivazione |
 | `criteria.js` | **Motore dei criteri** con fonti, versione e date di revisione (`META`) |
 | `tools.js` | **Calcolatori** (asse esassiale, tabella ST a 12 derivazioni, QTc) e validazione/conversione mm–mV delle onde |
 | `criteri.js` | **Pagina «Criteri»**: testo con tabelle sinottiche e fonti (consultabile offline) |
@@ -29,6 +30,14 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.5.8 (30/11/2026)
+
+- **Formato riconosciuto anche con il profilo sbagliato**: se il profilo impostato non corrisponde al tracciato, l'app prova il riconoscimento automatico e lo segnala.
+- **Screenshot a bassa risoluzione (3–4 px/mm)**: battiti riallineati ai QRS sincroni, punto J corretto dopo QRS piccoli, battiti tagliati esclusi, ST sul **battito mediano**.
+- **Arteria colpita probabile** (nuovo `culprit.js`) nella conclusione di ogni STEMI/OMI, con confidenza alta/media/bassa e motivazione.
+- **Distorsione terminale del QRS** proposta automaticamente; **ritmo sempre con diagnosi più probabile e DD**; «OMI non escludibile» con FA/flutter.
+- Test sintetici in `tests/` (nessun dato di paziente): `node tests/culprit_test.js`, `node tests/synth_photo.js` (richiede `sharp`).
 
 ## Pubblicazione su GitHub Pages
 

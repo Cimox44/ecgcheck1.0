@@ -8,11 +8,18 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.5.7',
-    criteriaVersion: '2026.11.11',
-    lastReview: '2026-11-23',
-    nextReview: '2026-11-30',
+    version: '1.5.8',
+    criteriaVersion: '2026.11.12',
+    lastReview: '2026-11-30',
+    nextReview: '2026-12-07',
     riferimenti: [
+      'Zimetbaum PJ, Josephson ME. Use of the electrocardiogram in acute myocardial infarction. N Engl J Med 2003;348:933-940 (localizzazione dell\'arteria colpita)',
+      'Fiol M et al. ECG algorithm based on ups and downs of ST in assessment of a culprit artery in evolving inferior AMI. Am J Cardiol 2004;94:709-714',
+      'Almansori M, Armstrong PW, Fu Y, Kaul P. ECG identification of the culprit artery in inferior STEMI. Can J Cardiol 2010;26:293-296 (STE III > II: Se 86%, Sp 52%; STD in I: Se 84%, Sp 60%)',
+      'Engelen DJ et al. Value of the ECG in localizing the occlusion site in the LAD in acute anterior MI. J Am Coll Cardiol 1999;34:389-395',
+      'Lee DH, Walsh B, Smith SW. Terminal QRS distortion is present in anterior MI but absent in early repolarization. Am J Emerg Med 2016;34:2182-2185 (specificità 100% vs ripolarizzazione precoce)',
+      'Durant E, Singh A. ST elevation in I, aVL, V2 («South African flag»): occlusione della 1ª diagonale. Am J Emerg Med 2015',
+      'Kligfield P et al. AHA/ACCF/HRS Recommendations for the standardization and interpretation of the ECG, Part I. Circulation 2007;115:1306-1324 (battito mediano/rappresentativo)',
       'Meyers HP, Smith SW et al. Hyperacute T waves are specific for occlusion MI even without diagnostic ST elevation. JACC Adv 2025, doi:10.1016/j.jacadv.2025.102120 (T iperacute: specificità 98,4%, sensibilità 20,7%; soglie per derivazione non pubblicate)',
       'Hyperacute T wave in the early diagnosis of AMI. Ann Emerg Med 2023;82:194-202, doi:10.1016/j.annemergmed.2022.12.003 (la sola ampiezza della T non è diagnostica)',
       'Rautaharju PM et al. AHA/ACCF/HRS Recommendations Part IV: ST segment, T and U waves, QT. Circulation 2009;119:e241-e250',
@@ -418,7 +425,16 @@
       // 1.5.7 (richiesta di Cimox: «non voglio più vedere ritmo non classificato»): titolo descrittivo con ciò che è
       // stato letto (regolarità, QRS, FC) e ciò che manca (onde P), invece di una formula generica
       const qrsTxt = m.qrs !== null ? (m.qrs >= 120 ? 'a QRS largo' : 'a QRS stretto') : '';
-      F.add(CAT.RITMO, 'ritmo-nc', ('Ritmo ' + (reg === 'irregolare' ? 'irregolare' : reg === 'regolare' ? 'regolare' : '') + (qrsTxt ? ' ' + qrsTxt : '')).replace(/ +/g, ' ').trim() + ', FC ' + r0(hr) + '/min – onde P non riconosciute dalla foto: verifica', LIV.MOD,
+      // 1.5.8: sempre una DIAGNOSI PIÙ PROBABILE con la diagnosi differenziale (richiesta di Cimox 29/11)
+      const wideNc = m.qrs !== null && m.qrs >= 120;
+      const prob = reg === 'irregolare'
+        ? (wideNc ? 'FA o flutter a conduzione variabile con QRS largo (DD: extrasistoli ventricolari frequenti, TA multifocale)' : 'più probabile FA o flutter/tachicardia atriale a conduzione variabile (DD: TA multifocale, extrasistoli frequenti, aritmia sinusale marcata)')
+        : hr >= 140 && hr <= 160 && !wideNc ? 'tachicardia regolare: flutter atriale 2:1 da escludere (onde F nascoste nella T/QRS), tachicardia sinusale o TPSV'
+        : hr > 100 ? (wideNc ? 'tachicardia regolare a QRS largo: considerare TV fino a prova contraria (DD: TSV con aberranza)' : 'più probabile tachicardia sinusale (P nella T precedente?); DD: tachicardia atriale, flutter 2:1, TPSV')
+        : hr < 60 ? 'più probabile bradicardia sinusale (P non riconosciute dalla foto); DD: ritmo giunzionale, BAV 2:1 con P nascoste'
+        : 'più probabile ritmo sinusale (P non riconosciute dalla foto); DD: ritmo atriale ectopico o giunzionale';
+      ctx.ritmoNcIrr = reg === 'irregolare';
+      F.add(CAT.RITMO, 'ritmo-nc', ('Ritmo ' + (reg === 'irregolare' ? 'irregolare' : reg === 'regolare' ? 'regolare' : '') + (qrsTxt ? ' ' + qrsTxt : '')).replace(/ +/g, ' ').trim() + ', FC ' + r0(hr) + '/min: ' + prob + ' – onde P da verificare', LIV.MOD,
         ['FC ' + r0(hr) + '/min dalla lettura automatica.' + (m.rrStats && m.rrStats.n > 2 ? ' RR ' + r0(m.rrStats.min) + '–' + r0(m.rrStats.max) + ' ms' + (reg === 'irregolare' ? ': variabili (battito perso/in più nella lettura? oppure FA/extrasistoli)' : '') + '.' : ''),
           'Indica le onde P (sinusali, assenti, flutter…) e la regolarità nella scheda Ritmo, oppure usa «Marca R / Marca P»: il referto si aggiorna subito.'], 'AHA/ACCF/HRS 2009');
     } else if (!P && reg === 'irregolare' && hr !== null) {
@@ -1513,6 +1529,18 @@
     analizzaRipol(d, m, F, ctx);
     analizzaQT(d, m, F, ctx);
 
+    // 1.5.8 (caso 10: flutter/TA con STE inferiore stampato «infarto acuto»): con ritmo irregolare senza P riconoscibili
+    // (FA/flutter) le onde F/f deformano il tratto ST (pseudo-sopra/sottoslivellamento) – lo ST resta da verificare a
+    // mano e un OMI NON è escluso dall'assenza di criteri automatici
+    if ((ctx.ritmoNcIrr || ctx.ritmo === 'irregolare' || ctx.ritmo === 'fa' || ctx.ritmo === 'flutter') && !F.list.some(f => f.tag === 'omi')) {
+      const inf = ['II', 'III', 'aVF'].filter(l => st(d, l) !== null && st(d, l) >= 0.5);
+      F.add(CAT.OMI, 'omi-ne-atriale', 'OMI non escludibile: ST alterabile dalle onde F/f (FA/flutter)' + (inf.length ? ' – STE ' + inf.join(', ') : ''), inf.length ? LIV.ALTO : LIV.INFO,
+        ['Con attività atriale non sinusale le onde F del flutter (a dente di sega, soprattutto in II, III, aVF, V1) e le onde f della FA si sommano al tratto ST: possono simularlo o mascherarlo.',
+          'Misura J e J+60 nei punti in cui non cade un\'onda F, confronta con ECG precedenti, ECG seriati e troponina; con sintomi tratta come possibile OMI.'],
+        'Byrne RA et al. ESC 2023 SCA; Kontos MC et al. ACC 2022 ECDP', 'Valutazione medica; ECG seriati.', inf.length ? 'omiSosp' : undefined);
+    } else if ((ctx.ritmoNcIrr || ctx.ritmo === 'irregolare' || ctx.ritmo === 'fa' || ctx.ritmo === 'flutter') && F.list.some(f => f.tag === 'omi')) {
+      F.list.filter(f => f.tag === 'omi').forEach(f => f.dettagli.push('Ritmo irregolare senza P organizzate (FA/flutter?): le onde F/f possono contribuire al sopraslivellamento (pseudo-STE) – verifica J e J+60 tra le onde F, ma un OMI NON è escluso.'));
+    }
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
@@ -1546,6 +1574,18 @@
       omi: omi === 'lettura non affidabile' ? 'insufficiente' : lette.length === 12 && auto.livello === 'alta' ? 'media' : lette.length >= 8 ? (auto.livello === 'bassa' ? 'bassa' : 'media') : 'bassa'
     } : null;
 
+    // 1.5.8 – ARTERIA COLPITA PROBABILE (richiesta di Cimox 29/11): per ogni STEMI/OMI (anche sospetto)
+    let arteria = null;
+    const omiF = F.list.filter(f => f.tag === 'omi' || f.tag === 'omiSosp' || (f.tag === 'nstemi' && /aVR|subendocard/.test(f.titolo)));
+    const CU = (typeof module !== 'undefined' && module.exports) ? (() => { try { return require('./culprit.js'); } catch (e) { return null; } })() : root.ECGCulprit;
+    if (omiF.length && CU) {
+      arteria = CU.localizza(d, { trigger: omiF.map(f => f.id) });
+      if (arteria) {
+        F.add(CAT.OMI, 'arteria', 'Arteria colpita probabile: ' + arteria.arteria + ' (' + arteria.territorio.toLowerCase() + ') – confidenza ' + arteria.confidenza, LIV.INFO,
+          arteria.motivi.concat(['DD: ' + arteria.dd.join('; ') + '.', 'Localizzazione a regole (nessuna percentuale): dominanza coronarica, IVA «wrap-around», collaterali e malattia multivasale possono modificarla; il riferimento resta la coronarografia.']),
+          arteria.fonti, arteria.azione);
+      }
+    }
     const ritmoF = F.list.find(f => f.cat === CAT.RITMO && f.id !== 'extrasistoli' && f.id !== 'tvns' && f.id !== 'fa-150' && f.id !== 'flutter-11');
     return {
       meta: META,
@@ -1560,7 +1600,8 @@
         // gravità, come la lettura stampata dall'elettrocardiografo; l'operatore conferma o corregge
         conclusione: [ritmoF ? ritmoF.titolo : null].concat(F.list.filter(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO &&
           ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto'].indexOf(f.id) >= 0))
-          .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : ''))).filter(Boolean).slice(0, 8)
+          .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8),
+        arteria
       },
       ctx
     };

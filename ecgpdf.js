@@ -265,7 +265,7 @@
   }
   function slope(s, i) { return (s[Math.min(s.length - 1, i + 1)] - s[Math.max(0, i - 1)]) / 2; }
 
-  function measureBeat(s, c, prevC, nextC, raw, cut) {
+  function measureBeat(s, c, prevC, nextC, raw, cut, mo) {
     cut = cut || 0; // campioni da togliere per lato alla durata del QRS (allargamento da media mobile, foto)
     const n = s.length;
     raw = raw || s;
@@ -305,6 +305,21 @@
     // 1.3.1: il punto J non deve cadere sulla branca ripida della S/R (immagini a bassa risoluzione):
     // si avanza finché la pendenza scende sotto il 12% della massima (al massimo 40 ms)
     { const off0 = off; while (off < n - 2 && off - off0 < 20 && Math.abs(slope(s, off)) > maxSl * 0.12) off++; }
+    // 1.5.8 (foto, caso 18: QRS piccolo seguito da ST sopraslivellato a rampa, «distorsione terminale»): il punto J
+    // finiva sulla branca ascendente della T (QRS 240 ms, ST misurato sulla T). Se dopo l'ultima deflessione RAPIDA
+    // del QRS (pendenza > 25% della massima) il segnale è già alla linea di base o sopra e SALE in modo monotono e
+    // lento (< 30% della pendenza massima) per ≥ 30 ms, il J è posto alla fine della deflessione rapida. Non si
+    // applica se il tratto parte sotto la linea di base (S larga del BBDx, ST discordante del BBS)
+    if (mo && mo.jSharp) {
+      let ks = null; for (let k = Math.min(n - 2, c + 60); k >= c; k--) if (Math.abs(slope(s, k)) > maxSl * 0.25) { ks = k; break; }
+      if (ks !== null) {
+        const cand = ks + 4;
+        if (off - cand >= 15 && cand < n && s[cand] - b0 >= -0.3) {
+          let mono = true, mx = 0; for (let q = cand; q < off; q++) { const sl = slope(s, q); mx = Math.max(mx, Math.abs(sl)); if (sl < -0.015) { mono = false; break; } }
+          if (mono && mx < maxSl * 0.3 && s[off] - s[cand] >= 0.3) off = cand;
+        }
+      }
+    }
     const blS = s.slice(Math.max(0, on - 20), Math.max(1, on - 4));
     const base = median(blS);
     // onda R = massimo locale seguito da una discesa >= 0,3 mm (esclude il punto J sopraslivellato)
@@ -405,7 +420,7 @@
     const beats = [];
     // la media mobile (foto) allarga il QRS di ~(w−1)/2 campioni per lato: correzione della sola durata (ST e ampiezze invariati)
     const cut = opts.smooth > 1 ? Math.min(2, (opts.smooth | 0) >> 1) : 0;
-    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut); if (b) beats.push(b); });
+    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut, { jSharp: !!opts.jSharp }); if (b) beats.push(b); });
     const good = beats.filter(b => b.complete);
     const use = good.length ? good : beats;
     const pick = k => { const v = use.map(b => b[k]).filter(v => v !== null && v !== undefined && isFinite(v)); return v.length ? median(v) : null; };
@@ -417,6 +432,32 @@
       marks: use.map(b => ({ j: toX(b.off), on: toX(b.on), r: toX(b.rI), base: b.base, jy: sig[b.off], ry: sig[b.rI] })),
       toX
     };
+  }
+
+  /* 1.5.8 – BATTITO MEDIANO (segnalazione di Cimox 29/11, caso 18: screenshot 3×4 a 3,7 px/mm, STE in I, aVL, V2,
+     V3 non riconosciuto perché J/J+60 «incoerenti tra i battiti» in 9/12 derivazioni). Come negli elettrocardiografi
+     (battito rappresentativo/mediano: AHA/ACCF/HRS 2007 parte I, Kligfield P et al. Circulation 2007;115:1306) i
+     battiti vengono allineati sul picco del QRS e combinati campione per campione con la MEDIANA (robusta a un
+     battito disturbato); J e J+60 si misurano sul battito mediano. Ritorna la misura del battito mediano + la
+     dispersione dei singoli battiti allo stesso punto J (controllo di coerenza). */
+  function medianBeat(L, opts) {
+    opts = opts || {};
+    const sig = L.sig, raw = L.raw || L.sig, n = sig.length, PRE = 120, POST = 260;
+    const bb = (L.beats || []).filter(b => b.c - PRE >= 0 && b.c + POST < n);
+    if (bb.length < 2) return null;
+    const mk = (src, b) => { const out = new Array(PRE + POST + 1); for (let i = -PRE; i <= POST; i++) out[i + PRE] = src[b.c + i] - b.base; return out; };
+    const sigs = bb.map(b => mk(sig, b)), raws = bb.map(b => mk(raw, b));
+    const med = arr => { const out = new Array(PRE + POST + 1); for (let i = 0; i < out.length; i++) out[i] = median(arr.map(a => a[i])); return out; };
+    const tS = med(sigs), tR = med(raws);
+    const rr = []; for (let i = 1; i < (L.beats || []).length; i++) rr.push(L.beats[i].c - L.beats[i - 1].c);
+    const rrS = rr.length ? median(rr) : null;
+    const m = measureBeat(tS, PRE, rrS ? PRE - rrS : null, rrS ? PRE + Math.min(rrS, POST) : null, tR, opts.cut || 0, { jSharp: opts.jSharp !== false });
+    if (!m) return null;
+    const j = m.off - PRE, j60 = j + 30, b0 = m.on - PRE;
+    const at = (a, k) => { const bl = median(a.slice(Math.max(0, b0 + PRE - 20), Math.max(1, b0 + PRE - 4))); return a[k + PRE] - bl; };
+    const stB = sigs.map(a => at(a, j)), st60B = j60 + PRE < tS.length ? sigs.map(a => at(a, j60)) : [];
+    const iqr = v => v.length >= 3 ? pct(v, 0.75) - pct(v, 0.25) : v.length === 2 ? Math.abs(v[0] - v[1]) : null;
+    return Object.assign(m, { nB: bb.length, dSt: iqr(stB), dSt60: iqr(st60B), stMed: median(stB), st60Med: st60B.length ? median(st60B) : null });
   }
 
   // 1.3.0: punti usati per R e S (battito più vicino alla mediana) – base, apice R, nadir S – trascinabili nell'app
@@ -635,5 +676,5 @@
     return { ok: true, ptPerMm, calMethod, speed, gain, layout: A.mode, machine: M, textLines: lines, leads, rhythm, glob, overlay, warnings };
   }
 
-  root.ECGPdf = { analyzePdf, analyzeExtracted, lib, signal: { analyzeLead, analyzeRhythm, apexMarks, median, pct, mean }, _test: { classify, gridSpacing, machineText, analyzeLead, normLabel } };
+  root.ECGPdf = { analyzePdf, analyzeExtracted, lib, signal: { analyzeLead, analyzeRhythm, apexMarks, medianBeat, measureBeat, median, pct, mean }, _test: { classify, gridSpacing, machineText, analyzeLead, normLabel } };
 })(typeof window !== 'undefined' ? window : this);

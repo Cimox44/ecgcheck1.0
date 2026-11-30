@@ -994,7 +994,7 @@
   /* =====================================================================
      6. PIPELINE
      ===================================================================== */
-  function analyzePhoto(img, opts) {
+  function analyzePhotoOnce(img, opts) {
     opts = opts || {};
     const S = (root.ECGPdf && root.ECGPdf.signal) || opts.signal;
     const t0 = Date.now();
@@ -1269,15 +1269,19 @@
         overlay.push({ t: 'label', x: a + pxmm, y: r.y - pxmm * 9, s: nm.replace('*', '') });
         if (nm.endsWith('*')) { if (!rhythmPts) { rhythmPts = pts; rhythmName = nm.replace('*', '') + ' (striscia)'; } return; }
         if (pts.length < pxmm * 20 || leads[nm]) return;
-        let L = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5 });
+        let L = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
         // 1.5.0 – BATTITI DI CONSENSO anche per la MISURA: se la derivazione ha riconosciuto meno QRS di quelli
         // sincroni delle altre derivazioni della stessa colonna, i QRS si cercano alle ascisse di consenso
         if (hints && hints[ci] && hints[ci].length >= 2) {
           const good0 = L.beats.filter(bt => bt.complete).length;
           const hx = hints[ci].filter(x => x >= a + pxmm * 2 && x <= b - pxmm * 2);
-          if (hx.length >= 2 && good0 < hx.length * 0.8) {
-            const L2 = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, hintX: hx.map(x => x / pxmm) });
-            if (L2.beats.filter(bt => bt.complete).length > good0) { L = L2; L.consenso = true; }
+          // 1.5.8 (caso 18: V2 con QRS piccolo e T alta, «battiti» riconosciuti sulle onde T): conta solo i battiti
+          // ALLINEATI ai QRS sincroni (± 2 mm = 80 ms); se sono meno dell'80% si rianalizza sulle ascisse di consenso
+          const aligned = L.beats.filter(bt => bt.complete && hx.some(x => Math.abs(L.toX(bt.c) * pxmm - x) <= pxmm * 2)).length;
+          if (hx.length >= 2 && (good0 < hx.length * 0.8 || aligned < hx.length * 0.8)) {
+            const L2 = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) });
+            const g2 = L2.beats.filter(bt => bt.complete).length;
+            if (g2 > good0 || (aligned < good0 * 0.8 && g2 >= good0)) { L = L2; L.consenso = true; }
           }
         }
         L.cov = coverage(r.cols, a, b);
@@ -1354,11 +1358,11 @@
     // lettura con RR più regolari / P più coerenti
     const relVar = a => { if (!a || a.rr.length < 2) return 9; const v = a.rr.slice().sort((p, q) => p - q); const md = v[v.length >> 1]; return (v[Math.floor(v.length * 0.9)] - v[Math.floor(v.length * 0.1)]) / md; };
     rhythmSources.forEach((src, k) => {
-      let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5 });
+      let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
       let rr = S.analyzeRhythm(L);
       const hx = consX && src.ci != null && consX[src.ci] ? consX[src.ci].filter(x => x >= src.x0 + pxmm * 2 && x <= src.x1 - pxmm * 2) : null;
       if (hx && hx.length >= 3) {
-        const L2 = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, hintX: hx.map(x => x / pxmm) });
+        const L2 = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) });
         const rr2 = S.analyzeRhythm(L2);
         // per le P si tiene la lettura con P presenti e PR più coerente; gli RR irregolari della riga sono corretti
         // più sotto con i QRS sincroni (consenso) se questi sono regolari
@@ -1435,9 +1439,26 @@
         warnings.push('Derivazione ' + k + ': riconosciuti solo ' + good + ' battiti su ~' + Math.round(exp) + ' (tracce intrecciate o disturbate): ampiezze e ST non proposti, misurali con gli strumenti «Onda» e «ST».');
       }
     });
+    let GQ = null;
+    // 1.5.8: BATTITI ANOMALI (caso 18, 3×4: 2–3 battiti per colonna; il primo/ultimo battito tagliato dal bordo della
+    // colonna o da un artefatto ha QRS 240 ms e ST misurato sulla T). Durata globale di riferimento = mediana dei QRS
+    // di tutti i battiti completi; i battiti con QRS > max(1,5×, +50 ms) sono esclusi dalle misure della derivazione
+    { const allQ = []; Object.values(leads).forEach(L => { if (!L.unrel) L.beats.forEach(bt => { if (bt.complete && bt.qrs > 0) allQ.push(bt.qrs); }); });
+      const gQ = allQ.length >= 6 ? median(allQ) : null; GQ = gQ;
+      if (gQ) Object.keys(leads).forEach(k => {
+        const L = leads[k]; if (L.unrel) return;
+        const lim = Math.max(1.5 * gQ, gQ + 50);
+        const okB = L.beats.filter(bt => bt.complete && bt.qrs <= lim), all = L.beats.filter(bt => bt.complete);
+        if (okB.length && okB.length < all.length) {
+          const md = q => { const v = okB.map(bt => bt[q]).filter(x => x != null && isFinite(x)); return v.length ? median(v) : null; };
+          L.beatsAll = L.beats; L.beats = L.beats.filter(bt => !bt.complete || bt.qrs <= lim); L.outl = all.length - okB.length;
+          L.st = md('st'); L.st60 = md('st60'); L.T = md('T'); L.stRobust = true; // R/S/Q restano le mediane di tutti i battiti (controllo di Einthoven invariato)
+          if (gQ < 110) { L.qrs = md('qrs'); L.qt = md('qt'); } // durata ricalcolata solo con QRS globale stretto (nei BBB i battiti larghi sono veri: caso 15)
+        }
+      }); }
     // ampiezze molto diverse da battito a battito (tracce intrecciate con la riga vicina): valore da verificare
     Object.keys(leads).forEach(k => {
-      const L = leads[k]; if (L.unrel) return; const bb = L.beats.filter(bt => bt.complete); if (bb.length < 3) return;
+      const L = leads[k]; if (L.unrel) return; const bb = (L.beatsAll || L.beats).filter(bt => bt.complete); if (bb.length < 3) return;
       const sp = q => { const v = bb.map(bt => bt[q]); const md = median(v); return (Math.max.apply(null, v) - Math.min.apply(null, v)) > Math.max(2.5, 0.5 * md); };
       if (sp('R')) { L.rLim = true; L.rVar = true; } if (sp('S')) { L.sLim = true; L.sVar = true; }
       if (L.rVar || L.sVar) warnings.push('Derivazione ' + k + ': ' + (L.rVar ? 'R' : '') + (L.rVar && L.sVar ? ' e ' : '') + (L.sVar ? 'S' : '') + ' molto diverse da battito a battito: valore incerto, verificalo sul tracciato.');
@@ -1451,8 +1472,26 @@
       const iqr = q => { const v = bb.map(bt => bt[q]).filter(x => x != null && isFinite(x)); return v.length >= 3 ? pctl(v, 0.75) - pctl(v, 0.25) : null; };
       const d0 = iqr('st'), d6 = iqr('st60');
       L.stRel = bb.length >= 3 && d0 !== null && d0 <= 0.5 && (d6 === null || d6 <= 0.6);
-      if (!L.stRel) { L.stLim = true; L.stDisp = d0; stBad.push(k); }
+      // 1.5.8: un solo battito pulito (gli altri tagliati dal bordo della colonna o da artefatti) con QRS di durata
+      // coerente con quella globale: ST accettato ma segnalato «da un solo battito» (meglio di un falso negativo)
+      if (!L.stRel && bb.length === 1 && GQ && GQ < 120 && !(/^V[1-4]$/.test(k) && bb[0].st <= -0.5) && bb[0].qrs >= 0.6 * GQ && bb[0].qrs <= 1.4 * GQ && L.outl) { L.stRel = true; L.stOne = true; L.st = bb[0].st; L.st60 = bb[0].st60; }
+      // 1.5.8: formato 3×4 (2,5 s per colonna, 2–3 battiti): due battiti concordi (J ± 0,5 mm, J+60 ± 0,6 mm) bastano
+      if (!L.stRel && bb.length === 2 && Math.abs(bb[0].st - bb[1].st) <= 0.5 && (bb[0].st60 == null || bb[1].st60 == null || Math.abs(bb[0].st60 - bb[1].st60) <= 0.6)) L.stRel = true;
+      if (!L.stRel) {
+        // 1.5.8: prima di scartare lo ST si misura sul BATTITO MEDIANO (battiti allineati sul QRS): accettato se i
+        // singoli battiti, misurati allo stesso punto J, sono coerenti (IQR J ≤ 0,6 mm, J+60 ≤ 0,8 mm) – caso 18
+        // non con QRS larghi (BBS/BBDx: ST secondario, rapporti ST/S instabili dalla foto – caso 14, falso Sgarbossa)
+        const mb = S.medianBeat && GQ != null && GQ < 120 ? S.medianBeat(L, { cut: 2 }) : null;
+        if (opts.debug) console.log('medianBeat', k, mb && JSON.stringify({ st: +mb.st.toFixed(2), st60: mb.st60 != null ? +mb.st60.toFixed(2) : null, d: mb.dSt, d6: mb.dSt60, nB: mb.nB, qrs: mb.qrs }));
+        // sottoslivellamenti in V1–V4 NON recuperati (BBDx con QRS sottostimato dalla foto, caso 4: falso OMI posteriore)
+        if (mb && !(/^V[1-4]$/.test(k) && mb.st <= -0.5) && mb.nB >= 2 && mb.dSt != null && mb.dSt <= 0.6 && (mb.dSt60 == null || mb.dSt60 <= 0.8) && mb.qrs >= 50 && mb.qrs <= 200) {
+          L.st = mb.st; L.st60 = mb.st60; if (mb.T != null) L.T = mb.T; L.stRel = true; L.stMed = true; L.stRobust = true; L.stLim = false; L.stDisp = mb.dSt;
+          if (L.mbQrs == null) L.mbQrs = mb.qrs;
+        } else { L.stLim = true; L.stDisp = d0; stBad.push(k); }
+      }
     });
+    const stMedL = Object.keys(leads).filter(k => leads[k].stMed);
+    if (stMedL.length) warnings.push('ST misurato sul battito mediano (battiti allineati sul QRS) in ' + stMedL.join(', ') + ': verifica J e J+60 sul tracciato.');
     if (stBad.length) warnings.push('ST non proposto in ' + stBad.join(', ') + ': valori di J/J+60 incoerenti tra i battiti o battiti insufficienti (misuralo con lo strumento «ST»).');
     const qrsAll = Object.values(leads).filter(l => !l.unrel).map(l => l.qrs).filter(v => v);
     const qtT = Object.keys(leads).filter(k => leads[k].qt && leads[k].T !== null && Math.abs(leads[k].T) >= 1.5).map(k => leads[k].qt);
@@ -1529,6 +1568,27 @@
     };
 
     function fail(msg) { return { ok: false, source: 'foto', quality: { score: 0, level: 'insufficiente', items: [] }, warnings: [msg], leads: {}, overlay: [], machine: {}, textLines: [], glob: {}, rhythm: null, ms: Date.now() - t0 }; }
+  }
+  /* 1.5.8 – PROFILO SBAGLIATO (caso 18: profilo fisso «ELI 280 6×2» con uno screenshot 3×4 → «trovate 3 righe su 6 –
+     lettura non affidabile»). Se con il profilo impostato le righe trovate non bastano, le derivazioni non sono
+     assegnabili o la lettura fallisce, si prova il riconoscimento automatico del formato e si tiene la lettura
+     migliore, avvisando l'operatore (il profilo impostato non viene modificato). */
+  function analyzePhoto(img, opts) {
+    opts = opts || {};
+    const r = analyzePhotoOnce(img, opts);
+    const pk = opts.profilo && PROFILES[opts.profilo] && opts.profilo !== 'auto' ? opts.profilo : null;
+    if (!pk || opts._noFallback) return r;
+    const bad = !r.ok || r.leadsUnreliable || (r.rows != null && r.rows < PROFILES[pk].righe);
+    if (!bad) return r;
+    const ra = analyzePhotoOnce(img, Object.assign({}, opts, { profilo: 'auto' }));
+    const sc = x => !x.ok ? -1 : (x.quality ? x.quality.score : 0) - (x.leadsUnreliable ? 40 : 0) + Object.keys(x.leads || {}).length;
+    if (ra.ok && !ra.leadsUnreliable && sc(ra) > sc(r)) {
+      ra.profileNote = 'Formato riconosciuto automaticamente: ' + ra.profile + ' (profilo impostato: ' + PROFILES[pk].nome + ', non corrispondente al tracciato: ' + (r.rows != null ? r.rows + ' righe trovate su ' + PROFILES[pk].righe + ' attese' : 'lettura non riuscita') + ').';
+      ra.warnings.unshift(ra.profileNote);
+      ra.profileFallback = pk;
+      return ra;
+    }
+    return r;
   }
   function coverage(cols, a, b) { let c = 0, n = 0; for (let x = Math.max(0, Math.round(a)); x <= Math.min(cols.length - 1, Math.round(b)); x++) { n++; if (cols[x]) c++; } return n ? c / n : 0; }
   function guessColumns(rows, pxmm) {
