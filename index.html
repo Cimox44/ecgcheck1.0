@@ -17,7 +17,7 @@
       <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#e5484d"/><path d="M6 36h12l5-12 7 24 6-30 6 18h16" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <div><b>ECGcheck</b><small id="verLbl"></small></div>
     </div>
-    <button id="statusChip" class="chip" data-goto="ref" aria-label="Esito OMI">OMI —</button>
+    <button id="statusChip" class="chip" data-goto="home" aria-label="Esito STEMI/OMI">STEMI —</button>
     <button id="menuBtn" class="icon-btn" aria-label="Menu">☰</button>
   </header>
 
@@ -25,18 +25,50 @@
   <div id="updateToast" class="toast hidden"><span>Nuova versione disponibile</span><button id="updateBtn" class="btn sm primary">Aggiorna</button></div>
   <div id="msgToast" class="toast hidden"></div>
 
+  <!-- 1.6.0: input dei file unici, richiamati dalle etichette <label for> della schermata iniziale e della modifica -->
+  <input type="file" accept="image/*" capture="environment" id="fileCam" class="file-hidden" aria-label="Fotografa ECG">
+  <input type="file" accept="image/*,application/pdf" id="fileUp" class="file-hidden" aria-label="Carica PDF o immagine">
+
   <main>
-    <!-- ======================= ECG ======================= -->
-    <section id="tab-ecg" class="tab active">
-      <div class="card">
-        <div class="row2">
-          <label class="btn primary file">📷 Fotografa ECG<input type="file" accept="image/*" capture="environment" id="fileCam"></label>
-          <label class="btn file">📂 Carica PDF / immagine<input type="file" accept="image/*,application/pdf" id="fileUp"></label>
+    <!-- ======================= 1.6.0 – SCHERMATA INIZIALE (stile PMcardio) ======================= -->
+    <section id="tab-home" class="tab active">
+      <div id="homeEmpty" class="card home-empty">
+        <svg viewBox="0 0 120 48" width="120" height="48" aria-hidden="true"><path d="M2 30h22l6-14 8 28 8-38 7 24h14l4-6 4 6h43" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h2>Analizza un ECG</h2>
+        <p>Fotografa il tracciato o carica uno screenshot o un PDF: l'interpretazione compare subito.</p>
+        <div class="home-btns">
+          <label for="fileCam" class="btn primary big">📷 Fotografa ECG</label>
+          <label for="fileUp" class="btn big">📂 Carica PDF / immagine</label>
         </div>
-        <p class="hint"><b>Foto</b>, <b>screenshot</b> (es. visualizzatori e app con griglia blu, grigia o verde) e <b>PDF</b> vengono letti automaticamente (calibrazione, derivazioni, ST, intervalli): controlla i punti sul tracciato e premi «Applica». Per una buona foto: foglio piatto, telefono parallelo al foglio, tutto il foglio inquadrato, buona luce senza flash, telefono fermo. Se la lettura non riesce, usa <b>Calibra</b> e <b>Calibro</b>.</p>
+        <p class="hint">Per una buona foto: foglio piatto, telefono parallelo al foglio, tutto il tracciato inquadrato, buona luce senza flash.</p>
+      </div>
+      <div id="homeReport" class="hidden">
+        <div class="rep-head">
+          <div><b>Referto ECG</b><small id="repMeta"></small></div>
+          <div class="rep-head-btns"><label for="fileCam" class="btn sm" title="Nuova foto">📷</label><label for="fileUp" class="btn sm" title="Carica file">📂</label></div>
+        </div>
+        <div class="pm-tabs" role="tablist">
+          <button role="tab" data-view="vis" class="active">Visualizzazione</button>
+          <button role="tab" data-view="orig">Originale</button>
+        </div>
+        <div class="ecg-view" id="ecgView">
+          <canvas id="visCv" aria-label="Tracciato ricostruito"></canvas>
+          <img id="origImg" class="hidden" alt="Tracciato originale">
+          <button class="view-full" id="viewFull" aria-label="Schermo intero">⛶</button>
+        </div>
+        <div id="homeCards"></div>
+      </div>
+    </section>
+
+    <!-- ======================= MODIFICA MANUALE ======================= -->
+    <section id="tab-ecg" class="tab">
+      <div class="edit-head">
+        <button class="btn sm" data-goto="home">← Interpretazione</button>
+        <b>Modifica manuale</b>
+        <label for="fileCam" class="btn sm" title="Nuova foto">📷</label>
       </div>
 
-      <div class="card viewer-card">
+      <div class="card viewer-card" id="viewerCard">
         <div class="toolbar" id="toolbar">
           <button class="tool active" data-mode="pan" title="Sposta / zoom">✋<span>Sposta</span></button>
           <button class="tool" data-mode="cal" title="Calibra sulla griglia">📏<span>Calibra</span></button>
@@ -62,10 +94,11 @@
           <button class="tool" id="enhBtn" title="Migliora contrasto">🌓</button>
           <button class="tool" id="undoBtn" title="Annulla ultimo punto">↶</button>
           <button class="tool" id="clearBtn" title="Cancella segni">🧹</button>
+          <button class="tool" id="fsBtn" title="Schermo intero (orizzontale)">⛶</button>
         </div>
         <div class="canvas-wrap" id="cvWrap">
           <canvas id="cv"></canvas>
-          <div id="cvEmpty" class="cv-empty">Nessun ECG caricato<br><small>Usa i pulsanti sopra</small></div>
+          <div id="cvEmpty" class="cv-empty">Nessun ECG caricato<br><small>Fotografa o carica un tracciato dalla schermata iniziale</small></div>
         </div>
         <div id="toolPanel" class="tool-panel"></div>
       </div>
@@ -143,13 +176,19 @@
   </main>
 
   <nav class="bottomnav" id="bottomnav">
-    <button data-tab="ecg" class="active"><span>📈</span>ECG</button>
+    <button data-tab="home" class="active"><span>📈</span>ECG</button>
+    <button data-tab="ecg"><span>✏️</span>Modifica</button>
     <button data-tab="ritmo"><span>💓</span>Ritmo</button>
     <button data-tab="der"><span>▦</span>Derivazioni</button>
-    <button data-tab="calc"><span>🧮</span>Calcoli</button>
     <button data-tab="pat"><span>🔍</span>Pattern</button>
     <button data-tab="ref"><span>📋</span>Referto<i id="critBadge" class="badge hidden">0</i></button>
   </nav>
+
+  <!-- 1.6.0: tracciato ricostruito a tutto schermo (ruota il telefono in orizzontale) -->
+  <div id="visFull" class="vis-full hidden" role="dialog" aria-label="Tracciato a tutto schermo">
+    <button class="vis-close" id="visClose" aria-label="Chiudi">✕</button>
+    <div class="vis-scroll"><canvas id="visFullCv"></canvas></div>
+  </div>
 
   <div id="menu" class="sheet hidden" role="dialog" aria-label="Menu">
     <div class="sheet-body">
@@ -173,6 +212,8 @@
   <script src="autoread.js"></script>
   <script src="twave.js"></script>
   <script src="ddx.js"></script>
+  <script src="lvfunc.js"></script>
+  <script src="ecgview.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

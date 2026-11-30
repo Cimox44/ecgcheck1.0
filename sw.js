@@ -1,7 +1,7 @@
 /* ECGcheck service worker — offline + aggiornamenti */
-const VERSION = 'ecgcheck-v1.5.8';
+const VERSION = 'ecgcheck-v1.6.0';
 const CORE = [
-  './', './index.html', './style.css', './app.js', './culprit.js', './criteria.js', './tools.js', './criteri.js', './minipdf.js', './ecgpdf.js', './ecgphoto.js', './autoread.js', './twave.js', './ddx.js', './manifest.json',
+  './', './index.html', './style.css', './app.js', './culprit.js', './criteria.js', './tools.js', './criteri.js', './minipdf.js', './ecgpdf.js', './ecgphoto.js', './autoread.js', './twave.js', './ddx.js', './lvfunc.js', './ecgview.js', './manifest.json',
   './lib/pdf.min.mjs', './lib/pdf.worker.min.mjs',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'
 ];

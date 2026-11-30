@@ -461,6 +461,17 @@
   }
 
   // 1.3.0: punti usati per R e S (battito più vicino alla mediana) – base, apice R, nadir S – trascinabili nell'app
+  /* 1.6.0 – TRACCIA DIGITALIZZATA per la «Visualizzazione» (schermata iniziale tipo PMcardio): segnale della
+     derivazione già lisciato (mm a 10 mm/mV, verso l'alto), sottocampionato a 4 ms e salvato in interi da 0,05 mm
+     (5 µV) per stare leggero nell'archivio locale. x0 e dx in mm sulla carta (posizione reale nella riga). */
+  function waveOf(L, stepMs) {
+    if (!L || !L.sig || !L.sig.length) return null;
+    const step = Math.max(1, Math.round((stepMs || 4) / DT));
+    const y = [];
+    for (let i = 0; i < L.sig.length; i += step) { const v = L.sig[i]; y.push(isFinite(v) ? Math.round(v * 20) : 0); }
+    return { x0: Math.round(L.toX(0) * 100) / 100, dx: Math.round(L.dxmm * step * 10000) / 10000, u: 0.05, y };
+  }
+
   function apexMarks(L, nm, ppm, gain) {
     const bb = L.beats.filter(b => b.complete).length ? L.beats.filter(b => b.complete) : L.beats;
     if (!bb.length) return [];
@@ -673,8 +684,24 @@
     if (rhythm && rhythm.hr > 120 && glob.qt) warnings.push('FC > 120/min: la P successiva può sovrapporsi alla fine della T e far sovrastimare il QT (fino a ~30 ms): verifica il QT manualmente.');
     Object.keys(leads).forEach(k => { if (leads[k].n === 0) warnings.push('Nessun battito misurabile in ' + k + '.'); });
 
-    return { ok: true, ptPerMm, calMethod, speed, gain, layout: A.mode, machine: M, textLines: lines, leads, rhythm, glob, overlay, warnings };
+    // 1.6.0: tracce digitalizzate per la Visualizzazione (righe ricavate dalla quota delle derivazioni)
+    let waves = null;
+    try {
+      const ys = []; A.segs.forEach(sg => { if (!sg.rhythm && leads[sg.name] && ys.every(y => Math.abs(y - sg.y) > 5 * ptPerMm)) ys.push(sg.y); });
+      ys.sort((a, b) => a - b);
+      waves = { leads: {}, speed, gain };
+      A.segs.forEach(sg => {
+        if (sg.rhythm || !leads[sg.name] || waves.leads[sg.name]) return;
+        const w = waveOf(leads[sg.name]); if (!w) return;
+        let ri = 0; ys.forEach((y, i) => { if (Math.abs(y - sg.y) < Math.abs(ys[ri] - sg.y)) ri = i; });
+        waves.leads[sg.name] = Object.assign(w, { ri });
+      });
+      if (rhythmSeg && rl) { const w = waveOf(rl); if (w) waves.strip = Object.assign(w, { name: rhythmSeg.name }); }
+      if (!Object.keys(waves.leads).length) waves = null;
+    } catch (e) { waves = null; }
+
+    return { ok: true, ptPerMm, calMethod, speed, gain, layout: A.mode, machine: M, textLines: lines, leads, rhythm, glob, overlay, warnings, waves };
   }
 
-  root.ECGPdf = { analyzePdf, analyzeExtracted, lib, signal: { analyzeLead, analyzeRhythm, apexMarks, medianBeat, measureBeat, median, pct, mean }, _test: { classify, gridSpacing, machineText, analyzeLead, normLabel } };
+  root.ECGPdf = { analyzePdf, analyzeExtracted, lib, signal: { analyzeLead, analyzeRhythm, apexMarks, waveOf, medianBeat, measureBeat, median, pct, mean }, _test: { classify, gridSpacing, machineText, analyzeLead, normLabel } };
 })(typeof window !== 'undefined' ? window : this);

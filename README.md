@@ -1,4 +1,4 @@
-# ECGcheck 1.5.8 — Analisi ECG assistita (PWA)
+# ECGcheck 1.6.0 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -13,7 +13,9 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 
 | File | Contenuto |
 |---|---|
-| `index.html` | Struttura dell'app (schede ECG, Ritmo, Derivazioni, Calcoli, Pattern, Referto, Criteri, Archivio, Catalogo, Info) |
+| `index.html` | Struttura dell'app (schermata iniziale tipo PMcardio, Modifica manuale, Ritmo, Derivazioni, Calcoli, Pattern, Referto, Criteri, Archivio, Catalogo, Info) |
+| `ecgview.js` | **Visualizzazione** del tracciato digitalizzato su griglia pulita (schermata iniziale, tutto schermo) |
+| `lvfunc.js` | **Funzione ventricolare sinistra**: segni ECG associati a disfunzione sistolica (stima indiretta a regole) e classificazione ESC 2026 della FEVS da eco |
 | `style.css` | Grafica (tema chiaro/scuro, stampa) |
 | `culprit.js` | **Arteria colpita probabile** negli STEMI/OMI (IVA prossimale/media, diagonale, CDx vs Cx, posteriore, tronco comune) con confidenza e motivazione |
 | `criteria.js` | **Motore dei criteri** con fonti, versione e date di revisione (`META`) |
@@ -30,6 +32,17 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.6.0 (30/11/2026) — interfaccia in stile PMcardio
+
+| Schermata | Cosa contiene |
+|---|---|
+| **ECG** (iniziale) | Tracciato con schede **Visualizzazione** (ricostruzione delle 12 derivazioni lette, ⛶ tutto schermo in orizzontale) e **Originale** (la foto); subito l'interpretazione automatica: **Infarto · STEMI/OMI** (barra Basso / Non conclusivo / Alto, reperti, arteria colpita probabile), **Funzione ventricolare sinistra**, **Valutazione complessiva** (conclusione, ritmo, conduzione, ipertrofia, ripolarizzazione e QT, asse), **Misure**; pulsanti «Modifica manualmente» e «Referto completo e PDF» |
+| **Modifica** | Tracciato a tutta larghezza senza la finestra nera (⛶ tutto schermo), tutti gli strumenti di prima: Sposta, Calibra, Calibro, Calibro mobile, Marca R/P, misure guidate PR/QRS/R/ST/QT/PP/RR/RP, lettura automatica, misure stampate |
+
+- **Funzione ventricolare** (`lvfunc.js`): **non** è una stima della frazione di eiezione (LVsense di PMcardio è un modello di intelligenza artificiale); l'app indica se l'ECG ha i segni associati a disfunzione sistolica (FA, onde Q, IVS, blocco di branca/QRS ≥ 120 ms, deviazione assiale sinistra: Davie, BMJ 1996) → «possibile, ecocardiogramma», o se è normale → «poco probabile» (VPN ~91% per FE ≤ 40%, ~80% per FE < 50%: Heart 2004). Con la **FEVS da eco** inserita: classificazione **ESC 2026** (ridotta < 50%, conservata ≥ 50%).
+- Niente più diciture «da verificare / da confermare» né «REFERTO PROVVISORIO»; resta l'avvertenza «l'ECG non è un test per escludere l'infarto».
+- Criteri e lettura delle foto invariati. Test: `node tests/lvfunc_test.js` (18/18).
 
 ## Novità 1.5.8 (30/11/2026)
 
