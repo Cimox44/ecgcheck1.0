@@ -759,6 +759,9 @@
     LEADS.forEach(l => {
       const x = info(l);
       if (l === 'V1' || l === 'aVR') return;
+      // 1.6.2 (caso 20 a 3200 px: falso «IM laterale alto» con BBDx + EAS): nell'emiblocco anteriore sinistro la q iniziale
+      // di I e aVL fa parte del quadro (qR in aVL); dalla foto non si usa per l'IM pregresso se non ≥ 40 ms
+      if (ctx.lafb && (l === 'I' || l === 'aVL') && !x.qs && !(x.qd !== null && x.qd >= 40 && !(d.fotoDaVerificare && !man['leads.' + l + '.qd']))) return;
       if (l === 'V2' || l === 'V3') {
         if (x.qs || (x.q !== null && x.q >= 0.5 && x.qd !== null && x.qd > 20 && x.qOkFoto)) { qual[l] = x; }
       } else if (x.qs || (x.q !== null && x.q >= 1 && x.qd !== null && x.qd >= 30 && x.qOkFoto)) {
@@ -1256,7 +1259,16 @@
         // 1.3.6: almeno 2 derivazioni inferiori (contigue) con STE ≥ 0,5 mm: con una sola derivazione a 0,5 mm il
         // reperto è nel rumore di misura (foto) – segnalazione: falso OMI in BBDx + EAS (tracciato 4)
         const qrsLargo = m.qrs !== null && m.qrs >= 120;
-        if (infUp.length >= 2 && stv.aVL !== null && stv.aVL <= -0.5 && !ctx.lvh) {
+        // 1.6.2 (caso 19 a 2200 px, ECG normale: «OMI inferiore» ALTO da STE 0,6–0,8 mm e aVL −0,5 mm letti dalla foto): con
+        // valori della FOTO al limite (aVL > −1 mm e nessuna inferiore ≥ 1 mm, entro il rumore di misura) → «non escludibile»
+        const manI = d.manual || {};
+        const alLimite = d.fotoDaVerificare && !['II', 'III', 'aVF', 'aVL'].some(l => manI['leads.' + l + '.st']) && stv.aVL > -1 && !infUp.some(l => stv[l] >= 1);
+        if (infUp.length >= 2 && stv.aVL !== null && stv.aVL <= -0.5 && !ctx.lvh && alLimite) {
+          F.add(CAT.OMI, 'inf-avl-lim', 'OMI inferiore non escludibile: STE inferiore < 1 mm con aVL ' + f1(stv.aVL) + ' mm letti dalla foto', LIV.ALTO,
+            ['STE in ' + infUp.map(l => l + ' ' + f1(stv[l]) + ' mm').join(', ') + ' con sottoslivellamento in aVL ' + f1(stv.aVL) + ' mm: valori entro il margine di errore della lettura della foto (± 0,5 mm).',
+              'Il sottoslivellamento in aVL con STE inferiore è sensibile per IMA inferiore (Bischof, Smith 2016): misura J e J+60 in II, III, aVF e aVL con lo strumento «ST»; con sintomi ECG seriati e troponina.'],
+            'Bischof, Smith Am J Emerg Med 2016; IV UDMI 2018', 'Con sintomi: ECG seriati ogni 15–30 min, troponina.', 'omiSosp');
+        } else if (infUp.length >= 2 && stv.aVL !== null && stv.aVL <= -0.5 && !ctx.lvh) {
           F.add(CAT.OMI, 'inf-avl', 'OMI inferiore sospetta (STE inferiore sotto soglia con reciprocità in aVL)' + (qrsLargo ? ' – da confermare (QRS largo)' : ''), qrsLargo ? LIV.ALTO : LIV.CRIT,
             ['STE in ' + infUp.map(l => l + ' ' + f1(stv[l]) + ' mm').join(', ') + ' con sottoslivellamento in aVL ' + f1(stv.aVL) + ' mm.',
               'Il sottoslivellamento in aVL è raro nella pericardite e nella ripolarizzazione precoce (alta sensibilità per IMA inferiore).'].concat(qrsLargo ? ['QRS ' + r0(m.qrs) + ' ms: con blocco di branca/emiblocco lo ST di aVL e delle inferiori può essere secondario; confronta con ECG precedenti e valuta la proporzionalità al QRS.'] : []),

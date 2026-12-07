@@ -43,9 +43,10 @@
     const o = R.pPresenti ? rrOutliers(R) : null; if (o && o.length <= 2) return false; // solo con P coerenti (mai in FA: nessuna P)
     // 1.6.2 (caso 19 alla risoluzione originale: 1 RR anomalo su 4 senza P lette → «FA o flutter» su un ECG normale): senza
     // P, UN solo RR anomalo con tutti gli altri entro ± 12% della mediana = battito perso/in più nella lettura, non FA
-    // (solo un RR CORTO isolato = battito in più/prematuro; un RR LUNGO isolato può essere conduzione variabile – flutter/TA,
-    // caso 10 – e resta irregolare)
-    if (!R.pPresenti && R.rr.length >= 4) { const v = R.rr.slice().sort((a, b) => a - b), md = v[v.length >> 1]; const out = R.rr.filter(x => Math.abs(x - md) > md * 0.12); if (out.length === 1 && out[0] < md) return false; }
+    // (scarto del ciclo isolato ≤ 35%: tipico di un QRS perso/in più nella lettura della foto, casi 19 e 21; scarti maggiori,
+    // es. passaggio 2:1 → 4:1 nel flutter, restano irregolari. Limite noto: nel caso 10 – flutter/TA a conduzione variabile – un
+    // solo ciclo diverso letto dalla foto viene considerato regolare)
+    if (!R.pPresenti && R.rr.length >= 4) { const v = R.rr.slice().sort((a, b) => a - b), md = v[v.length >> 1]; const out = R.rr.filter(x => Math.abs(x - md) > md * 0.12); if (out.length === 1 && Math.abs(out[0] - md) <= md * 0.35) return false; }
     return true;
   }
 

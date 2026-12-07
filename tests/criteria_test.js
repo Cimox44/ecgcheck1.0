@@ -98,5 +98,22 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   t('autoread: STE 2 mm con J+60 2,5 mm e R variabili → ST applicato (nessun falso negativo)', run(mk(2, 2.5)).stEsclusi.indexOf('II') < 0);
   t('autoread: J 1,5 mm che scende a 0,5 mm a J+60 con R variabili → ST non applicato (J sulla fine della R)', run(mk(1.5, 0.5)).stEsclusi.indexOf('II') >= 0);
 }
+// 11) STE inferiore < 1 mm con aVL −0,5 dalla FOTO → non escludibile (non ALTO); con valori a mano → OMI inferiore
+{
+  const d = base(); d.ritmo = { ondeP: 'sinusali', fc: '61' }; d.intervalli = { qrs: '100', qt: '390' };
+  const L = normali(); L.II.st = '0.8'; L.III.st = '0.6'; L.aVF.st = '0.8'; L.aVL.st = '-0.5'; L.aVL.st60 = '-0.5'; d.leads = L;
+  d.fotoDaVerificare = true;
+  const r = C.analizza(d);
+  t('STE inferiore 0,6–0,8 + aVL −0,5 dalla foto → «OMI inferiore non escludibile» (non OMI)', ids(r).includes('inf-avl-lim') && !r.reperti.some(f => f.tag === 'omi'));
+  d.fotoDaVerificare = false;
+  t('… stessi valori inseriti a mano → OMI inferiore sospetta (regola invariata)', ids(C.analizza(d)).includes('inf-avl'));
+}
+// 12) EAS: la q di I/aVL letta dalla foto non è un IM laterale
+{
+  const d = base(); d.fotoDaVerificare = true; d.ritmo = { ondeP: 'sinusali', fc: '75' }; d.intervalli = { qrs: '100', qt: '400' }; d.asse = { gradi: '-60' }; d.morfologia = { qrAVL: true };
+  const L = normali(); L.I = Object.assign(L.I, { q: '1.2', qd: '32', r: '6' }); L.aVL = Object.assign(L.aVL, { q: '3', qd: '34', r: '9', s: '0.5' }); L.II = lead(4, 8, 0); L.III = lead(3, 9, 0); L.aVF = lead(3, 8, 0); d.leads = L;
+  const r = C.analizza(d);
+  t('EAS (asse −60°, qR aVL): q di I/aVL dalla foto non dà «IM laterale»', ids(r).includes('eas') && !r.reperti.some(f => /laterale alta/.test(f.titolo) && /^q-pat/.test(f.id)));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
