@@ -37,7 +37,7 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 
 | Area | Modifica |
 |---|---|
-| Righe del tracciato (caso 21) | Con testo stampato sopra la griglia, foglio sovrapposto o impulsi non riconosciuti: scelta della **catena di righe equidistanti** (± 12%) con la traccia migliore; testata, piè di pagina e apici degli impulsi esclusi; in Automatico il 6×2 è riconosciuto (prima 12×1 o 2 righe) |
+| Righe del tracciato (caso 21) | Con testo stampato sopra la griglia, foglio sovrapposto o impulsi non riconosciuti: scelta della **catena di righe equidistanti** (± 12%) con la traccia migliore; testata, piè di pagina e apici degli impulsi esclusi; in Automatico il 6×2 è riconosciuto (prima 12×1, 3×4 o 2 righe); con ≥ 3 derivazioni a battiti non riconosciuti la foto viene riletta a 2200/3000 px |
 | Griglia scura (caso 19) | Linee verticali spesse entrate nella maschera riconosciute (picchi periodici a 5 mm) e separate dalla traccia (pixel più scuri della linea, colonne ricostruite); non più scambiate per contatti con la riga vicina; consiglio «Griglia molto scura: rifai la foto con luce bianca» senza bloccare la lettura |
 | Prospettiva residua | Sfasamento orizzontale tra le righe stimato per correlazione e corretto nei battiti di consenso (FC, P) |
 | Extrasistoli (caso 20) | Battito prematuro + pausa = extrasistole (ventricolare se QRS diverso o pausa compensatoria), esclusa dalle misure e dalla ricerca delle P; conclusione «Ritmo sinusale con complessi prematuri ventricolari occasionali» |
