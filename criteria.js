@@ -8,7 +8,7 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.6.2',
+    version: '1.6.3',
     criteriaVersion: '2026.12.07',
     lastReview: '2026-12-07',
     nextReview: '2026-12-14',
@@ -1105,6 +1105,9 @@
     LEADS.forEach(l => { stv[l] = st(d, l); });
     const nST = LEADS.filter(l => stv[l] !== null).length;
     ctx.nST = nST;
+    // 1.6.3: valori di ST per derivazione e derivazioni con la lesione (pannelli «Derivazioni» della schermata iniziale)
+    ctx.stv = Object.assign({}, stv); ctx.lesione = { ste: [], std: [] };
+    ctx.st60v = {}; LEADS.forEach(l => { ctx.st60v[l] = n(L(d, l).st60); });
 
     if (ctx.lbbb || ctx.paced) {
       sgarbossa(d, F, ctx);
@@ -1123,6 +1126,7 @@
       const coppie = CONTIG.filter(c => steOK.includes(c[0]) && steOK.includes(c[1]));
       const leadsStemi = Array.from(new Set([].concat.apply([], coppie)));
       const stdLeads = LEADS.filter(l => l !== 'aVR' && stv[l] !== null && stv[l] <= -0.5);
+      ctx.lesione = { ste: steOK.slice(), std: stdLeads.slice() };
       // IVS: STE in V1–V3 discordante a S profonde è atteso; ischemico se STE/S ≥ 25% (Armstrong 2012)
       let lvhSte = null;
       if (leadsStemi.length && ctx.lvh && leadsStemi.every(l => ['V1', 'V2', 'V3'].includes(l))) {

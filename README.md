@@ -1,4 +1,4 @@
-# ECGcheck 1.6.2 — Analisi ECG assistita (PWA)
+# ECGcheck 1.6.3 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,19 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.6.3 (07/12/2026)
+
+Richiesta di Cimox del 07/12 (Daily ECG: screenshot 3×4 di STEMI inferiore letto correttamente, ma «Onda P —» e «PR —»).
+
+| Area | Modifica |
+|---|---|
+| Derivazioni con la lesione | Nuova sezione nella schermata iniziale: le 12 derivazioni ricostruite in pannelli (2 colonne sul telefono, 3×4 su schermi larghi). Nelle derivazioni con la lesione l'intestazione è colorata (rosso = sopraslivellamento, blu = sottoslivellamento reciproco, arancio = ST non letto tra due derivazioni con STE) e il tratto ST di ogni battito (J → J+80 ms) è evidenziato, con il valore in mm. Tocca un pannello per misurare lo ST in quella derivazione. Sempre presente, anche senza infarto (valori di ST e derivazioni non lette). |
+| Coronaria colpita | Schema originale delle coronarie (TC, IVA con diagonali, Cx con marginali, CDx con ramo del VD e IVP) con il territorio a valle della lesione evidenziato e il punto di occlusione; barre IVA / Cx / CDx con la confidenza QUALITATIVA dei criteri ECG (alta / media / bassa; «alternativa» per la diagnosi differenziale), motivazioni e azione. Nessuna percentuale. |
+| PR dalla foto | Con P riconosciute e coerenti, qualità 50–69/100 e PR 120–200 ms il PR viene proposto (prima solo con qualità ≥ 70: causa del «PR —» sul telefono). PR corto o lungo solo con qualità ≥ 70 (nessun falso BAV I). |
+| Durata della P dalla foto | Prima mai proposta. Ora: < 120 ms proposta; ≥ 120 ms mostrata «≈» ma NON usata per i criteri (la foto tende a sovrastimarla di 10–20 ms: 126–138 ms letti vs 119 ms del visualizzatore; ≥ 120 ms darebbe anomalia atriale sinistra / blocco interatriale). |
+| Misure | Griglia 3×3 nella schermata iniziale: FC, asse, onda P, PR, QRS, QT, QTc, QTc di Bazett, RR. |
+| Test | tests/criteria_test.js 33/33 (8 nuovi), tests/lvfunc_test.js 22/22, tests/synth_photo_test.js 15/15. |
 
 ## Novità 1.6.2 (07/12/2026)
 

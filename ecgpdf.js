@@ -469,7 +469,11 @@
     const step = Math.max(1, Math.round((stepMs || 4) / DT));
     const y = [];
     for (let i = 0; i < L.sig.length; i += step) { const v = L.sig[i]; y.push(isFinite(v) ? Math.round(v * 20) : 0); }
-    return { x0: Math.round(L.toX(0) * 100) / 100, dx: Math.round(L.dxmm * step * 10000) / 10000, u: 0.05, y };
+    // 1.6.3: battiti per i pannelli delle derivazioni (inizio QRS, punto J, completo) in campioni della forma d'onda:
+    // servono a evidenziare il tratto ST (J → J+80 ms) nelle derivazioni con la lesione
+    const b = (L.beats || []).filter(bt => bt && bt.on != null && bt.off != null && bt.off > bt.on)
+      .map(bt => [Math.round(bt.on / step), Math.round(bt.off / step), bt.complete ? 1 : 0]);
+    return { x0: Math.round(L.toX(0) * 100) / 100, dx: Math.round(L.dxmm * step * 10000) / 10000, u: 0.05, y, ms: step * DT, b };
   }
 
   function apexMarks(L, nm, ppm, gain) {

@@ -1,4 +1,4 @@
-/* Test delle regole 1.6.2 (criteria.js + autoread.js) – casi SINTETICI, nessun dato di paziente.
+/* Test delle regole 1.6.2–1.6.3 (criteria.js + autoread.js) – casi SINTETICI, nessun dato di paziente.
    Esecuzione: node tests/criteria_test.js */
 const C = require('../criteria.js');
 const AU = require('../autoread.js');
@@ -114,6 +114,32 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   const L = normali(); L.I = Object.assign(L.I, { q: '1.2', qd: '32', r: '6' }); L.aVL = Object.assign(L.aVL, { q: '3', qd: '34', r: '9', s: '0.5' }); L.II = lead(4, 8, 0); L.III = lead(3, 9, 0); L.aVF = lead(3, 8, 0); d.leads = L;
   const r = C.analizza(d);
   t('EAS (asse −60°, qR aVL): q di I/aVL dalla foto non dà «IM laterale»', ids(r).includes('eas') && !r.reperti.some(f => /laterale alta/.test(f.titolo) && /^q-pat/.test(f.id)));
+}
+// 13) 1.6.3: PR e durata della P dalla foto (Daily ECG del 07/12: P riconosciute, PR «—» con qualità 60–69, P mai proposta)
+{
+  const Lr = (R, S) => ({ R, S, Q: 0, st: 0, st60: 0, T: 2, qrs: 100, n: 4 });
+  const leads = { I: Lr(5, 1), II: Lr(9, 1), III: Lr(4, 2), aVR: Lr(0, 6), aVL: Lr(3, 2), aVF: Lr(6, 1), V1: Lr(1, 8), V2: Lr(4, 10), V3: Lr(8, 6), V4: Lr(12, 3), V5: Lr(12, 1), V6: Lr(9, 0.5) };
+  const mk = (q, pr, pDur, spread) => ({ ok: true, source: 'foto', quality: { score: q }, leads, glob: { qrs: 100, qt: 390, pr, p: pDur, asse: 50 },
+    rhythm: { hr: 65, rr: [920, 918, 915, 921], rrMean: 918, rrVar: 6, pPresenti: true, pr, prSpread: spread, pDur, nP: 4, lead: 'II' }, machine: {} });
+  const run = A => { const dd = base(); const set = (p, v) => { const ks = p.split('.'); let o = dd; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; AU.apply(A, dd, set, { all: true }); return dd; };
+  let dd = run(mk(60, 168, 126, 28));
+  t('1.6.3 foto qualità 60, PR 168 coerente → PR proposto', dd.intervalli.pr === '168');
+  t('… durata P 126 ms dalla foto → NON usata per i criteri, mostrata «≈»', dd.intervalli.p == null && dd.autoMisFoto && dd.autoMisFoto.p === 126);
+  dd.fotoDaVerificare = true; t('… nessun «blocco interatriale» / anomalia atriale sinistra', !C.analizza(dd).reperti.some(f => /bia-|lae|atriale sinistra/i.test(f.id + ' ' + f.titolo)));
+  dd = run(mk(60, 240, 100, 28));
+  t('foto qualità 60, PR 240 → PR NON proposto (niente BAV I con qualità < 70), mostrato «≈»', dd.intervalli.pr == null && dd.autoMisFoto && dd.autoMisFoto.pr === 240);
+  t('… durata P 100 ms → proposta', dd.intervalli.p === '100');
+  dd = run(mk(75, 240, 100, 28));
+  t('foto qualità 75, PR 240 → PR proposto (regola invariata)', dd.intervalli.pr === '240');
+  dd = run(mk(45, 168, 100, 28));
+  t('foto qualità 45 → né PR né P proposti', dd.intervalli.pr == null && dd.intervalli.p == null);
+}
+// 14) 1.6.3: derivazioni con la lesione esportate per i pannelli della schermata iniziale
+{
+  const d = base(); d.ritmo = { ondeP: 'sinusali', fc: '95' }; d.intervalli = { qrs: '100', qt: '370' };
+  const L = normali(); L.II.st = '2'; L.III.st = '3'; L.aVF.st = '2.5'; L.aVL.st = '-1.5'; L.aVL.st60 = '-1.5'; d.leads = L;
+  const r = C.analizza(d);
+  t('ctx.lesione: STE II, III, aVF e STD aVL; ctx.stv/st60v presenti', ['II', 'III', 'aVF'].every(l => r.ctx.lesione.ste.includes(l)) && r.ctx.lesione.std.includes('aVL') && r.ctx.stv.III === 3 && r.ctx.st60v.aVL === -1.5);
 }
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

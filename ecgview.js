@@ -90,7 +90,57 @@
     return cssH;
   }
 
-  const api = { render, layout };
+  /* 1.6.3: PANNELLO DI UNA DERIVAZIONE (schermata iniziale, sezione «Derivazioni»): finestra di ~2,5–3 s su griglia
+     pulita a 25 mm/s · 10 mm/mV, linea di base tratteggiata e, nelle derivazioni con la lesione, il tratto ST di ogni
+     battito (punto J → J+80 ms) evidenziato in rosso (sopraslivellamento) o in blu (sottoslivellamento reciproco). */
+  function lead(cv, w, opts) {
+    opts = opts || {};
+    const D = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    const cssW = opts.width || cv.clientWidth || (cv.parentElement && cv.parentElement.clientWidth) || 170;
+    const g = cv.getContext('2d');
+    const spanMm = opts.spanMm || 62.5, hMm = opts.heightMm || 24;
+    const k = cssW / spanMm, cssH = Math.round(hMm * k);
+    cv.width = Math.round(cssW * D); cv.height = Math.round(cssH * D); cv.style.height = cssH + 'px';
+    g.setTransform(D, 0, 0, D, 0, 0);
+    const C = Object.assign({ bg: '#ffffff', minor: '#e3ecfb', major: '#b9cff3', ink: '#0f172a', ste: 'rgba(220,38,38,0.20)', std: 'rgba(37,99,235,0.20)', base: '#94a3b8' }, opts.colors || {});
+    g.fillStyle = C.bg; g.fillRect(0, 0, cssW, cssH);
+    const X = mm => mm * k, Y = mm => mm * k;
+    if (k >= 2.4) { g.strokeStyle = C.minor; g.lineWidth = 0.5; g.beginPath(); for (let x = 0; x <= spanMm; x += 1) { g.moveTo(X(x), 0); g.lineTo(X(x), cssH); } for (let y = 0; y <= hMm; y += 1) { g.moveTo(0, Y(y)); g.lineTo(cssW, Y(y)); } g.stroke(); }
+    g.strokeStyle = C.major; g.lineWidth = 0.8; g.beginPath(); for (let x = 0; x <= spanMm; x += 5) { g.moveTo(X(x), 0); g.lineTo(X(x), cssH); } for (let y = 0; y <= hMm; y += 5) { g.moveTo(0, Y(y)); g.lineTo(cssW, Y(y)); } g.stroke();
+    if (!w || !w.y || !w.y.length) {
+      g.fillStyle = '#94a3b8'; g.font = '600 12px system-ui, sans-serif'; const t = 'traccia non disponibile'; g.fillText(t, (cssW - g.measureText(t).width) / 2, cssH / 2 + 4);
+      return cssH;
+    }
+    const u = w.u || 0.05, n = w.y.length, msPer = w.ms || 4;
+    // finestra: ~spanMm a partire da 200 ms prima del primo battito completo (le derivazioni del 6×2/12×1 sono più lunghe)
+    const per = Math.max(1, Math.round(spanMm / w.dx));
+    let i0 = 0;
+    if (n > per) {
+      const bb = (w.b || []).filter(b => b[2]).concat(w.b || []);
+      const first = bb.length ? bb[0][0] : 0;
+      i0 = Math.max(0, Math.min(n - per, first - Math.round(200 / msPer)));
+    }
+    const i1 = Math.min(n, i0 + per);
+    const seg = w.y.slice(i0, i1).map(v => v * u);
+    const med = median(seg);
+    const base = hMm * (opts.baseFrac || 0.62);
+    // tratto ST evidenziato
+    if (opts.hi && w.b) {
+      g.fillStyle = opts.hi === 'std' ? C.std : C.ste;
+      const st80 = Math.max(1, Math.round(80 / msPer));
+      w.b.forEach(b => { const a = b[1] - i0, e = b[1] + st80 - i0; if (e < 0 || a > i1 - i0) return; g.fillRect(X(Math.max(0, a) * w.dx), 0, X((Math.min(i1 - i0, e) - Math.max(0, a)) * w.dx), cssH); });
+    }
+    // linea di base (riferimento per lo ST)
+    g.save(); g.setLineDash([3, 3]); g.strokeStyle = C.base; g.lineWidth = 0.8; g.beginPath(); g.moveTo(0, Y(base)); g.lineTo(cssW, Y(base)); g.stroke(); g.restore();
+    g.strokeStyle = C.ink; g.lineWidth = Math.max(1, Math.min(1.6, k * 0.45)); g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath();
+    const step = Math.max(1, Math.floor(0.25 / (w.dx * k)));
+    for (let j = 0; j < seg.length; j += step) { const px = X(j * w.dx), py = Y(base - (seg[j] - med)); if (j === 0) g.moveTo(px, py); else g.lineTo(px, py); }
+    g.stroke();
+    return cssH;
+  }
+
+  const api = { render, layout, lead };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ECGView = api;
 })(typeof window !== 'undefined' ? window : this);
