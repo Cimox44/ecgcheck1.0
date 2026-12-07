@@ -25,12 +25,14 @@
     { k: 'fa', nome: 'Fibrillazione/flutter atriale', magg: true, ids: ['fa', 'fa-rvr', 'fa-slow', 'fa-bav', 'fa-150', 'fa-wpw', 'flutter', 'flutter-rvr', 'flutter-slow', 'irr-nop', 'mat'] },
     { k: 'q', nome: 'Onde Q patologiche (IM pregresso)', magg: true, ids: ['q-pat', 'q-pat-auto', 'aneurisma'] },
     { k: 'ivs', nome: 'Ipertrofia ventricolare sinistra', magg: true, ids: ['ivs', 'ivs-bbs', 'ivs-bbs-poss', 'strain-novolt'] },
-    { k: 'bb', nome: 'Blocco di branca / disturbo di conduzione intraventricolare', magg: true, ids: ['bbsx', 'bbdx', 'bifasc', 'bifasc-bav1', 'bb-alternante'] }, // 1.6.1: «ritardo aspecifico» (QRS 111–119) non è un blocco di branca (Davie 1996): conta solo con QRS ≥ 120 ms
+    { k: 'bb', nome: 'Blocco di branca / disturbo di conduzione intraventricolare', magg: true, ids: ['bbsx', 'bbdx', 'bifasc', 'bifasc-bav1', 'bb-alternante', 'qrs-largo-morf'] }, // 1.6.1: «ritardo aspecifico» (QRS 111–119) non è un blocco di branca (Davie 1996): conta solo con QRS ≥ 120 ms
     { k: 'asse', nome: 'Deviazione assiale sinistra / emiblocco anteriore sinistro', magg: true, ids: ['asse-sx', 'eas'] },
     { k: 'omi', nome: 'IMA/OMI in atto (alterazioni della cinetica regionale attese)', magg: false, tag: 'omi' },
     { k: 'bv', nome: 'Bassi voltaggi', magg: false, ids: ['bassi-volt'] },
     { k: 'r', nome: 'Scarsa progressione della R nelle precordiali', magg: false, ids: ['scarsa-r'] },
-    { k: 'tv', nome: 'Aritmia ventricolare / ritmo a QRS largo', magg: false, ids: ['tv', 'tcl', 'idiov', 'riva', 'qrs-largo', 'tvns'] }
+    // 1.6.2 (caso 20): «Ritmo a QRS largo — onde P da definire» (qrs-largo) NON è un'aritmia ventricolare: con un ritmo
+    // sopraventricolare e un blocco di branca il segno è il QRS ≥ 120 ms (sotto), non «aritmia ventricolare»
+    { k: 'tv', nome: 'Aritmia ventricolare (TV, ritmo idioventricolare)', magg: false, ids: ['tv', 'tcl', 'idiov', 'riva', 'tvns'] }
   ];
   const LIV_ANOM = ['critico', 'alto', 'moderato'];
   const CAT_ESCL = ['Qualità dei dati', 'Contesto clinico', 'Funzione ventricolare sinistra'];

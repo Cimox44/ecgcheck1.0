@@ -38,7 +38,17 @@
     const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && inl < 0.7 && !spiegati && !bigem;
     return ok ? { nrmssd: Math.round(nrmssd * 100) / 100, pnn50: Math.round(pnn50 * 100), min: v[0], max: v[n - 1], n } : null;
   }
-  function isIrregular(R) { if (!(R && R.rr && R.rr.length >= 3 && R.rrVar > Math.max(120, 0.15 * R.rrMean))) return false; const o = R.pPresenti ? rrOutliers(R) : null; return !(o && o.length <= 2); } // solo con P coerenti (mai in FA: nessuna P)
+  function isIrregular(R) {
+    if (!(R && R.rr && R.rr.length >= 3 && R.rrVar > Math.max(120, 0.15 * R.rrMean))) return false;
+    const o = R.pPresenti ? rrOutliers(R) : null; if (o && o.length <= 2) return false; // solo con P coerenti (mai in FA: nessuna P)
+    // 1.6.2 (caso 19 alla risoluzione originale: 1 RR anomalo su 4 senza P lette → «FA o flutter» su un ECG normale): senza
+    // P, UN solo RR anomalo con tutti gli altri entro ± 12% della mediana = battito perso/in più nella lettura, non FA
+    // (scarto del ciclo isolato ≤ 35%: tipico di un QRS perso/in più nella lettura della foto, casi 19 e 21; scarti maggiori,
+    // es. passaggio 2:1 → 4:1 nel flutter, restano irregolari. Limite noto: nel caso 10 – flutter/TA a conduzione variabile – un
+    // solo ciclo diverso letto dalla foto viene considerato regolare)
+    if (!R.pPresenti && R.rr.length >= 4) { const v = R.rr.slice().sort((a, b) => a - b), md = v[v.length >> 1]; const out = R.rr.filter(x => Math.abs(x - md) > md * 0.12); if (out.length === 1 && (out[0] < md || Math.abs(out[0] - md) <= md * 0.35)) return false; } // un ciclo CORTO isolato = QRS in più o prematuro (caso 21 a 1800 px)
+    return true;
+  }
 
   // affidabilità: 'alta' | 'media' | 'bassa' | 'insufficiente'
   function confidence(A) {
@@ -99,7 +109,26 @@
     }
     const v1r = ['V1', 'V2'].filter(rsr), sw = ['I', 'V6'].filter(sWide);
     if (!out.lbbb && v1r.length && sw.length) { out.rbbb = true; out.prove.push('rsR′ in ' + v1r.join(', '), 'S larga in ' + sw.join(', ')); }
+    // 1.6.2 (caso 20: BBDx + EAS con voltaggi alti, R′ di V1 non separabile dalla foto): con QRS ≥ 120 ms, V1 a R
+    // DOMINANTE (R ≥ 3 mm e ≥ S: qR, R larga o rsR′ fusa – mai nel BBS, che ha QS/rS in V1) e S larga (≥ 40 ms) in ≥ 2
+    // tra I, aVL, V5, V6 il quadro è quello del BBDx (AHA/ACCF/HRS 2009: rsR′/qR/R larga in V1 + S larga in I e V6)
+    if (!out.lbbb && !out.rbbb) {
+      const v1dom = ['V1'].filter(k => ok(k) && L[k].R != null && L[k].R >= 3 && L[k].R >= (L[k].S || 0) && !(L[k].rVar && L[k].sVar));
+      const swL = ['I', 'aVL', 'V5', 'V6'].filter(sWide);
+      if (v1dom.length && swL.length >= 2 && !v1neg.length) { out.rbbb = true; out.prove.push('R dominante in V1 (qR / R larga / rsR′ fusa)', 'S larga in ' + swL.join(', ')); }
+    }
     return out.lbbb || out.rbbb ? out : null;
+  }
+  /* 1.6.2 – EMIBLOCCO ANTERIORE SINISTRO dalla lettura automatica (caso 20): AHA/ACCF/HRS 2009 – asse tra −45° e −90°,
+     qR in aVL (la piccola q spesso non è misurabile dalla foto: basta la R dominante in aVL), rS in II, III, aVF.
+     Ritorna true/false; l'asse viene valutato in criteria.js (−45°…−90°). */
+  function lafbMorph(A) {
+    if (!A || !A.ok || A.leadsUnreliable) return false;
+    const L = A.leads || {};
+    const ok = k => L[k] && !L[k].unrel && L[k].R != null;
+    const aVL = ok('aVL') && L.aVL.R >= 2 && L.aVL.R > (L.aVL.S || 0);
+    const rS = ['II', 'III', 'aVF'].filter(k => ok(k) && (L[k].S || 0) > L[k].R && (L[k].S || 0) >= 2);
+    return aVL && rS.length >= 2;
   }
 
   /* apply: A = lettura (summarizeAuto), data = caso, set(path, value) = scrittura (rispetta i valori manuali)
@@ -109,7 +138,7 @@
     const conf = confidence(A);
     const lowConf = {}; const stEsclusi = [];
     delete data.asseNonProposto; delete data.autoAF;
-    data.autoConf = { livello: conf.livello, motivo: conf.motivo, ritmo: conf.ritmo, asse: conf.asse };
+    data.autoConf = { livello: conf.livello, motivo: conf.motivo, ritmo: conf.ritmo, asse: conf.asse, q: A && A.quality ? A.quality.score : null, unrel: !!(A && A.leadsUnreliable), foto: !!(A && A.source === 'foto') };
     if (!A || !A.ok) return { lowConf, stEsclusi, conf };
     const photo = A.source === 'foto';
     const unrel = conf.livello === 'insufficiente';
@@ -134,7 +163,11 @@
       // da BBDx/IVS sulle foto 4 e 6)
       // 1.5.8: ST «robusto» (battiti anomali esclusi o battito mediano coerente, l.stRobust) accettato anche con R/S
       // variabili (caso 18: V2 con 1 battito tagliato dal bordo della colonna e 1 con artefatto)
-      const stOk = !(photo && (l.stLim || ((l.rVar || l.sVar) && !((l.stRobust && l.st != null && l.st > -0.5) || (l.st != null && l.st >= 1.5)))));
+      // 1.6.2 (caso 19 a 2200 px: falso STEMI laterale da J 1,3–1,5 mm con J+60 0,3–0,7 mm in V5–V6 a R variabili): con
+      // R/S variabili uno ST che «scende» da J a J+60 di oltre 0,6 mm indica un punto J sulla fine della R (traccia sottile
+      // persa) → non applicato (lo STE dell'infarto è orizzontale, convesso o ascendente)
+      const disc = (l.rVar || l.sVar || l.rLim || l.sLim) && l.st != null && l.st60 != null && l.st - l.st60 > 0.6 && l.st > 0; // anche con R/S «≥» (tracce che si toccano: caso 19 in Chrome, V5 J 1,7 → J+60 0,8)
+      const stOk = !(photo && (l.stLim || disc || ((l.rVar || l.sVar) && !((l.stRobust && l.st != null && l.st > -0.5) || (l.st != null && l.st >= 1.5)))));
       if (stOk && photo && (l.rVar || l.sVar) && l.st != null) lowConf[P + 'st'] = 'R/S variabili tra i battiti, sopraslivellamento coerente: verifica';
       if (!stOk) stEsclusi.push(k);
       if (l.st != null && stOk) { set(P + 'st', String(r1(l.st))); if (photo && conf.livello === 'bassa') lowConf[P + 'st'] = 'ST dalla foto con qualità bassa'; }
@@ -224,7 +257,19 @@
         if (mo.lbbb) { set('morfologia.qsV1', true); set('morfologia.rLargaLat', true); lowConf['morfologia.qsV1'] = why; lowConf['morfologia.rLargaLat'] = why; }
         if (mo.rbbb) { set('morfologia.rsrV1', true); set('morfologia.sLarga', true); lowConf['morfologia.rsrV1'] = why; lowConf['morfologia.sLarga'] = why; }
         data.autoMorph = mo;
-      }
+      } else delete data.autoMorph;
+      // 1.6.2: qR in aVL + rS in II/III/aVF (emiblocco anteriore sinistro, con l'asse ≤ −45° valutato dai criteri)
+      if (!unrel && lafbMorph(A)) { set('morfologia.qrAVL', true); lowConf['morfologia.qrAVL'] = 'R dominante in aVL e rS in II, III, aVF dalla lettura automatica: verifica (la q iniziale di aVL non è misurabile dalla foto)'; data.autoLAFB = true; } else delete data.autoLAFB;
+      // 1.6.2: morfologia del QRS valutabile dalla foto (V1 e almeno 2 tra I, aVL, V5, V6 lette): se il QRS è largo e non
+      // tipico di BBDx/BBS → ritardo aspecifico; se NON valutabile → «QRS largo: morfologia da definire»
+      { const L = A.leads || {}; const okL = k => L[k] && !L[k].unrel && L[k].R != null && !(L[k].rVar && L[k].sVar);
+        data.autoMorphLetta = !unrel && okL('V1') && ['I', 'aVL', 'V5', 'V6'].filter(okL).length >= 2; }
+      // 1.6.2: extrasistoli riconosciute (battito prematuro + pausa sui QRS sincroni; ventricolari se il QRS è diverso)
+      if (R0 && !unrel && (R0.pvc || R0.esv)) {
+        if (R0.pvc) { set('ritmo.ev', true); lowConf['ritmo.ev'] = R0.pvc + ' extrasistol' + (R0.pvc > 1 ? 'i' : 'e') + ' ventricolar' + (R0.pvc > 1 ? 'i' : 'e') + ' riconosciut' + (R0.pvc > 1 ? 'e' : 'a') + ' dalla lettura automatica (battito prematuro con QRS diverso e pausa): verifica'; }
+        if (R0.esv) { set('ritmo.esv', true); lowConf['ritmo.esv'] = R0.esv + ' battit' + (R0.esv > 1 ? 'i prematuri' : 'o prematuro') + ' con QRS simile (sopraventricolare?) dalla lettura automatica: verifica'; }
+        data.autoEct = { pvc: R0.pvc || 0, esv: R0.esv || 0 };
+      } else delete data.autoEct;
       // 1.5.4: S di V1–V3 che toccano/attraversano la riga sottostante (valore minimo o derivazione illeggibile):
       // segnale di voltaggi alti da misurare (IVS con BBS, caso 15)
       if (photo && !unrel) {
@@ -239,15 +284,17 @@
         // 1.5.7: con QRS periferici molto piccoli (tutti < 3,2 mm picco-picco) l'asse dalla foto è instabile (caso 17:
         // −179° / 90° a risoluzioni diverse; stampato «asse indeterminato» 95°) → non proposto
         const amp = ['I', 'II', 'III', 'aVL', 'aVF'].map(k => A.leads[k] && A.leads[k].R != null ? (A.leads[k].R || 0) + Math.abs(A.leads[k].S || 0) : null).filter(v => v != null);
-        data.asseNonProposto = amp.length >= 3 && Math.max.apply(null, amp) < 3.2;
-        if (data.asseNonProposto) lowConf['asse.gradi'] = 'asse non proposto: QRS periferici molto piccoli (< 3 mm), calcolo instabile – misuralo nella scheda Calcoli';
+        // 1.6.2 (caso 21 in Chrome: asse −121° «nord-ovest» su un ECG normale con le periferiche intrecciate): con affidabilità
+        // dell'asse BASSA (< 3 periferiche lette senza incertezze) un asse destro (> +90°) o estremo non viene proposto
+        data.asseNonProposto = (amp.length >= 3 && Math.max.apply(null, amp) < 3.2) || (conf.asse === 'bassa' && (G.asse > 90 || G.asse < -90));
+        if (data.asseNonProposto) lowConf['asse.gradi'] = 'asse non proposto: QRS periferici molto piccoli o letti in modo incerto (calcolo instabile) – misuralo nella scheda Calcoli';
         else { set('asse.gradi', String(Math.round(G.asse))); lowConf['asse.gradi'] = 'asse calcolato dalla foto'; }
       }
     }
     return { lowConf, stEsclusi, conf };
   }
 
-  const API = { confidence, apply, isIrregular, morphology, afLike, LEADS };
+  const API = { confidence, apply, isIrregular, morphology, lafbMorph, afLike, LEADS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.ECGAuto = API;
 })(typeof window !== 'undefined' ? window : this);

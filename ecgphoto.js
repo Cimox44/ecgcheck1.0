@@ -655,7 +655,7 @@
     return { applied: true, rect: { width: W, height: H, data: out }, dev: dev / pxmm, tilt, n: T.length, tracks: T.map(o => ({ Y: o.Y, t: o.t })) };
   }
 
-  function columnRuns(dm, W, x, ya, yb, bridge) {
+  function columnRuns(dm, W, x, ya, yb, bridge, skipX) {
     const runs = []; let st = -1;
     for (let y = ya; y <= yb; y++) {
       const d = dm[y * W + x];
@@ -668,7 +668,9 @@
       const out = [runs[0]];
       for (let i = 1; i < runs.length; i++) {
         const a = out[out.length - 1], b = runs[i]; let cov = true;
-        for (let y = a[1] + 1; y < b[0] && cov; y++) { const l = x > 0 && dm[y * W + x - 1], r = x < W - 1 && dm[y * W + x + 1], l2 = x > 1 && dm[y * W + x - 2], r2 = x < W - 2 && dm[y * W + x + 2]; if (!(l || r || l2 || r2)) cov = false; }
+        // 1.6.2: le colonne delle linee della griglia (skipX) non contano come copertura (falso «ponte» verso la riga vicina)
+        const ok = k => !(skipX && skipX[k]);
+        for (let y = a[1] + 1; y < b[0] && cov; y++) { const l = x > 0 && ok(x - 1) && dm[y * W + x - 1], r = x < W - 1 && ok(x + 1) && dm[y * W + x + 1], l2 = x > 1 && ok(x - 2) && dm[y * W + x - 2], r2 = x < W - 2 && ok(x + 2) && dm[y * W + x + 2]; if (!(l || r || l2 || r2)) cov = false; }
         if (cov && b[0] - a[1] <= bridge) a[1] = b[1]; else out.push(b);
       }
       return out;
@@ -715,7 +717,37 @@
     return ok;
   }
 
-  function trackRow(dm, W, H, base, lim0, lim1, pxmm, xStart, nbU, nbD) {
+  /* 1.6.2 – LINEE VERTICALI SPESSE DELLA GRIGLIA ENTRATE NELLA MASCHERA (griglia scura con luce fredda, caso 19; linee da
+     5 mm marcate, caso 21): densità della maschera per colonna con picchi PERIODICI a passo 5 mm (± 12%), alti rispetto
+     alla mediana. Restituisce le colonne delle linee (null se la griglia non è entrata nella maschera: foto normali). */
+  function gridLineCols(dm, W, H, pxmm, y0, y1) {
+    const ya = Math.max(0, Math.round(y0)), yb = Math.min(H - 1, Math.round(y1)); if (yb - ya < pxmm * 20) return null;
+    const P = new Float32Array(W);
+    for (let y = ya; y <= yb; y++) { const o = y * W; for (let x = 0; x < W; x++) if (dm[o + x]) P[x]++; }
+    for (let x = 0; x < W; x++) P[x] /= (yb - ya + 1);
+    const md = median(Array.from(P).filter(v => v > 0)) || 0.01;
+    const thr = Math.max(0.08, md * 4);
+    const pk = []; for (let x = 1; x < W - 1; x++) if (P[x] >= thr && P[x] >= P[x - 1] && P[x] > P[x + 1]) { if (pk.length && x - pk[pk.length - 1] < pxmm * 2) { if (P[x] > P[pk[pk.length - 1]]) pk[pk.length - 1] = x; } else pk.push(x); }
+    const L = pxmm * 5, per = pk.filter(x => pk.some(z => z !== x && Math.abs(Math.abs(z - x) - L) < L * 0.12));
+    if (per.length < 8) return null;
+    const out = new Uint8Array(W); const hw = Math.max(1, Math.round(pxmm * 0.4));
+    per.forEach(x => { out[x] = 1; for (let k = 1; k <= hw; k++) { if (x - k >= 0 && P[x - k] >= P[x] * 0.45) out[x - k] = 1; else break; } for (let k = 1; k <= hw; k++) { if (x + k < W && P[x + k] >= P[x] * 0.45) out[x + k] = 1; else break; } });
+    return { cols: out, n: per.length, md, thr };
+  }
+  // 1.6.2: maschera «stretta» per le colonne delle linee della griglia: solo i pixel della maschera più scuri della
+  // linea (la traccia stampata è più scura delle linee spesse anche con luce fredda: caso 19 ≈ 40–60 contro ≈ 115–125)
+  function strictLineMask(dm, lum, W, H, gx, pxmm) {
+    const onL = [], offL = [];
+    for (let y = 0; y < H; y += 2) { const o = y * W; for (let x = 0; x < W; x++) { if (!dm[o + x]) continue; (gx[x] ? onL : offL).push(lum[o + x]); } }
+    if (onL.length < 200 || offL.length < 200) return null;
+    const lineL = median(onL), trL = pctl(offL, 0.15);
+    if (!(lineL - trL > 25)) return null;
+    const thr = trL + (lineL - trL) * 0.55;
+    const out = new Uint8Array(W * H);
+    for (let x = 0; x < W; x++) { if (!gx[x]) continue; for (let y = 0; y < H; y++) { const i = y * W + x; if (dm[i] && lum[i] < thr) out[i] = 1; } }
+    return { mask: out, thr, lineL, trL };
+  }
+  function trackRow(dm, W, H, base, lim0, lim1, pxmm, xStart, nbU, nbD, gridX, strictM) {
     const ya = Math.max(0, Math.round(lim0)), yb = Math.min(H - 1, Math.round(lim1));
     const cols = new Array(W).fill(null);
     // spessore tipico della linea
@@ -730,13 +762,29 @@
     const tol = th * 1.5 + pxmm * 0.4;
     const nearNb = (r, nb) => nb != null && (nb < base ? r[0] <= Math.max(nb + tol, ya + 1) : r[1] >= Math.min(nb - tol, yb - 1));
     const ownB = r => r[0] <= base + pxmm * 2.5 && r[1] >= base - pxmm * 2.5;
+    /* 1.6.2 – LINEE VERTICALI DELLA GRIGLIA DENTRO LA MASCHERA (caso 19: luce fredda, linee spesse grigio-scure con
+       contrasto vicino a quello della traccia; caso 21: linee da 5 mm marcate). Una linea della griglia è una corsa
+       verticale che attraversa quasi tutta la finestra della riga (≥ 55% dell'altezza) in una fascia STRETTA di colonne
+       (≤ 0,6 mm): nessuna onda dell'ECG lo fa in una sola colonna (R e S cadono in colonne diverse). Queste colonne non
+       vengono usate per l'inseguimento (prima venivano prese per un contatto con la riga vicina → R/S «≥», ST scartato,
+       e per spike/QRS) e sono ricostruite dopo dalle colonne adiacenti. */
+    const winH = yb - ya, lineCol = new Uint8Array(W);
+    if (GRID === 'rosa' && winH > pxmm * 8) {
+      const x0s = Math.max(0, Math.round(xStart || 0));
+      for (let x = x0s; x < W; x++) { if (gridX && gridX[x]) { lineCol[x] = 1; continue; } const rs = columnRuns(dm, W, x, ya, yb, 0); for (const r of rs) if (r[1] - r[0] >= winH * 0.55) { lineCol[x] = 1; break; } }
+      const wMax = Math.max(3, Math.round(pxmm * 0.9));
+      for (let x = x0s; x < W; x++) { if (!lineCol[x]) continue; let e = x; while (e + 1 < W && lineCol[e + 1]) e++; if (e - x + 1 > wMax) for (let k = x; k <= e; k++) lineCol[k] = 0; x = e; }
+    }
     for (let x = Math.max(0, Math.round(xStart || 0)); x < W; x++) {
+      if (lineCol[x] && !strictM) continue;
+      const srcM = lineCol[x] ? strictM : dm;
       // corse della colonna; quelle "ancorate" alla linea di base della riga vicina appartengono a quella riga
       // (R alta della riga sotto / S profonda della riga sopra, registrate in contemporanea nel 6×2):
       // se non toccano la nostra linea di base sono scartate, se la toccano (tracce fuse) vengono tagliate
       // alla metà della distanza tra le righe e la colonna è marcata come "fusa" (misura da verificare)
       const runs = [];
-      columnRuns(dm, W, x, ya, yb, GRID === 'rosa' ? Math.round(pxmm * 0.7) : 0).forEach(r0 => {
+      columnRuns(srcM, W, x, ya, yb, GRID === 'rosa' && !lineCol[x] ? Math.round(pxmm * 0.7) : 0, lineCol).forEach(r0 => {
+        if (lineCol[x] && r0[1] - r0[0] >= winH * 0.5) return;
         const r = r0.slice(); const u = nearNb(r, nbU), d = nearNb(r, nbD);
         if (!u && !d) { runs.push(r); return; }
         if (!ownB(r)) return;
@@ -766,13 +814,33 @@
       else beyond = 0;
       void cy;
     }
+    const L = r => r ? r[1] - r[0] : 0, C = r => (r[0] + r[1]) / 2;
+    // 1.6.2: colonne delle linee verticali della griglia ricostruite dalle colonne adiacenti (≤ 2 px oltre la linea):
+    // tratto piano → stessa altezza; tratto ripido o apice → estensione comune delle due colonne (+ 0,5 mm per l'apice)
+    const need = x => lineCol[x] && !cols[x];
+    for (let x = 0; x < W; x++) {
+      if (!need(x)) continue; let e = x; while (e + 1 < W && need(e + 1)) e++;
+      let a = null, b = null;
+      for (let k = x - 1; k >= Math.max(0, x - 3) && !a; k--) if (cols[k]) a = cols[k];
+      for (let k = e + 1; k <= Math.min(W - 1, e + 3) && !b; k++) if (cols[k]) b = cols[k];
+      if (a && b && Math.abs(C(a) - C(b)) < pxmm * 6) {
+        const flat = L(a) <= th * 1.6 + 1.5 && L(b) <= th * 1.6 + 1.5;
+        // apice (R) o nadir (S) dentro la linea: le due colonne adiacenti hanno il bordo superiore (inferiore) simile
+        const mT = !flat && Math.abs(a[0] - b[0]) < pxmm && L(a) > th * 2 && L(b) > th * 2 ? pxmm * 0.4 : 0;
+        const mB = !flat && Math.abs(a[1] - b[1]) < pxmm && L(a) > th * 2 && L(b) > th * 2 ? pxmm * 0.4 : 0;
+        for (let k = x; k <= e; k++) {
+          if (flat) { const t = (k - x + 1) / (e - x + 2), y = C(a) + (C(b) - C(a)) * t; cols[k] = [y - th / 2, y + th / 2]; }
+          else cols[k] = [Math.max(ya, Math.min(a[0], b[0]) - mT), Math.min(yb, Math.max(a[1], b[1]) + mB)];
+        }
+      }
+      x = e;
+    }
     // linee verticali isolate (griglia residua) incrociate dalla traccia: la colonna ha una corsa
     // lunga ma le colonne a ±2 px hanno corse brevi alla stessa altezza → si ignora la linea
-    const L = r => r ? r[1] - r[0] : 0, C = r => (r[0] + r[1]) / 2;
     // (solo carta rosa: negli screenshot la griglia chiara non entra nella maschera e un'onda R stretta
     // 2–3 px sembrerebbe una linea verticale isolata)
     for (let x = 2; x < W - 2 && GRID === 'rosa'; x++) {
-      const r = cols[x]; if (!r || L(r) < pxmm * 2) continue;
+      const r = cols[x]; if (!r || L(r) < pxmm * 2 || (lineCol[x] && strictM)) continue;
       const a = cols[x - 2] || cols[x - 3], b = cols[x + 2] || cols[x + 3];
       if (!a || !b) continue;
       if (L(a) < pxmm * 0.8 && L(b) < pxmm * 0.8 && Math.abs(C(a) - C(b)) < pxmm * 0.7) {
@@ -855,8 +923,54 @@
     // > 4 interruzioni per cm e > 25% di colonne vuote = scritte
     return perCm > 4 && empty / (b - a + 1) > 0.25 ? Math.min(1, perCm / 8) : 0;
   }
-  function selectRows(rows, pxmm, nWanted, opts_dbg) {
+  /* 1.6.2 – CATENA DI RIGHE EQUIDISTANTI (caso 21: testata stampata sopra la griglia, piè di pagina, impulsi di taratura
+     non riconosciuti nella metà delle righe, tracce sottili con copertura 0,65–0,83 → scelte la riga del testo, l'apice
+     degli impulsi e il piè di pagina; derivazioni slittate, falsa tachicardia/flutter, falso QT corto). Le righe vere di
+     un formato a N righe sono N righe CONSECUTIVE a passo costante (± 12%), tutte con traccia; le righe spurie (testo,
+     bordo, apici degli impulsi, onde alte tra due righe) cadono fuori passo o hanno copertura/escursione minore.
+     Si cerca, per ogni passo plausibile (12–50 mm), la catena COMPLETA di N righe con il punteggio maggiore. */
+  function bestChain(rows, pxmm, Ns, hasP) {
+    const ok = rows.filter(r => r.pts && r.pts.length && r.ext.cov >= 0.3 && !(r.textF > 0.5));
+    if (ok.length < 3) return null;
+    const exc = r => { const ys = r.pts.map(p => p[1]); return ys.length ? (pctl(ys, 0.98) - pctl(ys, 0.02)) / pxmm : 0; };
+    const events = r => { const ys = r.pts.map(p => p[1]); const md = median(ys); let cnt = 0, lastX = -1e9; r.pts.forEach(p => { if (Math.abs(p[1] - md) >= pxmm * 1.5 && p[0] - lastX > pxmm * 5) { cnt++; lastX = p[0]; } }); return cnt; };
+    const val = new Map(); ok.forEach(r => val.set(r, r.ext.cov + (hasP(r) ? 0.4 : 0) + 0.3 * Math.min(1, exc(r) / 5) - (events(r) < 3 ? 1 : 0)));
+    const st0 = [];
+    for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) { const d = Math.abs(ok[j].y - ok[i].y); for (let k = 1; k <= 5; k++) { const s = d / k; if (s >= pxmm * 12 && s <= pxmm * 50) st0.push(s); } }
+    st0.sort((a, b) => a - b);
+    const steps = []; st0.forEach(s => { if (!steps.length || s > steps[steps.length - 1] * 1.02) steps.push(s); });
+    let best = null;
+    for (const N of Ns) {
+      for (const s of steps) for (const a of ok) {
+        const run = [a];
+        [-1, 1].forEach(dir => {
+          let last = a.y, cs = s;
+          for (;;) {
+            const exp = last + dir * cs;
+            const c = ok.filter(r => !run.includes(r) && Math.abs(r.y - exp) < s * 0.12).sort((p, q) => Math.abs(p.y - exp) - Math.abs(q.y - exp))[0];
+            if (!c) break;
+            cs = 0.5 * cs + 0.5 * Math.abs(c.y - last); last = c.y; run.push(c);
+          }
+        });
+        if (run.length < N) continue;
+        run.sort((p, q) => p.y - q.y);
+        for (let i = 0; i + N <= run.length; i++) {
+          const w = run.slice(i, i + N);
+          if (w.some(r => val.get(r) < 0.3)) continue;
+          // passo costante: ogni scarto dal passo mediano della finestra penalizza (riga di testo/bordo a 0,8 passi)
+          const g = []; for (let k = 1; k < w.length; k++) g.push(w[k].y - w[k - 1].y);
+          const mg = median(g), dev = g.reduce((t, v) => t + Math.abs(v - mg) / mg, 0);
+          const sc = w.reduce((t, r) => t + val.get(r), 0) - 5 * dev;
+          if (!best || sc > best.sc + 1e-6 || (best.N === N && Math.abs(sc - best.sc) <= 1e-6 && s > best.s)) best = { N, s, sc, w };
+        }
+      }
+      if (best) break; // formato con più righe prima (12 → 6 → 4 → 3): una catena completa più lunga è più specifica
+    }
+    return best;
+  }
+  function selectRows(rows, pxmm, nWanted, opts_dbg, noChain) {
     if (rows.length < 2) return rows;
+    const rows0 = rows;
     // 1.5.4 (caso 16 alla risoluzione del telefono → letto come 12×1, ritmo «non classificato», asse −46°): «righe»
     // spurie a bassa copertura a metà strada tra le righe vere (bordo superiore degli impulsi di taratura, linee di
     // griglia spesse) – a volte con un falso impulso – dimezzavano il passo. Passo vero = distanza tra righe
@@ -965,8 +1079,34 @@
       if (last && r.y - last.y < md * 0.6) { if (score(r) > score(last)) out[out.length - 1] = r; }
       else out.push(r);
     });
-    if (nWanted && out.length > nWanted) return out.slice().sort((a, b) => score(b) - score(a)).slice(0, nWanted).sort((a, b) => a.y - b.y);
-    return out;
+    const res = nWanted && out.length > nWanted ? out.slice().sort((a, b) => score(b) - score(a)).slice(0, nWanted).sort((a, b) => a.y - b.y) : out;
+    // 1.6.2: selezione irregolare (passo non costante) o con un numero di righe diverso dal formato → catena di righe
+    // equidistanti (vedi bestChain); la selezione abituale resta invariata quando è già regolare
+    const regular = a => { if (a.length < 3) return false; const g = []; for (let i = 1; i < a.length; i++) g.push(a[i].y - a[i - 1].y); const mg = median(g); return g.every(v => Math.abs(v - mg) <= mg * 0.15); };
+    const fine = nWanted ? res.length === nWanted && regular(res) : [3, 4, 6, 12].indexOf(res.length) >= 0 && regular(res);
+    // (non su un'immagine capovolta di 180°: caso 15 a 2600 px, falsi impulsi «rovesciati» a destra → foto ruotata per errore e
+    // 6 righe lette capovolte; la lettura capovolta resta con le righe trovate, come nella 1.6.1)
+    // 1.6.2 (caso 21 in Chrome a 2600 px: righe I, III, aVL e piè di pagina «regolari» a passo doppio → falso 3×4 + ritmo):
+    // in Automatico, con 3–4 righe regolari, se esiste una catena COMPLETA di 6 righe a passo dimezzato (le righe intermedie
+    // hanno traccia continua, copertura ≥ 0,6) che contiene almeno 2 delle righe scelte, il formato è un 6×2 letto a righe alterne
+    if (fine && !nWanted && !noChain && (res.length === 3 || res.length === 4)) {
+      const g = []; for (let i = 1; i < res.length; i++) g.push(res[i].y - res[i - 1].y); const st0 = median(g);
+      const c6 = bestChain(rows0, pxmm, [6], hasP);
+      if (c6 && c6.s / st0 > 0.4 && c6.s / st0 < 0.6 && c6.w.filter(r => res.includes(r)).length >= 2 && c6.w.filter(r => !res.includes(r)).every(r => r.ext.cov >= 0.6)) {
+        if (opts_dbg) console.log('catena righe 6 (passo dimezzato)', c6.s.toFixed(1), c6.w.map(r => Math.round(r.y)).join(','), 'invece di', res.map(r => Math.round(r.y)).join(','));
+        return c6.w;
+      }
+    }
+    if (!fine && !noChain) {
+      // in Automatico solo i formati a 12 o 6 righe: 4–5 righe regolari restano come sono (3×4 + ritmo, o una riga persa
+      // di un 6×2 che non deve diventare un falso 3×4)
+      const ch = bestChain(rows0, pxmm, nWanted ? [nWanted] : [12, 6], hasP);
+      if (ch && (!nWanted || ch.N === nWanted)) {
+        if (opts_dbg) console.log('catena righe', ch.N, ch.s.toFixed(1), ch.w.map(r => Math.round(r.y)).join(','), 'invece di', res.map(r => Math.round(r.y)).join(','));
+        return ch.w;
+      }
+    }
+    return res;
     // escursione della traccia: una riga piatta (bordo del foglio, linea della griglia) perde contro una vera
     function score(r) { const ys = r.pts.map(p => p[1]); const ex = ys.length ? (pctl(ys, 0.98) - pctl(ys, 0.02)) / pxmm : 0; return (hasP(r) ? 1 : 0) + r.ext.cov + (r.ext.x1 - r.ext.x0) / (pxmm * 250) + Math.min(1, ex / 5); }
   }
@@ -1099,9 +1239,15 @@
 
     // 6) righe e capovolgimento (180°)
     const prefRows = profKey !== 'auto' ? PROFILES[profKey].righe : null;
+    let flip = false; // (dichiarato prima di analyseRows, che lo legge)
+    let gridDark = 0; // 1.6.2: n. di linee verticali della griglia entrate nella maschera (griglia scura)
     const analyseRows = (dmask, forceYs) => {
       const ys = forceYs || findRows(dmask, outW, outH, pxmm);
       const cc = components(dmask, outW, outH);
+      const gl = ys.length ? gridLineCols(dmask, outW, outH, pxmm, ys[0] - pxmm * 10, ys[ys.length - 1] + pxmm * 10) : null;
+      if (gl) gridDark = Math.max(gridDark, gl.n);
+      const sl = gl && ch.lum.length === outW * outH ? strictLineMask(dmask, ch.lum, outW, outH, gl.cols, pxmm) : null;
+      if (opts.debug && gl) console.log('linee verticali della griglia nella maschera', gl.n, gl.md.toFixed(3), gl.thr.toFixed(3), sl ? 'stretta ' + sl.trL.toFixed(0) + '/' + sl.lineL.toFixed(0) + ' soglia ' + sl.thr.toFixed(0) : 'nessuna maschera stretta');
       const pls = ys.map(y => ({ L: pulseFromMask(dmask, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), 1), R: pulseFromMask(dmask, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, -1), RU: pulseFromMask(dmask, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, 1, true), LI: pulseFromMask(dmask, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), -1, 'after') }));
       // 1.3.1: lo stesso impulso fisico può essere visto come impulso ROVESCIATO della riga sopra e come
       // impulso DIRITTO della riga sotto (o viceversa): vale quello con altezza più vicina a 5/10/20 mm
@@ -1137,7 +1283,7 @@
         // impulso a destra: la traccia termina prima dell'impulso
         const xLim = pls[i].RU && !pls[i].L ? Math.round(pls[i].RU.xStart - pxmm * 0.8) : outW;
         for (let yy = ya; yy <= yb; yy++) for (let x = Math.round(xStart); x < xLim; x++) { const k = yy * outW + x; if (dmask[k] && okc.has(cc.lab[k])) sub[k] = 1; }
-        const tk = trackRow(sub, outW, outH, y, lim0, lim1, pxmm, xStart, nbU, nbD);
+        const tk = trackRow(sub, outW, outH, y, lim0, lim1, pxmm, xStart, nbU, nbD, gl && gl.cols, sl && sl.mask);
         return { y, cols: tk.cols, th: tk.th, pulseL: pls[i].L, pulseR: pls[i].R, pulseRU: pls[i].RU, pulseLI: pls[i].LI, xStart, merged: tk.merged };
       });
       // 1.3.0 – tracce sovrapposte tra righe adiacenti (6×2: QRS simultanei; R alta della riga sotto che
@@ -1168,7 +1314,7 @@
       // (filtro per presenza di griglia provato e scartato: l'ombra al centro della foto 3 abbassa la griglia
       // visibile della riga aVR; resta solo l'esclusione delle righe "di testo")
       if (rows.length > 3) rows = rows.filter(r => !(r.textF > 0.5));
-      const selR = selectRows(rows, pxmm, prefRows, opts.debug);
+      const selR = selectRows(rows, pxmm, prefRows, opts.debug, !!(opts._flipped || flip));
       // 1.5.0: righe spurie eliminate (onde alte tra due righe, testata) e nessun impulso riconosciuto → gli impulsi
       // e l'inizio delle tracce si ricalcolano con le sole righe vere (le righe spurie "rubano" gli impulsi, caso 9b)
       const nPl = a => Math.max(a.filter(r => r.pulseL).length, a.filter(r => r.pulseRU).length);
@@ -1182,7 +1328,7 @@
     let rows = analyseRows(dm);
     let ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI }));
     const pulsesL = ps.filter(o => o.L).length, pulsesR = ps.filter(o => o.R).length, pulsesRU = ps.filter(o => o.RU).length, pulsesLI = ps.filter(o => o.LI).length;
-    let flip = false;
+    flip = false;
     // capovolto di 180° se gli impulsi sono ROVESCIATI: a destra (taratura a inizio riga) o a sinistra
     // (taratura a fine riga, es. screenshot di visualizzatori ruotati); impulsi diritti = orientamento corretto
     const upEv = pulsesL + pulsesRU, downEv = pulsesR + pulsesLI;
@@ -1208,6 +1354,8 @@
     }
     const pulseRight = !flip && ps.filter(o => o.RU).length > ps.filter(o => o.L).length;
     if (!rows.length) return fail('Tracciato non trovato nella foto.');
+    // 1.6.2: consiglio (non blocca la lettura) quando le linee spesse della griglia sono così scure da entrare nella traccia
+    if (gridDark >= 8) warnings.push('Griglia molto scura o marcata nella foto (luce fredda o scarsa?): le linee spesse vengono separate dalla traccia in automatico; se le misure non convincono rifai la foto con luce bianca diffusa, senza ombre.');
 
     // 7) impulsi di taratura → guadagno
     const pulses = rows.map((r, i) => ({ r, p: ps[i] && (pulseRight ? ps[i].RU : ps[i].L) }));
@@ -1274,7 +1422,7 @@
         // sincroni delle altre derivazioni della stessa colonna, i QRS si cercano alle ascisse di consenso
         if (hints && hints[ci] && hints[ci].length >= 2) {
           const good0 = L.beats.filter(bt => bt.complete).length;
-          const hx = hints[ci].filter(x => x >= a + pxmm * 2 && x <= b - pxmm * 2);
+          const hx = hints[ci].map(x => x + offOf(nm)).filter(x => x >= a + pxmm * 2 && x <= b - pxmm * 2);
           // 1.5.8 (caso 18: V2 con QRS piccolo e T alta, «battiti» riconosciuti sulle onde T): conta solo i battiti
           // ALLINEATI ai QRS sincroni (± 2 mm = 80 ms); se sono meno dell'80% si rianalizza sulle ascisse di consenso
           const aligned = L.beats.filter(bt => bt.complete && hx.some(x => Math.abs(L.toX(bt.c) * pxmm - x) <= pxmm * 2)).length;
@@ -1333,11 +1481,48 @@
     });
     };
     pass(null);
+    /* 1.6.2 – SFASAMENTO ORIZZONTALE TRA LE RIGHE (prospettiva residua: foto 19 con il foglio inclinato, QRS di aVF ~6 mm
+       a sinistra di quelli di I nella foto raddrizzata). Le derivazioni della stessa colonna sono simultanee: lo
+       spostamento di ogni riga si stima per correlazione dell'«attività» della traccia (corse verticali = tratti ripidi
+       dei QRS) con la riga di riferimento, regolarizzato con una retta in funzione di y; serve ai battiti di consenso. */
+    const segOff = {};
+    {
+      const actOf = (r, x0, x1) => { const n = Math.max(0, Math.round(x1) - Math.round(x0)); const a = new Float32Array(n); for (let i = 0; i < n; i++) { const c = r.cols[Math.round(x0) + i]; a[i] = c ? Math.min(c[1] - c[0], pxmm * 3) : 0; } return boxBlur1D(a, n, Math.max(1, Math.round(pxmm * 0.4))); };
+      const byC = {}; segs.forEach(sg => { if (!sg.name.endsWith('*')) (byC[sg.ci] = byC[sg.ci] || []).push(sg); });
+      Object.keys(byC).forEach(ci => {
+        const list = byC[ci]; if (list.length < 3) return;
+        const x0 = Math.max.apply(null, list.map(s => s.x0)), x1 = Math.min.apply(null, list.map(s => s.x1));
+        const M = Math.round(pxmm * 10); if (x1 - x0 < pxmm * 40) return;
+        const acts = list.map(s => actOf(rows[s.ri], x0 + M, x1 - M));
+        const tot = acts.map(a => a.reduce((t, v) => t + v, 0));
+        const ref = tot.indexOf(Math.max.apply(null, tot));
+        const pts = [];
+        list.forEach((s, k) => {
+          if (k === ref) { pts.push([s.y, 0, 1]); return; }
+          const A = actOf(rows[s.ri], x0, x1), B = acts[ref]; let best = 0, bl = 0, b2 = 0;
+          for (let lag = -M; lag <= M; lag++) { let sum = 0; for (let i = 0; i < B.length; i++) sum += B[i] * A[i + M + lag]; if (sum > best) { b2 = best; best = sum; bl = lag; } }
+          const nrm = Math.sqrt(B.reduce((t, v) => t + v * v, 0) * A.reduce((t, v) => t + v * v, 0)) || 1;
+          if (best / nrm > 0.3) pts.push([s.y, bl, best / nrm]);
+        });
+        if (pts.length < 3) return;
+        // retta offset = a + b·y (minimi quadrati pesati)
+        let sw = 0, sy = 0, so = 0, syy = 0, syo = 0; pts.forEach(([y, o, w]) => { sw += w; sy += w * y; so += w * o; syy += w * y * y; syo += w * y * o; });
+        const den = sw * syy - sy * sy; if (Math.abs(den) < 1e-6) return;
+        const b = (sw * syo - sy * so) / den, a0 = (so - b * sy) / sw;
+        const res = pts.map(([y, o]) => Math.abs(o - (a0 + b * y)));
+        const span = Math.abs(b * (Math.max.apply(null, list.map(s => s.y)) - Math.min.apply(null, list.map(s => s.y))));
+        if (span < pxmm * 1.5 || median(res) > pxmm * 1.5) return;
+        const refY = list[ref].y;
+        list.forEach(s => { segOff[s.name] = b * (s.y - refY); });
+        if (opts.debug) console.log('sfasamento righe col', ci, 'mm/riga', list.map(s => s.name + ' ' + (segOff[s.name] / pxmm).toFixed(1)).join(', '));
+      });
+    }
+    const offOf = nm => segOff[nm] || 0;
     // 1.5.0: ascisse (px) dei QRS sincroni per colonna (≥ 2 derivazioni, almeno il 40% di quelle lette)
     let consX = null;
     const hints = (() => {
       const byCol = {};
-      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; (byCol[sg.ci] = byCol[sg.ci] || []).push(L.beats.map(bt => L.toX(bt.c) * pxmm)); });
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; (byCol[sg.ci] = byCol[sg.ci] || []).push(L.beats.map(bt => L.toX(bt.c) * pxmm - offOf(sg.name))); });
       const out = {}; let need = false;
       Object.keys(byCol).forEach(ci => {
         const list = byCol[ci]; if (list.length < 3) return;
@@ -1353,7 +1538,64 @@
       consX = out;
       return need ? out : null;
     })();
-    if (hints) pass(hints);
+    if (hints && !opts.noHints) pass(hints);
+    /* 1.6.2 – BATTITI ECTOPICI (caso 20: ritmo sinusale con 2 extrasistoli ventricolari in 10 s → R/S «variabili» in quasi
+       tutte le derivazioni, ST scartato, P non riconosciute, falso «ritardo aspecifico»). Sui QRS sincroni di ogni colonna
+       (≥ 2 derivazioni): battito PREMATURO (RR precedente < 85% della mediana) seguito da PAUSA (RR successivo > 108%) =
+       battito ectopico; ventricolare se il QRS è diverso (ampiezze o durata) dai battiti di base nella maggioranza delle
+       derivazioni. I battiti ectopici sono esclusi dalle misure di ogni derivazione e dalla ricerca delle onde P. */
+    const ectopic = { times: {}, n: 0, nV: 0, nS: 0 };
+    {
+      const byCol = {};
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const oMs = offOf(sg.name) / pxmm / speed * 1000; (byCol[sg.ci] = byCol[sg.ci] || []).push({ nm: sg.name, L, ts: L.beats.map(b => L.toX(b.c) / speed * 1000 - oMs) }); });
+      Object.keys(byCol).forEach(ci => {
+        const list = byCol[ci]; if (list.length < 3) return;
+        const ev = []; list.forEach((o, li) => o.ts.forEach(t => ev.push({ t, li }))); ev.sort((a, b) => a.t - b.t);
+        const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c.ts[0] <= 110 && !c.l.has(e.li)) { c.ts.push(e.t); c.l.add(e.li); } else cl.push({ ts: [e.t], l: new Set([e.li]) }); });
+        const accN = []; cl.filter(c => c.l.size >= Math.max(2, Math.ceil(list.length * 0.4))).sort((a, b) => b.l.size - a.l.size).forEach(c => { const t = median(c.ts); if (accN.every(u => Math.abs(u.t - t) >= 250)) accN.push({ t, n: c.l.size }); });
+        accN.sort((a, b) => a.t - b.t); if (accN.length < 4) return;
+        const acc = accN.map(a => a.t), supp = accN.map(a => a.n);
+        const rr = []; for (let i = 1; i < acc.length; i++) rr.push(acc[i] - acc[i - 1]);
+        const md = median(rr);
+        const ect = [], fullC = {};
+        // pausa compensatoria completa (prematuro + pausa ≈ 2 RR di base): tipica dell'extrasistole ventricolare
+        for (let i = 1; i < acc.length - 1; i++) { const pre = acc[i] - acc[i - 1], post = acc[i + 1] - acc[i]; if (pre < md * 0.85 && post > md * 1.08 && post - pre > md * 0.3 && supp[i] >= Math.max(3, Math.ceil(list.length * 0.6))) { ect.push(acc[i]); fullC[acc[i]] = Math.abs(pre + post - 2 * md) <= md * 0.12; } }
+        if (!ect.length || ect.length > acc.length * 0.34) return; // bigeminismo/FA: non si escludono battiti
+        // morfologia: per ogni derivazione confronto del battito ectopico con la mediana dei battiti di base
+        ect.forEach(te => {
+          let diff = 0, nCmp = 0;
+          list.forEach(o => {
+            const k = o.ts.findIndex(t => Math.abs(t - te) <= 110); if (k < 0) return;
+            const be = o.L.beats[k]; const base = o.L.beats.filter((b, j) => j !== k && !ect.some(u => Math.abs(o.ts[j] - u) <= 110));
+            if (base.length < 2) return; nCmp++;
+            const mR = median(base.map(b => b.R || 0)), mS = median(base.map(b => b.S || 0)), mQ = median(base.map(b => b.qrs || 0));
+            if (Math.abs((be.R || 0) - mR) > Math.max(2.5, 0.4 * mR) || Math.abs((be.S || 0) - mS) > Math.max(2.5, 0.4 * mS) || (be.qrs || 0) > mQ + 30) diff++;
+          });
+          // ventricolare: QRS diverso in ≥ 75% delle derivazioni, o in ≥ 50% con pausa compensatoria completa;
+          // sopraventricolare: QRS uguale (≤ 1 derivazione diversa) e chiaramente prematuro; altrimenti incerto (non dichiarato:
+          // un battito mal riconosciuto in una foto con tracce sovrapposte non deve diventare un'extrasistole – caso 14)
+          const preI = acc.indexOf(te) > 0 ? te - acc[acc.indexOf(te) - 1] : md;
+          const vent = nCmp >= 3 && (diff >= nCmp * 0.75 || (fullC[te] && diff >= nCmp * 0.5));
+          const sopra = !vent && nCmp >= 3 && diff <= 1 && preI < md * 0.8;
+          if (opts.debug) console.log('  ectopico', Math.round(te), 'confronti', nCmp, 'diversi', diff, 'pausa compensatoria', !!fullC[te], vent ? 'ventricolare' : sopra ? 'sopraventricolare' : 'incerto');
+          ectopic.n++; if (vent) ectopic.nV++; else if (sopra) ectopic.nS++;
+        });
+        ectopic.times[ci] = ect;
+        if (opts.debug) console.log('battiti ectopici col', ci, ect.map(t => Math.round(t)).join(','), 'RR mediano', Math.round(md));
+      });
+      // esclusione dalle misure delle derivazioni (le mediane si ricalcolano sui battiti di base)
+      segs.forEach(sg => {
+        const L = leads[sg.name], et = ectopic.times[sg.ci]; if (!L || !et || !et.length) return;
+        const oMs = offOf(sg.name) / pxmm / speed * 1000;
+        const isE = b => et.some(u => Math.abs(L.toX(b.c) / speed * 1000 - oMs - u) <= 110);
+        const keep = L.beats.filter(b => !isE(b)); if (keep.length === L.beats.length || keep.length < 2) return;
+        L.beatsEct = L.beats.filter(isE); L.beats = keep;
+        const good = keep.filter(b => b.complete), use = good.length ? good : keep;
+        const pick = k => { const v = use.map(b => b[k]).filter(v => v !== null && v !== undefined && isFinite(v)); return v.length ? median(v) : null; };
+        ['R', 'S', 'Q', 'rpt', 'rW', 'qW', 'Rp', 'sW', 'st', 'st60', 'T', 'qrs', 'qt', 'prDep', 'stTP'].forEach(k => { L[k] = pick(k); });
+        L.n = use.length;
+      });
+    }
     // ritmo: striscia dedicata, altrimenti la riga indicata dal profilo (es. II + V2 nell'ELI 280)
     let rhythm = null;
     const RR = [];
@@ -1370,13 +1612,16 @@
     // lettura con RR più regolari / P più coerenti
     const relVar = a => { if (!a || a.rr.length < 2) return 9; const v = a.rr.slice().sort((p, q) => p - q); const md = v[v.length >> 1]; return (v[Math.floor(v.length * 0.9)] - v[Math.floor(v.length * 0.1)]) / md; };
     let stripL = null; // 1.6.0: striscia del ritmo per la Visualizzazione
+    // 1.6.2: battiti ectopici esclusi dalla ricerca delle onde P (nessuna P sinusale prima di un'extrasistole ventricolare)
+    const dropEct = (L, src) => { const et = src.ci != null ? ectopic.times[src.ci] : null; if (!L || !et || !et.length) return L; const oMs = offOf(src.name) / pxmm / speed * 1000; const keep = L.beats.filter(b => !et.some(u => Math.abs(L.toX(b.c) / speed * 1000 - oMs - u) <= 110)); return keep.length >= 2 && keep.length < L.beats.length ? Object.assign({}, L, { beats: keep }) : L; };
     rhythmSources.forEach((src, k) => {
       let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
       if (k === 0 && rhythmPts) stripL = L;
+      L = dropEct(L, src);
       let rr = S.analyzeRhythm(L);
-      const hx = consX && src.ci != null && consX[src.ci] ? consX[src.ci].filter(x => x >= src.x0 + pxmm * 2 && x <= src.x1 - pxmm * 2) : null;
+      const hx = consX && src.ci != null && consX[src.ci] ? consX[src.ci].map(x => x + offOf(src.name)).filter(x => x >= src.x0 + pxmm * 2 && x <= src.x1 - pxmm * 2) : null;
       if (hx && hx.length >= 3) {
-        const L2 = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) });
+        const L2 = dropEct(S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) }), src);
         const rr2 = S.analyzeRhythm(L2);
         // per le P si tiene la lettura con P presenti e PR più coerente; gli RR irregolari della riga sono corretti
         // più sotto con i QRS sincroni (consenso) se questi sono regolari
@@ -1388,6 +1633,9 @@
         if (opts.debug) console.log('ritmo consenso', src.name, rr ? relVar(rr).toFixed(2) + '/' + rr.pPresenti + '/' + rr.prSpread : '-', rr2 ? relVar(rr2).toFixed(2) + '/' + rr2.pPresenti + '/' + rr2.prSpread : '-', better ? 'usato' : 'non usato');
         if (better) { L = L2; rr = rr2; }
       }
+      // 1.6.2 (caso 19 alla risoluzione originale: «BAV I, PR 321 ms» da 2 soli battiti riconosciuti in II): onde P
+      // accettate solo se riconosciute in ≥ 3 battiti
+      if (rr && rr.pPresenti && rr.nP != null && rr.nP < 3) rr = Object.assign({}, rr, { pPresenti: false, pr: null });
       if (rr) { RR.push.apply(RR, rr.rr); if (k === 0 || (rr.pPresenti && rr.pr >= 100 && rr.pr <= 200 && rr.prSpread != null && rr.prSpread <= 30 && !(pInfo && pInfo.pPresenti))) { pInfo = rr; pLead = L; pInfo.src = src.name; /* 1.5.6: P cercate anche nella 2ª derivazione della riga del ritmo se mancano nella 1ª */ if (opts.debug) console.log('ritmo', src.name, JSON.stringify({ pr: rr.pr, prSpread: rr.prSpread, pkSpread: rr.pkSpread, nP: rr.nP, nB: L.beats.length })); } L.marks.forEach(mk => overlay.push({ t: 'r', x: mk.r * pxmm, y: -mk.ry * pxmm / (10 / gain) })); }
     });
     // 1.4.0: BATTITI DI CONSENSO – nel 6×2 (e nel 3×4) le derivazioni della stessa colonna sono registrate in
@@ -1395,7 +1643,7 @@
     // derivazione (traccia sottile) o onde T contate come QRS in un'altra non cambiano la FC
     const cons = (() => {
       const byCol = {};
-      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const key = sg.ci; const ms = i => L.toX(i) / speed * 1000, cut = 2 * 2; (byCol[key] = byCol[key] || []).push(L.beats.map(b => ({ t: ms(b.c), on: ms(b.on) + cut, off: ms(b.off) - cut, unrel: !!L.unrel }))); });
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const key = sg.ci; const oMs = offOf(sg.name) / pxmm / speed * 1000; const ms = i => L.toX(i) / speed * 1000 - oMs, cut = 2 * 2; const allB = L.beatsEct ? L.beats.concat(L.beatsEct).sort((p, q) => p.c - q.c) : L.beats; (byCol[key] = byCol[key] || []).push(allB.map(b => ({ t: ms(b.c), on: ms(b.on) + cut, off: ms(b.off) - cut, unrel: !!L.unrel }))); });
       const allRR = [], consBeats = []; let nCols = 0;
       Object.values(byCol).forEach(list => {
         if (list.length < 2) return;
@@ -1418,7 +1666,8 @@
     })();
     // FC robusta: mediana degli RR di tutte le derivazioni (ogni derivazione = 2,5–10 s)
     const leadRR = [];
-    Object.values(leads).forEach(L => { const p = L.beats.map(bt => bt.c); for (let i = 1; i < p.length; i++) leadRR.push((p[i] - p[i - 1]) * 2); });
+    // 1.6.2: con i battiti ectopici esclusi dalle misure, gli RR si calcolano comunque su TUTTI i battiti (nessun RR doppio)
+    Object.values(leads).forEach(L => { const p = (L.beatsEct ? L.beats.concat(L.beatsEct) : L.beats).map(bt => bt.c).sort((a, b) => a - b); for (let i = 1; i < p.length; i++) leadRR.push((p[i] - p[i - 1]) * 2); });
     RR.forEach(v => leadRR.push(v));
     const rrMed = leadRR.length ? median(leadRR.filter(v => v > 240 && v < 2400)) : null;
     if (RR.length || rrMed) {
@@ -1443,7 +1692,13 @@
         useRR = clean(cons.rr); if (useRR.length < 2) useRR = cons.rr;
       }
       const pr = pInfo && pInfo.pPresenti ? pInfo.pr : null;
-      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + ') };
+      // 1.6.2: le extrasistoli si dichiarano solo su un ritmo con onde P riconosciute (ritmo sinusale di base): nel flutter/
+      // nella TA a conduzione variabile e nella FA i cicli «prematuri» non sono extrasistoli (caso 10)
+      const ectOk = ectopic.n && pInfo && pInfo.pPresenti;
+      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + '), ectopic: ectOk ? ectopic.n : 0, pvc: ectOk ? ectopic.nV : 0, esv: ectOk ? ectopic.nS : 0 };
+      // 1.6.2: con extrasistoli l'RR di base esclude il battito prematuro e la pausa che lo segue (RR entro ± 15% dell'RR
+      // del ritmo già stimato: mai un RR di base costruito su battiti persi, caso 20 alla risoluzione originale)
+      if (ectOk && cons && cons.rr.length >= 4) { const base = cons.rr.filter(v => v > m * 0.85 && v < m * 1.15); if (base.length >= 3) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); } }
     }
     if (rrMed) Object.keys(leads).forEach(k => {
       const L = leads[k]; const exp = (L.durS || 0) * 1000 / rrMed;
@@ -1486,6 +1741,13 @@
       const iqr = q => { const v = bb.map(bt => bt[q]).filter(x => x != null && isFinite(x)); return v.length >= 3 ? pctl(v, 0.75) - pctl(v, 0.25) : null; };
       const d0 = iqr('st'), d6 = iqr('st60');
       L.stRel = bb.length >= 3 && d0 !== null && d0 <= 0.5 && (d6 === null || d6 <= 0.6);
+      // 1.6.2 (caso 19): R/S variabili tra i battiti per un difetto della traccia (apice sottile perso nella maschera, linea
+      // della griglia accanto alla R) ma J e J+60 coerenti in ≥ 4 battiti (IQR ≤ 0,5/0,6 mm) → ST affidabile (le ampiezze
+      // restano «da verificare»); prima lo ST veniva scartato e la scheda Infarto diventava «Non conclusivo»
+      // non se lo ST «scende» da J a J+60 di oltre 0,6 mm: punto J probabilmente sulla fine della R/S (falso STE in V5–V6
+      // del caso 19 a 2200 px)
+      // (non con QRS largo: nel BBS/BBDx lo ST è secondario e i valori dalla foto con R/S variabili danno falsi Sgarbossa – caso 14)
+      if (L.stRel && (L.rVar || L.sVar) && bb.length >= 4 && GQ != null && GQ < 120 && L.st != null && !(L.st60 != null && L.st - L.st60 > 0.6)) L.stRobust = true;
       // 1.5.8: un solo battito pulito (gli altri tagliati dal bordo della colonna o da artefatti) con QRS di durata
       // coerente con quella globale: ST accettato ma segnalato «da un solo battito» (meglio di un falso negativo)
       if (!L.stRel && bb.length === 1 && GQ && GQ < 120 && !(/^V[1-4]$/.test(k) && bb[0].st <= -0.5) && bb[0].qrs >= 0.6 * GQ && bb[0].qrs <= 1.4 * GQ && L.outl) { L.stRel = true; L.stOne = true; L.st = bb[0].st; L.st60 = bb[0].st60; }
@@ -1589,7 +1851,7 @@
       ok: Object.keys(leads).length > 0, source: 'foto', profile: prof.nome, quality: { score, level, items: Q },
       rotation: (quarter ? 90 : 0) + (flip ? 180 : 0), skew: th, shear: ph - th, pxPerMm: pxmm, ptPerMm: pxmm, persp,
       calMethod: (digital ? 'griglia ' + GRID + ' (immagine digitale/screenshot' + (pulseRight ? ', taratura a fine riga' : '') + ')' : 'griglia della foto') + ' – ' + pxO.toFixed(2) + ' px/mm' + (pulseMm ? ' + impulso ' + pulseMm.toFixed(1) + ' mm' : ''),
-      digital, gridColor: GRID, upscale: upK,
+      digital, gridColor: GRID, upscale: upK, gridDark,
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
       leads, rhythm, glob, overlay, warnings, leadsUnreliable, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
       decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
@@ -1641,8 +1903,11 @@
       const MAX = opts && opts.maxSide || 2600;
       const big = Math.max(im.naturalWidth, im.naturalHeight);
       let best = read(MAX);
-      const qOf = r => !r.ok ? -1 : (r.quality ? r.quality.score : 0) - (r.leadsUnreliable ? 30 : 0);
-      if (!(opts && opts.maxSide) && qOf(best.res) < 70) {
+      // 1.6.2 (caso 21 in Chrome a 2600 px: qualità 73 ma 5 derivazioni con battiti non riconosciuti → falsa FA): ogni
+      // derivazione «non affidabile» (battiti persi, tracce intrecciate) abbassa il punteggio e con ≥ 3 si riprova a 2200/3000 px
+      const nUnrel = r => Object.values(r.leads || {}).filter(l => l.unrel).length;
+      const qOf = r => !r.ok ? -1 : (r.quality ? r.quality.score : 0) - (r.leadsUnreliable ? 30 : 0) - 4 * nUnrel(r);
+      if (!(opts && opts.maxSide) && (qOf(best.res) < 70 || nUnrel(best.res) >= 3)) {
         [2200, 3000].filter(m => m !== MAX && (m < big || m === 2200)).forEach(m => { const alt = read(m); if (qOf(alt.res) > qOf(best.res) + 5) best = alt; });
       }
       const c = best.c, res = best.res;
