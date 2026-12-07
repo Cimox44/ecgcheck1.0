@@ -18,12 +18,24 @@ const casi = [
   ['8/12 derivazioni → non valutabile', base([sin], {}, 8), {}, 'nv'],
   ['Ritmo non classificato → non valutabile', base([F('ritmo-nc', 'Ritmo', 'moderato')]), {}, 'nv'],
   ['Pacemaker → non valutabile', base([F('paced', 'Ritmo', 'moderato')]), {}, 'nv'],
-  ['IVS solo informativa (valori minimi dalla foto) → possibile (prudenza)', base([sin, F('ivs', 'Atri e ventricoli (ingrandimento / ipertrofia)', 'info')]), {}, 'possibile']
+  ['IVS solo informativa (valori minimi dalla foto) → possibile (prudenza)', base([sin, F('ivs', 'Atri e ventricoli (ingrandimento / ipertrofia)', 'info')]), {}, 'possibile'],
+  ['1.6.2 QRS largo con morfologia da definire → possibile (blocco/disturbo di conduzione)', base([sin, F('qrs-largo-morf', 'Disturbi di conduzione', 'moderato')], { qrs: 160 }), {}, 'possibile']
 ];
 let ok = 0;
+// 1.6.2: «Ritmo a QRS largo — onde P da definire» non deve diventare «Aritmia ventricolare»
+{
+  const r = LV.stima(base([F('qrs-largo', 'Ritmo', 'alto')], { qrs: 164 }), {});
+  const pass = r.ecg.segni.every(s => s.k !== 'tv') && r.ecg.segni.some(s => s.k === 'qrs');
+  if (pass) ok++; console.log((pass ? '✔' : '✘') + ' Ritmo a QRS largo (P da definire) → segno «QRS 164 ms», non «aritmia ventricolare»');
+}
+{
+  const r = LV.stima(base([sin, F('bifasc', 'Disturbi di conduzione', 'alto'), F('bbdx', 'Disturbi di conduzione', 'moderato')], { qrs: 164 }), {});
+  const pass = r.ecg.cat === 'possibile' && r.ecg.segni.some(s => s.k === 'bb') && r.ecg.segni.every(s => s.k !== 'tv');
+  if (pass) ok++; console.log((pass ? '✔' : '✘') + ' Blocco bifascicolare → possibile, segno «blocco di branca»');
+}
 casi.forEach(([nome, res, d, atteso]) => { const r = LV.stima(res, d); const pass = r.ecg.cat === atteso; if (pass) ok++; console.log((pass ? '✔' : '✘') + ' ' + nome + ' → ' + r.ecg.cat); });
 // FEVS da eco (ESC 2026: cut-off unico al 50%)
 [[35, 'ridotta'], [45, 'ridotta'], [49, 'ridotta'], [50, 'conservata'], [62, 'conservata']].forEach(([fe, cat]) => { const r = LV.stima(base([sin]), { fevs: String(fe) }); const pass = r.eco && r.eco.cat === cat; if (pass) ok++; console.log((pass ? '✔' : '✘') + ' FEVS ' + fe + '% → ' + (r.eco && r.eco.cat)); });
-const tot = casi.length + 5;
+const tot = casi.length + 5 + 2;
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

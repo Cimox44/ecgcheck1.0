@@ -652,7 +652,8 @@
     // misure
     h += '<div class="pm-sec">Misure</div><div class="pm-box"><div class="meas-grid">' +
       '<div><span>FC</span><b>' + vOf(m.fc, '/min') + '</b></div><div><span>PR</span><b>' + vOf(m.pr, 'ms') + '</b></div><div><span>QRS</span><b>' + vOf(m.qrs, 'ms') + '</b></div>' +
-      '<div><span>QT</span><b>' + vOf(m.qt, 'ms') + '</b></div><div><span>QTc (Fridericia)</span><b>' + vOf(m.qtcFridericia, 'ms') + '</b></div><div><span>Asse QRS</span><b>' + vOf(m.asse, '°') + '</b></div>' +
+      // 1.6.2: con QRS ≥ 120 ms il QTc mostrato è quello del QT modificato di Bogossian (QT − 0,485 × QRS), Framingham
+      '<div><span>QT</span><b>' + vOf(m.qt, 'ms') + '</b></div>' + (m.qtcModificato ? '<div><span>QTc (QT mod., QRS largo)</span><b>' + vOf(m.qtcModificato, 'ms') + '</b></div>' : '<div><span>QTc (Fridericia)</span><b>' + vOf(m.qtcFridericia, 'ms') + '</b></div>') + '<div><span>Asse QRS</span><b>' + vOf(m.asse, '°') + '</b></div>' +
       '</div></div>';
     h += '<div class="home-actions"><button class="btn primary big" data-goto="ecg">✏️ Modifica manualmente</button><button class="btn big" data-goto="ref">📋 Referto completo e PDF</button></div>';
     h += '<p class="home-foot">Interpretazione automatica a regole · criteri v' + esc(C.META.criteriaVersion) + ' · strumento didattico, non dispositivo medico.</p>';
@@ -1358,7 +1359,7 @@
       ok: res.ok, source: res.source || 'pdf', profileNote: res.profileNote || null, leadsUnreliable: res.leadsUnreliable || null, quality: res.quality || null, profile: res.profile || null, rotation: res.rotation, pxPerMm: res.pxPerMm,
       calMethod: res.calMethod, speed: res.speed, gain: res.gain, layout: res.layout, page: res.page, numPages: res.numPages,
       warnings: res.warnings || [], machine: res.machine || {}, textLines: res.textLines || [], leads: L, glob: res.glob || {}, prDep, waves: res.waves || null,
-      rhythm: r ? { hr: r.hr, rr: r.rr, rrMean: r.rrMean, rrVar: r.rrVar, pPresenti: r.pPresenti, pSrc: r.pSrc, pr: r.pr, prSpread: r.prSpread, pDur: r.pDur, lead: r.lead } : null
+      rhythm: r ? { hr: r.hr, rr: r.rr, rrMean: r.rrMean, rrVar: r.rrVar, pPresenti: r.pPresenti, pSrc: r.pSrc, pr: r.pr, prSpread: r.prSpread, pDur: r.pDur, lead: r.lead, ectopic: r.ectopic || 0, pvc: r.pvc || 0, esv: r.esv || 0 } : null
     };
   }
   const r1 = x => x == null || !isFinite(x) ? null : Math.round(x * 10) / 10;
