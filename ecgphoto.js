@@ -1086,6 +1086,17 @@
     const fine = nWanted ? res.length === nWanted && regular(res) : [3, 4, 6, 12].indexOf(res.length) >= 0 && regular(res);
     // (non su un'immagine capovolta di 180°: caso 15 a 2600 px, falsi impulsi «rovesciati» a destra → foto ruotata per errore e
     // 6 righe lette capovolte; la lettura capovolta resta con le righe trovate, come nella 1.6.1)
+    // 1.6.2 (caso 21 in Chrome a 2600 px: righe I, III, aVL e piè di pagina «regolari» a passo doppio → falso 3×4 + ritmo):
+    // in Automatico, con 3–4 righe regolari, se esiste una catena COMPLETA di 6 righe a passo dimezzato (le righe intermedie
+    // hanno traccia continua, copertura ≥ 0,6) che contiene almeno 2 delle righe scelte, il formato è un 6×2 letto a righe alterne
+    if (fine && !nWanted && !noChain && (res.length === 3 || res.length === 4)) {
+      const g = []; for (let i = 1; i < res.length; i++) g.push(res[i].y - res[i - 1].y); const st0 = median(g);
+      const c6 = bestChain(rows0, pxmm, [6], hasP);
+      if (c6 && c6.s / st0 > 0.4 && c6.s / st0 < 0.6 && c6.w.filter(r => res.includes(r)).length >= 2 && c6.w.filter(r => !res.includes(r)).every(r => r.ext.cov >= 0.6)) {
+        if (opts_dbg) console.log('catena righe 6 (passo dimezzato)', c6.s.toFixed(1), c6.w.map(r => Math.round(r.y)).join(','), 'invece di', res.map(r => Math.round(r.y)).join(','));
+        return c6.w;
+      }
+    }
     if (!fine && !noChain) {
       // in Automatico solo i formati a 12 o 6 righe: 4–5 righe regolari restano come sono (3×4 + ritmo, o una riga persa
       // di un 6×2 che non deve diventare un falso 3×4)
@@ -1892,8 +1903,11 @@
       const MAX = opts && opts.maxSide || 2600;
       const big = Math.max(im.naturalWidth, im.naturalHeight);
       let best = read(MAX);
-      const qOf = r => !r.ok ? -1 : (r.quality ? r.quality.score : 0) - (r.leadsUnreliable ? 30 : 0);
-      if (!(opts && opts.maxSide) && qOf(best.res) < 70) {
+      // 1.6.2 (caso 21 in Chrome a 2600 px: qualità 73 ma 5 derivazioni con battiti non riconosciuti → falsa FA): ogni
+      // derivazione «non affidabile» (battiti persi, tracce intrecciate) abbassa il punteggio e con ≥ 3 si riprova a 2200/3000 px
+      const nUnrel = r => Object.values(r.leads || {}).filter(l => l.unrel).length;
+      const qOf = r => !r.ok ? -1 : (r.quality ? r.quality.score : 0) - (r.leadsUnreliable ? 30 : 0) - 4 * nUnrel(r);
+      if (!(opts && opts.maxSide) && (qOf(best.res) < 70 || nUnrel(best.res) >= 3)) {
         [2200, 3000].filter(m => m !== MAX && (m < big || m === 2200)).forEach(m => { const alt = read(m); if (qOf(alt.res) > qOf(best.res) + 5) best = alt; });
       }
       const c = best.c, res = best.res;

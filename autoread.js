@@ -166,7 +166,7 @@
       // 1.6.2 (caso 19 a 2200 px: falso STEMI laterale da J 1,3–1,5 mm con J+60 0,3–0,7 mm in V5–V6 a R variabili): con
       // R/S variabili uno ST che «scende» da J a J+60 di oltre 0,6 mm indica un punto J sulla fine della R (traccia sottile
       // persa) → non applicato (lo STE dell'infarto è orizzontale, convesso o ascendente)
-      const disc = (l.rVar || l.sVar) && l.st != null && l.st60 != null && l.st - l.st60 > 0.6 && l.st > 0;
+      const disc = (l.rVar || l.sVar || l.rLim || l.sLim) && l.st != null && l.st60 != null && l.st - l.st60 > 0.6 && l.st > 0; // anche con R/S «≥» (tracce che si toccano: caso 19 in Chrome, V5 J 1,7 → J+60 0,8)
       const stOk = !(photo && (l.stLim || disc || ((l.rVar || l.sVar) && !((l.stRobust && l.st != null && l.st > -0.5) || (l.st != null && l.st >= 1.5)))));
       if (stOk && photo && (l.rVar || l.sVar) && l.st != null) lowConf[P + 'st'] = 'R/S variabili tra i battiti, sopraslivellamento coerente: verifica';
       if (!stOk) stEsclusi.push(k);
@@ -284,8 +284,10 @@
         // 1.5.7: con QRS periferici molto piccoli (tutti < 3,2 mm picco-picco) l'asse dalla foto è instabile (caso 17:
         // −179° / 90° a risoluzioni diverse; stampato «asse indeterminato» 95°) → non proposto
         const amp = ['I', 'II', 'III', 'aVL', 'aVF'].map(k => A.leads[k] && A.leads[k].R != null ? (A.leads[k].R || 0) + Math.abs(A.leads[k].S || 0) : null).filter(v => v != null);
-        data.asseNonProposto = amp.length >= 3 && Math.max.apply(null, amp) < 3.2;
-        if (data.asseNonProposto) lowConf['asse.gradi'] = 'asse non proposto: QRS periferici molto piccoli (< 3 mm), calcolo instabile – misuralo nella scheda Calcoli';
+        // 1.6.2 (caso 21 in Chrome: asse −121° «nord-ovest» su un ECG normale con le periferiche intrecciate): con affidabilità
+        // dell'asse BASSA (< 3 periferiche lette senza incertezze) un asse destro (> +90°) o estremo non viene proposto
+        data.asseNonProposto = (amp.length >= 3 && Math.max.apply(null, amp) < 3.2) || (conf.asse === 'bassa' && (G.asse > 90 || G.asse < -90));
+        if (data.asseNonProposto) lowConf['asse.gradi'] = 'asse non proposto: QRS periferici molto piccoli o letti in modo incerto (calcolo instabile) – misuralo nella scheda Calcoli';
         else { set('asse.gradi', String(Math.round(G.asse))); lowConf['asse.gradi'] = 'asse calcolato dalla foto'; }
       }
     }

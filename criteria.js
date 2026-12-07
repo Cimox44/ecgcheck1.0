@@ -172,7 +172,7 @@
     if (ag !== null) { m.asse = ag; m.asseFonte = 'inserito'; }
     else if (d.asseNonProposto && d.fotoDaVerificare && !Object.keys(d.asseCalc || {}).some(k => n(d.asseCalc[k]) !== null)) {
       // 1.5.7: QRS periferici molto piccoli letti dalla foto → asse non calcolato (instabile), come «asse indeterminato»
-      m.asseFonte = 'non determinabile dalla foto (QRS periferici < 3 mm)';
+      m.asseFonte = 'non determinabile dalla foto (QRS periferici piccoli o incerti)';
     } else {
       // 1.3.0: asse esassiale ai minimi quadrati sulle periferiche disponibili (QRS netto R − Q − S;
       // guadagno √3/2 delle aumentate), con eventuali QRS netti sovrascritti nel calcolatore dell'asse
