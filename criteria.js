@@ -8,7 +8,7 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.6.3',
+    version: '1.6.4',
     criteriaVersion: '2026.12.07',
     lastReview: '2026-12-07',
     nextReview: '2026-12-14',
@@ -39,6 +39,11 @@
       'Meyers HP et al. ST-depression maximal in V1–V4 is specific for OMI. J Am Heart Assoc 2021;10:e022866',
       'Smith SW et al. Smith-modified Sgarbossa rule. Ann Emerg Med 2012;60:766-776; Meyers HP et al. Am Heart J 2015;170:1255-1264',
       'Di Marco A et al. BARCELONA algorithm in LBBB. J Am Heart Assoc 2020;9:e015573',
+      'Cabrera E, Friedland C. La onda de activación ventricular en el bloqueo de rama izquierda con infarto: un nuevo signo electrocardiográfico. Arch Inst Cardiol Mex 1953;23:441-460 (segno di Cabrera)',
+      'The diagnosis of myocardial infarction in the presence of left bundle branch block. Cardiol Clin 1987;5:393-401 (BBS: Cabrera sens. 27%, 47% anterosettale; modifiche seriali di QRS/ST sens. 67%)',
+      'Electrocardiographic appearance of old myocardial infarction in paced patients. Pacing Clin Electrophysiol 2002;25:1061-1065 (stimolazione apicale VD: Cabrera + Chapman sens. 77,7%, spec. 82,2%)',
+      'Tzeis S et al. Electrocardiographic identification of prior myocardial infarction during right ventricular pacing – effect of septal versus apical pacing. Int J Cardiol 2014;177:977-981 (Cabrera: sens. 23,6%, spec. 97%, OR 9,9)',
+      'Herweg B, Marcus MB, Barold SS. Diagnosis of myocardial infarction and ischemia in the setting of bundle branch block and cardiac pacing. Herzschrittmacherther Elektrophysiol 2016;27:307-322',
       'Driver BE et al. 4-variable formula LAD occlusion vs normal variant STE. J Electrocardiol 2017;50:561-569',
       'Aslanger E et al. Simplified formula subtle anterior MI. Am J Cardiol 2018;122:1303-1309',
       'Aslanger E et al. A new ECG pattern indicating inferior MI (Aslanger pattern). J Electrocardiol 2020;61:41-46',
@@ -1096,6 +1101,88 @@
     }
   }
 
+  /* =====================================================================
+     6b. 1.6.4 – MODULO «BBS / RITMO STIMOLATO» (richiesta di Cimox del 07/12)
+     Con BBS o stimolazione ventricolare destra l'ECG si legge su DUE binari separati:
+       • OCCLUSIONE ACUTA (ripolarizzazione, tratto ST): Sgarbossa / Smith-modified / Barcellona (funzione sgarbossa);
+       • CICATRICE (depolarizzazione, QRS frammentato): segno di CABRERA (notch ≥ 40 ms sulla branca ascendente della S
+         in V3–V5; Cabrera E, Friedland C 1953) e segno di CHAPMAN (notch sulla branca ascendente della R in I, aVL o V6).
+     Cabrera/Chapman indicano miocardio infartuato (IM pregresso o recente), come un'onda Q: NON sono segni di
+     occlusione in atto → mai tag 'omi' (non entrano nella scheda «Infarto»).
+     Accuratezza: BBS – Cabrera sens. 27% (47% nell'IM anterosettale), modifiche seriali di QRS/ST sens. 67%
+     (Cardiol Clin 1987;5:393); stimolazione VD (ICD, 89 IM vs 99 controlli) – Cabrera sens. 23,6%, spec. 97%,
+     OR 9,9 (IC 2,8–34,5), unico predittore indipendente, uguale con elettrocatetere apicale o settale (Tzeis, Int J
+     Cardiol 2014); stimolazione apicale (45 IM vs 26 controlli) – singoli criteri spec. 42–69%, Cabrera + Chapman
+     sens. 77,7%, spec. 82,2% (PACE 2002;25:1061). Non validati nella stimolazione biventricolare. */
+  function moduloBBSPacing(d, m, F, ctx) {
+    const p = d.pattern || {};
+    const cab = !!p.cabrera, chap = !!p.chapman, nuovo = !!p.qrsNuovoBB;
+    const segni = cab || chap || nuovo;
+    const biv = (d.ritmo || {}).pacing === 'biventricolare';
+    if (!ctx.lbbb && !ctx.paced) {
+      if (segni) F.add(CAT.QUALITA, 'cabrera-na', 'Segni di Cabrera / Chapman non applicabili: servono BBS o ritmo stimolato dal VD', LIV.INFO,
+        ['Sono stati descritti e validati solo con blocco di branca sinistra o stimolazione ventricolare destra, quando le onde Q non sono interpretabili.',
+          'Con QRS stretto la cicatrice si cerca con le onde Q patologiche (IV/V Definizione Universale). Se il QRS è largo, indica la morfologia BBS nella scheda Ritmo o il tipo di stimolazione.'],
+        'Cabrera & Friedland 1953; IV UDMI 2018');
+      return;
+    }
+    if (biv) {
+      if (segni) F.add(CAT.QUALITA, 'cabrera-biv', 'Segni di Cabrera / Chapman non validati nella stimolazione biventricolare (CRT)', LIV.INFO,
+        ['Gli studi riguardano BBS e stimolazione dal ventricolo destro (apice o setto): con la stimolazione biventricolare o del sistema di conduzione la sequenza di attivazione è diversa.',
+          'Per la cicatrice: ecocardiogramma o RM con gadolinio (LGE).'],
+        'Tzeis 2014; PACE 2002; Herweg, Barold 2016');
+      return;
+    }
+    const label = ctx.paced ? 'ritmo stimolato dal VD' : 'BBS';
+    const postCCH = !!ctx.postCCH;
+    // stato del binario «occlusione acuta»
+    let omiTxt;
+    if (F.has('smith-sgarbossa')) omiTxt = 'Smith-modified Sgarbossa POSITIVO → occlusione acuta da trattare come STEMI, indipendentemente da una cicatrice.';
+    else if (F.has('barcelona')) omiTxt = 'algoritmo di Barcellona POSITIVO → discutere subito con l\'emodinamista.';
+    else if (F.has('sgarbossa-neg')) omiTxt = 'Sgarbossa / Smith-modified / Barcellona negativi nelle derivazioni lette (non escludono l\'IMA: ECG seriati e troponina).';
+    else omiTxt = 'ST non inserito: misura lo ST (punto J) e R/S nelle 12 derivazioni per applicare Sgarbossa / Smith-modified / Barcellona.';
+    const comuni = ['Indica miocardio infartuato (IM pregresso o recente), come un\'onda Q: NON è un segno di occlusione in atto. Occlusione acuta: ' + omiTxt,
+      'Le incisure si vedono con il filtro diagnostico (passa-basso 150 Hz, AHA 2007): il filtro «monitor» a 40 Hz può cancellarle. Utile ingrandire a 50 mm/s.',
+      'DD (frammentazione del QRS non ischemica): cardiomiopatia dilatativa, fibrosi da sarcoidosi o miocardite, BBS molto largo → confermare con eco (acinesia/assottigliamento di parete) o RM (LGE).'];
+    if (postCCH) comuni.push('Post-cardiochirurgia: confronta con l\'ECG preoperatorio; un notch NUOVO dopo l\'intervento fa sospettare un IM correlato a procedura (V UDMI) → troponina, ecocardiogramma, valutazione dei graft.' +
+      (ctx.paced ? ' Con stimolazione epicardica sono descritte incisure tardive analoghe del QRS: confronta ECG con la stessa sede di stimolazione.' : ''));
+    const fonti = 'Cabrera & Friedland 1953; Cardiol Clin 1987;5:393; PACE 2002;25:1061; Tzeis S et al. Int J Cardiol 2014;177:977; Herweg, Barold 2016';
+    const azione = 'Ecocardiogramma (cinesi segmentaria) e confronto con ECG precedenti; RM con LGE se serve definire la cicatrice. Per il dolore toracico acuto decidono Smith-Sgarbossa, ECG seriati e troponina, non questi segni.';
+    const def = [];
+    if (cab) def.push('Cabrera: incisura ≥ 40 ms sulla branca ascendente della S in V3, V4 o V5 (Smith usa > 50 ms; varianti: piccola r terminale, micro-incisure «a sega»).');
+    if (chap) def.push('Chapman: incisura sulla branca ascendente della R in I, aVL o V6 (≥ 50 ms in alcune definizioni).');
+    if (cab && chap) {
+      F.add(CAT.OMI, 'cabrera-chapman', 'Cicatrice miocardica probabile: segni di Cabrera e di Chapman (' + label + ')', LIV.MOD,
+        def.concat(['Insieme: sensibilità 77,7%, specificità 82,2% per IM pregresso nella stimolazione dall\'apice del VD (PACE 2002, casistica piccola); da soli specificità 42–69%.',
+          'Entrambi sono stati studiati soprattutto nell\'IM anteriore; nella stimolazione apicale l\'accuratezza non dipendeva dalla sede dell\'infarto.'], comuni),
+        fonti, azione);
+    } else if (cab) {
+      F.add(CAT.OMI, 'cabrera', 'Segno di Cabrera: cicatrice miocardica probabile, di solito anteriore/anterosettale (' + label + ')', LIV.MOD,
+        def.concat([ctx.paced ? 'Stimolazione VD: specificità 97%, sensibilità 23,6%, OR 9,9 per IM pregresso; unico predittore indipendente, uguale con elettrocatetere apicale o settale (Tzeis 2014).'
+          : 'BBS: sensibilità 27% (47% nell\'IM anterosettale); specificità buona ma variabilità tra osservatori elevata (Cardiol Clin 1987).',
+          'Specifico ma poco sensibile: se presente rende probabile un IM; se assente non lo esclude.'], comuni),
+        fonti, azione);
+    } else if (chap) {
+      F.add(CAT.OMI, 'chapman', 'Segno di Chapman: possibile cicatrice miocardica (' + label + ') – poco specifico da solo', LIV.INFO,
+        def.concat(['Da solo è poco specifico (42–69% nella stimolazione apicale; non predittivo nella stimolazione VD apicale/settale, Tzeis 2014): cerca anche il segno di Cabrera in V3–V5, che aumenta la specificità.'], comuni),
+        fonti, azione);
+    }
+    if (nuovo) {
+      F.add(CAT.OMI, 'qrs-nuovo-bb', 'Frammentazione del QRS NUOVA rispetto all\'ECG precedente (' + label + '): possibile IM recente', LIV.ALTO,
+        ['Nel BBS le modifiche seriali del QRS o dello ST sono il criterio più sensibile di IM (67%, Cardiol Clin 1987).',
+          ctx.paced ? 'Con QRS stimolato confronta solo ECG con la stessa sede di stimolazione e cattura completa: cambi di sede, di uscita o battiti di fusione modificano il QRS senza infarto.' : 'Verifica che il confronto sia con un BBS già presente (non un BBS nuovo) e con elettrodi nella stessa posizione.',
+          'Occlusione acuta: ' + omiTxt].concat(postCCH ? ['Post-cardiochirurgia: possibile IM correlato a procedura (V UDMI) → troponina hs seriata, ecocardiogramma, valutazione dei graft.'] : []),
+        fonti + '; V UDMI 2026', 'Troponina hs seriata ed ecocardiogramma; con sintomi o instabilità valutazione cardiologica immediata.');
+    }
+    // Riepilogo del modulo: sempre presente con BBS / ritmo stimolato dal VD (informativo, non in conclusione)
+    const cicTxt = cab || chap ? 'segni indicati: ' + [cab ? 'Cabrera' : null, chap ? 'Chapman' : null].filter(Boolean).join(' + ') + (nuovo ? ' (nuovi rispetto all\'ECG precedente)' : '') + '.'
+      : nuovo ? 'frammentazione del QRS nuova rispetto all\'ECG precedente.'
+        : 'segni non indicati: cerca nella scheda Pattern il segno di Cabrera (incisura ≥ 40 ms sulla risalita della S in V3–V5) e di Chapman (incisura sulla salita della R in I, aVL, V6).';
+    F.add(CAT.OMI, 'modulo-bb', 'BBS / ritmo stimolato: occlusione acuta e cicatrice valutate separatamente (' + label + ')', LIV.INFO,
+      ['Occlusione acuta (tratto ST): ' + omiTxt, 'Cicatrice (QRS frammentato): ' + cicTxt].concat(ctx.lbbb ? ['Ipertrofia: con BBS valgono i criteri specifici (pannello «Ipertrofia ventricolare»).'] : []),
+      'Smith 2012; Meyers 2015; Di Marco 2020; Cabrera & Friedland 1953; Tzeis 2014');
+  }
+
   function analizzaIschemia(d, m, F, ctx) {
     const p = d.pattern || {};
     const ex = d.extra || {};
@@ -1659,6 +1746,7 @@
     }
     analizzaAltro(d, m, F, ctx);
     analizzaIschemia(d, m, F, ctx);
+    moduloBBSPacing(d, m, F, ctx); // 1.6.4: dopo Sgarbossa/Smith/Barcellona (ne riporta l'esito)
     analizzaRipol(d, m, F, ctx);
     analizzaQT(d, m, F, ctx);
 
@@ -1770,7 +1858,8 @@
       ['OMI laterale alta ("South African flag")', 'critico'], ['OMI IVA: formula a 4 variabili + formula di Aslanger', 'critico'],
       ['Distorsione terminale QRS V2–V3', 'critico'], ['Coinvolgimento VD (V4R)', 'critico'],
       ['NSTEMI alto rischio (riperfusione): Wellens A/B', 'alto'], ['NSTEMI alto rischio: ischemia subendocardica diffusa (STE aVR)', 'alto'],
-      ['Sottoslivellamento ST ischemico', 'alto'], ['Aneurisma VS vs IMA acuto (T/QRS)', 'moderato'], ['Onde Q patologiche', 'moderato'], ['DD Takotsubo', 'info']
+      ['Sottoslivellamento ST ischemico', 'alto'], ['Aneurisma VS vs IMA acuto (T/QRS)', 'moderato'], ['Onde Q patologiche', 'moderato'],
+      ['Cicatrice con BBS / ritmo stimolato VD: segni di Cabrera e Chapman (modulo BBS / pacing)', 'moderato'], ['Frammentazione del QRS nuova con BBS / ritmo stimolato', 'alto'], ['DD Takotsubo', 'info']
     ]],
     ['Disturbi di conduzione', [
       ['Blocco SA II grado tipo I e II', 'alto'], ['Pausa / arresto sinusale', 'alto'], ['Malattia del nodo del seno', 'alto'],

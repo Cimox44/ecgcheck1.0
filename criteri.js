@@ -1,7 +1,7 @@
 /* =====================================================================
    ECGcheck — Pagina «Criteri»: testo di consultazione (offline)
    Tabelle sinottiche con fonte e data di ogni sezione.
-   Revisione: 30/11/2026 (criteri 2026.11.12)
+   Revisione: 07/12/2026 (criteri 2026.12.07; 1.6.4: sezione «BBS e ritmo stimolato», segni di Cabrera e Chapman)
    ===================================================================== */
 (function (root) {
   'use strict';
@@ -202,6 +202,29 @@
         ['Oversensing', 'pause inappropriate (miopotenziali, interferenze, cross-talk)'],
         ['Ischemia nel ritmo stimolato', 'Smith-modified Sgarbossa: STE concordante ≥ 1 mm, STD concordante ≥ 1 mm V1–V3, STE discordante/S ≥ 0,25 (sens. ~80%, spec. ~99%)']
       ])
+    },
+    {
+      id: 'bbpm', titolo: 'BBS e ritmo stimolato: occlusione acuta (Sgarbossa-Smith) e cicatrice (Cabrera, Chapman)', data: '12/2026',
+      fonte: 'Smith SW et al. Ann Emerg Med 2012;60:766; Meyers HP et al. Am Heart J 2015;170:1255; Di Marco A et al. JAHA 2020; Cabrera E, Friedland C. Arch Inst Cardiol Mex 1953;23:441; Cardiol Clin 1987;5:393; Pacing Clin Electrophysiol 2002;25:1061; Tzeis S et al. Int J Cardiol 2014;177:977; Herweg B, Marcus MB, Barold SS. Herzschrittmacherther Elektrophysiol 2016;27:307',
+      html: '<p>Con <b>blocco di branca sinistra</b> o <b>stimolazione dal ventricolo destro</b> le onde Q e lo ST «normale» non sono interpretabili. L\'ECG si legge su <b>due binari separati</b>: la <b>ripolarizzazione</b> (tratto ST) per l\'occlusione acuta, la <b>depolarizzazione</b> (QRS frammentato) per la cicatrice.</p>' +
+        T(['Binario', 'Domanda', 'Strumento', 'Esito'], [
+          ['Tratto ST', 'C\'è un\'occlusione in atto?', 'Smith-modified Sgarbossa; Barcellona (solo BBS)', 'positivo = STEMI-equivalente → rete STEMI'],
+          ['QRS', 'C\'è miocardio infartuato (cicatrice)?', 'Segni di Cabrera e Chapman; confronto con ECG precedenti', 'IM pregresso o recente; NON indica occlusione in atto']
+        ]) +
+        T(['Segno', 'Dove', 'Definizione', 'Accuratezza'], [
+          ['Cabrera', 'V3, V4, V5', 'incisura ≥ 40 ms sulla branca ascendente (risalita) della S; varianti: piccola r terminale, micro-incisure «a sega» (Smith usa > 50 ms)', 'BBS: sens. 27% (47% anterosettale). Stimolazione VD: spec. 97%, sens. 23,6%, OR 9,9, uguale con elettrocatetere apicale o settale (Tzeis 2014)'],
+          ['Chapman', 'I, aVL, V6', 'incisura sulla branca ascendente della R (≥ 50 ms in alcune definizioni)', 'da solo poco specifico (42–69%); non predittivo nella stimolazione VD (Tzeis 2014)'],
+          ['Cabrera + Chapman', '—', 'entrambi presenti', 'stimolazione apicale VD: sens. 77,7%, spec. 82,2% (PACE 2002, 45 IM vs 26 controlli)'],
+          ['Modifiche seriali del QRS / ST', 'confronto con ECG precedente', 'incisure o frammentazione nuove', 'BBS: criterio più sensibile (67%) – Cardiol Clin 1987'],
+          ['Q in V6 / R nuova in V1', 'precordiali', 'nel BBS', 'poco sensibili, molto specifici (necrosi settale)']
+        ]) +
+        T(['Attenzione', 'Perché'], [
+          ['Non per il dolore toracico acuto', 'Cabrera/Chapman indicano una cicatrice, come un\'onda Q: per l\'occlusione decidono Smith-Sgarbossa, ECG seriati, troponina ed eco'],
+          ['Filtro', 'le incisure si vedono con il filtro diagnostico (passa-basso 150 Hz); il filtro «monitor» a 40 Hz può cancellarle; ingrandire a 50 mm/s'],
+          ['Frammentazione non ischemica', 'cardiomiopatia dilatativa, sarcoidosi, miocardite, BBS molto largo: confermare con eco (acinesia/assottigliamento) o RM (LGE)'],
+          ['Stimolazione biventricolare / del sistema di conduzione', 'Cabrera/Chapman e Sgarbossa non validati'],
+          ['Post-cardiochirurgia', 'confrontare con l\'ECG preoperatorio: un notch nuovo fa sospettare un IM correlato a procedura (V UDMI) → troponina, eco, graft; con stimolazione epicardica sono descritte incisure tardive analoghe']
+        ]) + '<p class="hint">Nell\'app: scheda Pattern → «BBS / ritmo stimolato dal VD: cicatrice». Con BBS o stimolazione VD il referto mostra sempre il riepilogo dei due binari.</p>'
     },
     {
       id: 'qt', titolo: 'QT, QTc ed elettroliti', data: '11/2026',
