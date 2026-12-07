@@ -141,5 +141,40 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   const r = C.analizza(d);
   t('ctx.lesione: STE II, III, aVF e STD aVL; ctx.stv/st60v presenti', ['II', 'III', 'aVF'].every(l => r.ctx.lesione.ste.includes(l)) && r.ctx.lesione.std.includes('aVL') && r.ctx.stv.III === 3 && r.ctx.st60v.aVL === -1.5);
 }
+// 15) 1.6.4: modulo BBS / ritmo stimolato – occlusione acuta (Sgarbossa-Smith) e cicatrice (Cabrera, Chapman)
+{
+  // BBS con ST discordante proporzionato (Smith-Sgarbossa negativo)
+  const bbs = () => ({ I: lead(10, 0, -1, -1, -3), II: lead(8, 2, -0.5, -0.5, -2), III: lead(2, 6, 0.5, 0.5, 1), aVR: lead(0, 8, 0.5, 0.5, 2), aVL: lead(8, 1, -0.8, -0.8, -2), aVF: lead(5, 4, 0, 0, 1),
+    V1: lead(0.5, 18, 2, 2.5, 4), V2: lead(1, 24, 3, 3.5, 5), V3: lead(2, 20, 2.5, 3, 4), V4: lead(6, 12, 1, 1.5, 2), V5: lead(14, 2, -1.2, -1.2, -3), V6: lead(15, 0, -1.5, -1.5, -3) });
+  const mk = () => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '72' }; d.intervalli = { pr: '170', qrs: '156', qt: '460' }; d.asse = { gradi: '-20' }; d.morfologia = { qsV1: true, rLargaLat: true }; d.leads = bbs(); return d; };
+  let d = mk(); let r = C.analizza(d);
+  const mod = r.reperti.find(f => f.id === 'modulo-bb');
+  t('1.6.4 BBS senza segni → riepilogo «modulo-bb» con i due binari, nessuna cicatrice, Sgarbossa negativo', ids(r).includes('bbsx') && mod && /Occlusione acuta/.test(mod.dettagli[0]) && /negativi/.test(mod.dettagli[0]) && /Cabrera/.test(mod.dettagli[1]) && !ids(r).includes('cabrera') && !ids(r).includes('smith-sgarbossa'));
+  t('… il riepilogo è informativo (non in conclusione)', mod.livello === 'info' && !r.sintesi.conclusione.some(c => /binari|valutate separatamente/.test(c)));
+  d = mk(); d.pattern.cabrera = true; r = C.analizza(d);
+  const cab = r.reperti.find(f => f.id === 'cabrera');
+  t('BBS + Cabrera → «Segno di Cabrera: cicatrice probabile», livello moderato, in conclusione', cab && cab.livello === 'moderato' && r.sintesi.conclusione.some(c => /Cabrera/.test(c)));
+  t('… NON è un OMI: nessun tag omi, scheda infarto invariata, sens. 27% nel BBS', !cab.tag && r.sintesi.omi !== 'positivo' && cab.dettagli.some(x => /27%/.test(x)) && cab.dettagli.some(x => /NON è un segno di occlusione/.test(x)));
+  d = mk(); d.pattern.cabrera = true; d.leads.V5 = lead(14, 2, 1.5, 1.5, 3); r = C.analizza(d);
+  t('BBS + Cabrera + STE concordante in V5 → Smith-Sgarbossa positivo e Cabrera che lo richiama', ids(r).includes('smith-sgarbossa') && r.reperti.find(f => f.id === 'cabrera').dettagli.some(x => /POSITIVO/.test(x)) && r.sintesi.omi === 'positivo');
+  // ritmo stimolato dal VD
+  d = mk(); d.morfologia = {}; d.ritmo = { pacing: 'ventricolare', fc: '70' }; d.pattern = { cabrera: true, chapman: true }; r = C.analizza(d);
+  const cc = r.reperti.find(f => f.id === 'cabrera-chapman');
+  t('Stimolazione VD + Cabrera + Chapman → «Cicatrice probabile» con sens. 77,7% / spec. 82,2%', cc && cc.livello === 'moderato' && cc.dettagli.some(x => /77,7%/.test(x) && /82,2%/.test(x)) && /stimolato/.test(cc.titolo));
+  d.pattern = { cabrera: true }; r = C.analizza(d);
+  t('Stimolazione VD + solo Cabrera → spec. 97%, OR 9,9 (Tzeis 2014)', r.reperti.find(f => f.id === 'cabrera').dettagli.some(x => /97%/.test(x) && /9,9/.test(x)));
+  d.pattern = { chapman: true }; r = C.analizza(d);
+  t('Solo Chapman → informativo, «poco specifico da solo»', r.reperti.find(f => f.id === 'chapman').livello === 'info');
+  d.ritmo.pacing = 'biventricolare'; d.pattern = { cabrera: true }; r = C.analizza(d);
+  t('Stimolazione biventricolare → Cabrera non validato, nessuna cicatrice dichiarata', ids(r).includes('cabrera-biv') && !ids(r).includes('cabrera'));
+  // QRS stretto
+  d = base(); d.ritmo = { ondeP: 'sinusali', fc: '70' }; d.intervalli = { qrs: '90', qt: '400' }; d.leads = normali(); d.pattern = { cabrera: true }; r = C.analizza(d);
+  t('QRS stretto + Cabrera spuntato → «non applicabile», nessuna cicatrice', ids(r).includes('cabrera-na') && !ids(r).includes('cabrera') && !ids(r).includes('modulo-bb'));
+  // post-cardiochirurgia, frammentazione nuova
+  d = mk(); d.contesto = { postCCH: true }; d.pattern = { qrsNuovoBB: true, cabrera: true }; r = C.analizza(d);
+  const nu = r.reperti.find(f => f.id === 'qrs-nuovo-bb');
+  t('Post-CCH + frammentazione NUOVA con BBS → livello alto, IM correlato a procedura (V UDMI), sens. 67%', nu && nu.livello === 'alto' && nu.dettagli.some(x => /V UDMI/.test(x)) && nu.dettagli.some(x => /67%/.test(x)) && !nu.tag);
+  t('… e la nota post-CCH nel segno di Cabrera', r.reperti.find(f => f.id === 'cabrera').dettagli.some(x => /preoperatorio/.test(x)));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

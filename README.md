@@ -1,4 +1,4 @@
-# ECGcheck 1.6.3 — Analisi ECG assistita (PWA)
+# ECGcheck 1.6.4 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,26 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.6.4 (07/12/2026)
+
+Richiesta di Cimox del 07/12: modulo **«BBS / ritmo stimolato»**. Con blocco di branca sinistra o stimolazione dal ventricolo destro l'ECG si legge su due binari separati.
+
+| Binario | Domanda | Strumento | Esito nel referto |
+|---|---|---|---|
+| Tratto ST | C'è un'occlusione in atto? | Sgarbossa / Smith-modified / Barcellona (invariati) | STEMI-equivalente → scheda «Infarto» |
+| QRS | C'è una cicatrice? | **Segno di Cabrera** (incisura ≥ 40 ms sulla risalita della S in V3–V5), **segno di Chapman** (incisura sulla salita della R in I, aVL, V6), incisure **nuove** rispetto all'ECG precedente | «Cicatrice miocardica probabile» / «possibile IM recente»: **mai** nella scheda «Infarto» |
+
+| Area | Modifica |
+|---|---|
+| Scheda Pattern | Nuova scheda «BBS / ritmo stimolato dal VD: cicatrice (QRS frammentato)» con 3 caselle |
+| Regole | Cabrera → cicatrice probabile (BBS: sens. 27%, 47% anterosettale; stimolazione VD: spec. 97%, sens. 23,6%, OR 9,9, apicale = settale – Tzeis 2014). Cabrera + Chapman → sens. 77,7%, spec. 82,2% (PACE 2002). Chapman da solo → solo informativo. Incisure nuove → «possibile IM recente» (livello alto; modifiche seriali sens. 67% nel BBS), nota sull'IM correlato a procedura nel post-cardiochirurgia. Ogni reperto riporta l'esito di Smith-Sgarbossa |
+| Sicurezza | Non applicati con QRS stretto (→ onde Q della UDMI) né con stimolazione biventricolare (non validati). Nota sul filtro: il filtro «monitor» a 40 Hz può cancellare le incisure |
+| Riepilogo | Con BBS o stimolazione VD il referto mostra sempre «occlusione acuta / cicatrice valutate separatamente» (informativo) |
+| Criteri e DD | Pagina Criteri: sezione «BBS e ritmo stimolato» con tabelle e fonti; «Possibili cause e diagnosi alternative» per i nuovi reperti |
+| Test | tests/criteria_test.js 45/45 (12 nuovi), tests/lvfunc_test.js 22/22, tests/synth_photo_test.js 15/15; interfaccia a 390 e 1000 px senza errori |
+
+Fonti: Cabrera E, Friedland C. Arch Inst Cardiol Mex 1953;23:441; Cardiol Clin 1987;5:393; Pacing Clin Electrophysiol 2002;25:1061; Tzeis S et al. Int J Cardiol 2014;177:977; Herweg B, Marcus MB, Barold SS. Herzschrittmacherther Elektrophysiol 2016;27:307; Smith SW et al. Ann Emerg Med 2012;60:766.
 
 ## Novità 1.6.3 (07/12/2026)
 
