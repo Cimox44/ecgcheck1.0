@@ -38,7 +38,16 @@
     const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && inl < 0.7 && !spiegati && !bigem;
     return ok ? { nrmssd: Math.round(nrmssd * 100) / 100, pnn50: Math.round(pnn50 * 100), min: v[0], max: v[n - 1], n } : null;
   }
-  function isIrregular(R) { if (!(R && R.rr && R.rr.length >= 3 && R.rrVar > Math.max(120, 0.15 * R.rrMean))) return false; const o = R.pPresenti ? rrOutliers(R) : null; return !(o && o.length <= 2); } // solo con P coerenti (mai in FA: nessuna P)
+  function isIrregular(R) {
+    if (!(R && R.rr && R.rr.length >= 3 && R.rrVar > Math.max(120, 0.15 * R.rrMean))) return false;
+    const o = R.pPresenti ? rrOutliers(R) : null; if (o && o.length <= 2) return false; // solo con P coerenti (mai in FA: nessuna P)
+    // 1.6.2 (caso 19 alla risoluzione originale: 1 RR anomalo su 4 senza P lette → «FA o flutter» su un ECG normale): senza
+    // P, UN solo RR anomalo con tutti gli altri entro ± 12% della mediana = battito perso/in più nella lettura, non FA
+    // (solo un RR CORTO isolato = battito in più/prematuro; un RR LUNGO isolato può essere conduzione variabile – flutter/TA,
+    // caso 10 – e resta irregolare)
+    if (!R.pPresenti && R.rr.length >= 4) { const v = R.rr.slice().sort((a, b) => a - b), md = v[v.length >> 1]; const out = R.rr.filter(x => Math.abs(x - md) > md * 0.12); if (out.length === 1 && out[0] < md) return false; }
+    return true;
+  }
 
   // affidabilità: 'alta' | 'media' | 'bassa' | 'insufficiente'
   function confidence(A) {

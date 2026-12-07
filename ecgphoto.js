@@ -968,7 +968,7 @@
     }
     return best;
   }
-  function selectRows(rows, pxmm, nWanted, opts_dbg) {
+  function selectRows(rows, pxmm, nWanted, opts_dbg, noChain) {
     if (rows.length < 2) return rows;
     const rows0 = rows;
     // 1.5.4 (caso 16 alla risoluzione del telefono → letto come 12×1, ritmo «non classificato», asse −46°): «righe»
@@ -1084,7 +1084,9 @@
     // equidistanti (vedi bestChain); la selezione abituale resta invariata quando è già regolare
     const regular = a => { if (a.length < 3) return false; const g = []; for (let i = 1; i < a.length; i++) g.push(a[i].y - a[i - 1].y); const mg = median(g); return g.every(v => Math.abs(v - mg) <= mg * 0.15); };
     const fine = nWanted ? res.length === nWanted && regular(res) : [3, 4, 6, 12].indexOf(res.length) >= 0 && regular(res);
-    if (!fine) {
+    // (non su un'immagine capovolta di 180°: caso 15 a 2600 px, falsi impulsi «rovesciati» a destra → foto ruotata per errore e
+    // 6 righe lette capovolte; la lettura capovolta resta con le righe trovate, come nella 1.6.1)
+    if (!fine && !noChain) {
       // in Automatico solo i formati a 12 o 6 righe: 4–5 righe regolari restano come sono (3×4 + ritmo, o una riga persa
       // di un 6×2 che non deve diventare un falso 3×4)
       const ch = bestChain(rows0, pxmm, nWanted ? [nWanted] : [12, 6], hasP);
@@ -1226,6 +1228,7 @@
 
     // 6) righe e capovolgimento (180°)
     const prefRows = profKey !== 'auto' ? PROFILES[profKey].righe : null;
+    let flip = false; // (dichiarato prima di analyseRows, che lo legge)
     let gridDark = 0; // 1.6.2: n. di linee verticali della griglia entrate nella maschera (griglia scura)
     const analyseRows = (dmask, forceYs) => {
       const ys = forceYs || findRows(dmask, outW, outH, pxmm);
@@ -1300,7 +1303,7 @@
       // (filtro per presenza di griglia provato e scartato: l'ombra al centro della foto 3 abbassa la griglia
       // visibile della riga aVR; resta solo l'esclusione delle righe "di testo")
       if (rows.length > 3) rows = rows.filter(r => !(r.textF > 0.5));
-      const selR = selectRows(rows, pxmm, prefRows, opts.debug);
+      const selR = selectRows(rows, pxmm, prefRows, opts.debug, !!(opts._flipped || flip));
       // 1.5.0: righe spurie eliminate (onde alte tra due righe, testata) e nessun impulso riconosciuto → gli impulsi
       // e l'inizio delle tracce si ricalcolano con le sole righe vere (le righe spurie "rubano" gli impulsi, caso 9b)
       const nPl = a => Math.max(a.filter(r => r.pulseL).length, a.filter(r => r.pulseRU).length);
@@ -1314,7 +1317,7 @@
     let rows = analyseRows(dm);
     let ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI }));
     const pulsesL = ps.filter(o => o.L).length, pulsesR = ps.filter(o => o.R).length, pulsesRU = ps.filter(o => o.RU).length, pulsesLI = ps.filter(o => o.LI).length;
-    let flip = false;
+    flip = false;
     // capovolto di 180° se gli impulsi sono ROVESCIATI: a destra (taratura a inizio riga) o a sinistra
     // (taratura a fine riga, es. screenshot di visualizzatori ruotati); impulsi diritti = orientamento corretto
     const upEv = pulsesL + pulsesRU, downEv = pulsesR + pulsesLI;
@@ -1538,13 +1541,14 @@
         const list = byCol[ci]; if (list.length < 3) return;
         const ev = []; list.forEach((o, li) => o.ts.forEach(t => ev.push({ t, li }))); ev.sort((a, b) => a.t - b.t);
         const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c.ts[0] <= 110 && !c.l.has(e.li)) { c.ts.push(e.t); c.l.add(e.li); } else cl.push({ ts: [e.t], l: new Set([e.li]) }); });
-        const acc = []; cl.filter(c => c.l.size >= Math.max(2, Math.ceil(list.length * 0.4))).sort((a, b) => b.l.size - a.l.size).forEach(c => { const t = median(c.ts); if (acc.every(u => Math.abs(u - t) >= 250)) acc.push(t); });
-        acc.sort((a, b) => a - b); if (acc.length < 4) return;
+        const accN = []; cl.filter(c => c.l.size >= Math.max(2, Math.ceil(list.length * 0.4))).sort((a, b) => b.l.size - a.l.size).forEach(c => { const t = median(c.ts); if (accN.every(u => Math.abs(u.t - t) >= 250)) accN.push({ t, n: c.l.size }); });
+        accN.sort((a, b) => a.t - b.t); if (accN.length < 4) return;
+        const acc = accN.map(a => a.t), supp = accN.map(a => a.n);
         const rr = []; for (let i = 1; i < acc.length; i++) rr.push(acc[i] - acc[i - 1]);
         const md = median(rr);
         const ect = [], fullC = {};
         // pausa compensatoria completa (prematuro + pausa ≈ 2 RR di base): tipica dell'extrasistole ventricolare
-        for (let i = 1; i < acc.length - 1; i++) { const pre = acc[i] - acc[i - 1], post = acc[i + 1] - acc[i]; if (pre < md * 0.85 && post > md * 1.08 && post - pre > md * 0.3) { ect.push(acc[i]); fullC[acc[i]] = Math.abs(pre + post - 2 * md) <= md * 0.12; } }
+        for (let i = 1; i < acc.length - 1; i++) { const pre = acc[i] - acc[i - 1], post = acc[i + 1] - acc[i]; if (pre < md * 0.85 && post > md * 1.08 && post - pre > md * 0.3 && supp[i] >= Math.max(3, Math.ceil(list.length * 0.6))) { ect.push(acc[i]); fullC[acc[i]] = Math.abs(pre + post - 2 * md) <= md * 0.12; } }
         if (!ect.length || ect.length > acc.length * 0.34) return; // bigeminismo/FA: non si escludono battiti
         // morfologia: per ogni derivazione confronto del battito ectopico con la mediana dei battiti di base
         ect.forEach(te => {
@@ -1556,8 +1560,14 @@
             const mR = median(base.map(b => b.R || 0)), mS = median(base.map(b => b.S || 0)), mQ = median(base.map(b => b.qrs || 0));
             if (Math.abs((be.R || 0) - mR) > Math.max(2.5, 0.4 * mR) || Math.abs((be.S || 0) - mS) > Math.max(2.5, 0.4 * mS) || (be.qrs || 0) > mQ + 30) diff++;
           });
-          const vent = nCmp >= 3 && (diff >= nCmp * 0.5 || (fullC[te] && diff >= nCmp * 0.3));
-          ectopic.n++; if (vent) ectopic.nV++; else ectopic.nS++;
+          // ventricolare: QRS diverso in ≥ 75% delle derivazioni, o in ≥ 50% con pausa compensatoria completa;
+          // sopraventricolare: QRS uguale (≤ 1 derivazione diversa) e chiaramente prematuro; altrimenti incerto (non dichiarato:
+          // un battito mal riconosciuto in una foto con tracce sovrapposte non deve diventare un'extrasistole – caso 14)
+          const preI = acc.indexOf(te) > 0 ? te - acc[acc.indexOf(te) - 1] : md;
+          const vent = nCmp >= 3 && (diff >= nCmp * 0.75 || (fullC[te] && diff >= nCmp * 0.5));
+          const sopra = !vent && nCmp >= 3 && diff <= 1 && preI < md * 0.8;
+          if (opts.debug) console.log('  ectopico', Math.round(te), 'confronti', nCmp, 'diversi', diff, 'pausa compensatoria', !!fullC[te], vent ? 'ventricolare' : sopra ? 'sopraventricolare' : 'incerto');
+          ectopic.n++; if (vent) ectopic.nV++; else if (sopra) ectopic.nS++;
         });
         ectopic.times[ci] = ect;
         if (opts.debug) console.log('battiti ectopici col', ci, ect.map(t => Math.round(t)).join(','), 'RR mediano', Math.round(md));
@@ -1622,7 +1632,7 @@
     // derivazione (traccia sottile) o onde T contate come QRS in un'altra non cambiano la FC
     const cons = (() => {
       const byCol = {};
-      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const key = sg.ci; const oMs = offOf(sg.name) / pxmm / speed * 1000; const ms = i => L.toX(i) / speed * 1000 - oMs, cut = 2 * 2; (byCol[key] = byCol[key] || []).push(L.beats.map(b => ({ t: ms(b.c), on: ms(b.on) + cut, off: ms(b.off) - cut, unrel: !!L.unrel }))); });
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const key = sg.ci; const oMs = offOf(sg.name) / pxmm / speed * 1000; const ms = i => L.toX(i) / speed * 1000 - oMs, cut = 2 * 2; const allB = L.beatsEct ? L.beats.concat(L.beatsEct).sort((p, q) => p.c - q.c) : L.beats; (byCol[key] = byCol[key] || []).push(allB.map(b => ({ t: ms(b.c), on: ms(b.on) + cut, off: ms(b.off) - cut, unrel: !!L.unrel }))); });
       const allRR = [], consBeats = []; let nCols = 0;
       Object.values(byCol).forEach(list => {
         if (list.length < 2) return;
@@ -1645,7 +1655,8 @@
     })();
     // FC robusta: mediana degli RR di tutte le derivazioni (ogni derivazione = 2,5–10 s)
     const leadRR = [];
-    Object.values(leads).forEach(L => { const p = L.beats.map(bt => bt.c); for (let i = 1; i < p.length; i++) leadRR.push((p[i] - p[i - 1]) * 2); });
+    // 1.6.2: con i battiti ectopici esclusi dalle misure, gli RR si calcolano comunque su TUTTI i battiti (nessun RR doppio)
+    Object.values(leads).forEach(L => { const p = (L.beatsEct ? L.beats.concat(L.beatsEct) : L.beats).map(bt => bt.c).sort((a, b) => a - b); for (let i = 1; i < p.length; i++) leadRR.push((p[i] - p[i - 1]) * 2); });
     RR.forEach(v => leadRR.push(v));
     const rrMed = leadRR.length ? median(leadRR.filter(v => v > 240 && v < 2400)) : null;
     if (RR.length || rrMed) {
@@ -1670,9 +1681,13 @@
         useRR = clean(cons.rr); if (useRR.length < 2) useRR = cons.rr;
       }
       const pr = pInfo && pInfo.pPresenti ? pInfo.pr : null;
-      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + '), ectopic: ectopic.n, pvc: ectopic.nV, esv: ectopic.nS };
-      // 1.6.2: con battiti ectopici l'RR di base esclude il battito prematuro e la pausa che lo segue
-      if (ectopic.n && cons && cons.rr.length >= 4) { const mdc = median(cons.rr); const base = cons.rr.filter(v => v > mdc * 0.85 && v < mdc * 1.15); if (base.length >= 3) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); rhythm.hrMedia = 60000 / (cons.rr.reduce((a, b) => a + b, 0) / cons.rr.length); } }
+      // 1.6.2: le extrasistoli si dichiarano solo su un ritmo con onde P riconosciute (ritmo sinusale di base): nel flutter/
+      // nella TA a conduzione variabile e nella FA i cicli «prematuri» non sono extrasistoli (caso 10)
+      const ectOk = ectopic.n && pInfo && pInfo.pPresenti;
+      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + '), ectopic: ectOk ? ectopic.n : 0, pvc: ectOk ? ectopic.nV : 0, esv: ectOk ? ectopic.nS : 0 };
+      // 1.6.2: con extrasistoli l'RR di base esclude il battito prematuro e la pausa che lo segue (RR entro ± 15% dell'RR
+      // del ritmo già stimato: mai un RR di base costruito su battiti persi, caso 20 alla risoluzione originale)
+      if (ectOk && cons && cons.rr.length >= 4) { const base = cons.rr.filter(v => v > m * 0.85 && v < m * 1.15); if (base.length >= 3) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); } }
     }
     if (rrMed) Object.keys(leads).forEach(k => {
       const L = leads[k]; const exp = (L.durS || 0) * 1000 / rrMed;
@@ -1720,7 +1735,8 @@
       // restano «da verificare»); prima lo ST veniva scartato e la scheda Infarto diventava «Non conclusivo»
       // non se lo ST «scende» da J a J+60 di oltre 0,6 mm: punto J probabilmente sulla fine della R/S (falso STE in V5–V6
       // del caso 19 a 2200 px)
-      if (L.stRel && (L.rVar || L.sVar) && bb.length >= 4 && L.st != null && !(L.st60 != null && L.st - L.st60 > 0.6)) L.stRobust = true;
+      // (non con QRS largo: nel BBS/BBDx lo ST è secondario e i valori dalla foto con R/S variabili danno falsi Sgarbossa – caso 14)
+      if (L.stRel && (L.rVar || L.sVar) && bb.length >= 4 && GQ != null && GQ < 120 && L.st != null && !(L.st60 != null && L.st - L.st60 > 0.6)) L.stRobust = true;
       // 1.5.8: un solo battito pulito (gli altri tagliati dal bordo della colonna o da artefatti) con QRS di durata
       // coerente con quella globale: ST accettato ma segnalato «da un solo battito» (meglio di un falso negativo)
       if (!L.stRel && bb.length === 1 && GQ && GQ < 120 && !(/^V[1-4]$/.test(k) && bb[0].st <= -0.5) && bb[0].qrs >= 0.6 * GQ && bb[0].qrs <= 1.4 * GQ && L.outl) { L.stRel = true; L.stOne = true; L.st = bb[0].st; L.st60 = bb[0].st60; }

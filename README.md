@@ -1,4 +1,4 @@
-# ECGcheck 1.6.1 — Analisi ECG assistita (PWA)
+# ECGcheck 1.6.2 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,20 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
 
+## Novità 1.6.2 (07/12/2026)
+
+| Area | Modifica |
+|---|---|
+| Righe del tracciato (caso 21) | Con testo stampato sopra la griglia, foglio sovrapposto o impulsi non riconosciuti: scelta della **catena di righe equidistanti** (± 12%) con la traccia migliore; testata, piè di pagina e apici degli impulsi esclusi; in Automatico il 6×2 è riconosciuto (prima 12×1 o 2 righe) |
+| Griglia scura (caso 19) | Linee verticali spesse entrate nella maschera riconosciute (picchi periodici a 5 mm) e separate dalla traccia (pixel più scuri della linea, colonne ricostruite); non più scambiate per contatti con la riga vicina; consiglio «Griglia molto scura: rifai la foto con luce bianca» senza bloccare la lettura |
+| Prospettiva residua | Sfasamento orizzontale tra le righe stimato per correlazione e corretto nei battiti di consenso (FC, P) |
+| Extrasistoli (caso 20) | Battito prematuro + pausa = extrasistole (ventricolare se QRS diverso o pausa compensatoria), esclusa dalle misure e dalla ricerca delle P; conclusione «Ritmo sinusale con complessi prematuri ventricolari occasionali» |
+| BBDx + EAS (caso 20) | BBDx anche con R dominante in V1 e S larghe laterali; EAS con R dominante in aVL e rS in II/III/aVF → **Blocco bifascicolare (BBDx + EAS)**; ST-T secondario del BBDx; IVS solo «possibile» con BBDx/EAS (criterio di Gertsch) |
+| Regole | QRS largo dalla foto senza morfologia leggibile → «QRS largo: morfologia da definire»; QRS 111–119 dalla foto → nessun ritardo aspecifico; QRS largo regolare senza P lette → «più probabile ritmo sinusale con disturbo di conduzione»; QT corto dalla foto → solo invito a misurarlo; niente flutter con foto di qualità < 60; QT modificato di Bogossian (QT − 0,485 × QRS); P solo se riconosciute in ≥ 3 battiti |
+| Sicurezza | ST con R/S variabili accettato se coerente in ≥ 4 battiti ma non se scende da J a J+60 di > 0,6 mm (falso STEMI); pericardite / «favorire OMI» solo con STE ≥ 1 mm (≥ 2 mm V2–V3) in ≥ 4 derivazioni o PR sottoslivellato |
+| Funzione VS | «Ritmo a QRS largo — onde P da definire» non è più etichettato «aritmia ventricolare» |
+| Test | `node tests/criteria_test.js` (22/22), `node tests/synth_photo_test.js` (foto sintetiche, 15/15; 1.6.1: 12/15), `node tests/lvfunc_test.js` (22/22) |
+
 ## Novità 1.6.1 (30/11/2026)
 
 | Area | Modifica |
@@ -60,7 +74,7 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 - **Screenshot a bassa risoluzione (3–4 px/mm)**: battiti riallineati ai QRS sincroni, punto J corretto dopo QRS piccoli, battiti tagliati esclusi, ST sul **battito mediano**.
 - **Arteria colpita probabile** (nuovo `culprit.js`) nella conclusione di ogni STEMI/OMI, con confidenza alta/media/bassa e motivazione.
 - **Distorsione terminale del QRS** proposta automaticamente; **ritmo sempre con diagnosi più probabile e DD**; «OMI non escludibile» con FA/flutter.
-- Test sintetici in `tests/` (nessun dato di paziente): `node tests/culprit_test.js`, `node tests/synth_photo.js` (richiede `sharp`).
+- Test sintetici in `tests/` (nessun dato di paziente, nessuna dipendenza): `node tests/criteria_test.js`, `node tests/synth_photo_test.js`, `node tests/lvfunc_test.js`.
 
 ## Pubblicazione su GitHub Pages
 

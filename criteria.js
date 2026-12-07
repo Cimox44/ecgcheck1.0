@@ -1062,11 +1062,14 @@
       const maxRS = Math.max(rr, ss);
       if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; }
       if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; }
-      if (!pos && stv >= 1 && ss > 0 && stv / ss >= 0.25) hits.push(l + ': STE discordante con rapporto ST/S = ' + f2(stv / ss) + ' (≥ 0,25)');
+      // 1.6.2 (caso 14 a 2600 px: falso Smith-Sgarbossa con S di V2 «≥ 3,2 mm» letta fino al contatto con la riga sottostante):
+      // con una S letta dalla foto come valore MINIMO (tracce sovrapposte) il rapporto ST/S è sovrastimato → non applicato
+      const sMin = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.s'] && (((d.lowConf || {})['leads.' + l + '.s']) || ((d.extra || {}).sSovrapposte || []).indexOf(l) >= 0);
+      if (!pos && stv >= 1 && ss > 0 && stv / ss >= 0.25 && !sMin) hits.push(l + ': STE discordante con rapporto ST/S = ' + f2(stv / ss) + ' (≥ 0,25)');
       if (!pos && stv >= 5) c2 = true;
       // Barcellona (solo BBS)
       if ((pos && stv >= 1) || (!pos && stv <= -1)) barc.push(l + ': deviazione ST concordante ≥ 1 mm');
-      else if (Math.abs(stv) >= 1 && maxRS <= 6) barc.push(l + ': deviazione ST discordante ≥ 1 mm con max(R|S) ≤ 6 mm');
+      else if (Math.abs(stv) >= 1 && maxRS <= 6 && !sMin) barc.push(l + ': deviazione ST discordante ≥ 1 mm con max(R|S) ≤ 6 mm');
     });
     sgScore = (c5 ? 5 : 0) + (c3 ? 3 : 0) + (c2 ? 2 : 0);
     const label = ctx.paced ? 'ritmo stimolato (VD)' : 'BBS';
@@ -1229,6 +1232,13 @@
               'Sospetto ischemico se lo STD è sproporzionato, con T POSITIVA (concordante) in V1–V3, se c\'è STD anche in V4–V6 o se è nuovo rispetto all\'ECG precedente.',
               'Registrare V7–V9 (STE ≥ 0,5 mm) e confrontare con l\'ECG precedente; troponina hs seriata.'],
             'Meyers HP et al. JAHA 2021;10:e022866; Surawicz B et al. AHA/ACCF/HRS 2009 (parte III)', 'ECG seriati, V7–V9, ecocardiogramma (cinesi posteriore) se la clinica è compatibile.');
+        } else if (maxAnt <= -0.5 && antWins && !F.has('stemi') && d.fotoDaVerificare && ['V1', 'V2', 'V3', 'V4'].filter(l => sD[l] !== null && sD[l] <= -0.5).length < 2 && !(d.manual || {})['leads.' + leadMax + '.st']) {
+          // 1.6.2 (caso 9b a 2600 px, ECG normale: falso «OMI posteriore» da STD −1,1 mm in V1 letto dalla foto con la S che
+          // tocca la riga sottostante): STD in UNA sola derivazione di V1–V4 letto dalla foto → «non escludibile», da verificare
+          F.add(CAT.OMI, 'stdmax-v14-1', 'OMI posteriore non escludibile: sottoslivellamento ST isolato in ' + leadMax + ' (' + f1(maxAnt) + ' mm) letto dalla foto', LIV.ALTO,
+            ['Lo STDmax V1–V4 dell\'OMI posteriore interessa di solito più derivazioni (massimo in V2–V3); uno STD in una sola derivazione letto dalla foto può essere un errore di misura (S profonda che tocca la riga vicina, punto J impreciso).',
+              'Misura J e J+60 in V1–V4 con lo strumento «ST»; con sintomi registra V7–V9 (STE ≥ 0,5 mm) e ripeti l\'ECG.'],
+            'Meyers HP et al. JAHA 2021; ACC 2022 ECDP', 'Con sintomi: ECG seriati, V7–V9, troponina.', 'omiSosp');
         } else if (maxAnt <= -0.5 && antWins && !F.has('stemi') ) {
           F.add(CAT.OMI, 'stdmax-v14', 'STEMI-equivalente: OMI posteriore (sottoslivellamento ST massimo in V1–V4)', LIV.CRIT,
             ['Sottoslivellamento ST massimo in ' + leadMax + ' (' + f1(maxAnt) + ' mm), maggiore che in V5–V6.',
@@ -1319,7 +1329,16 @@
           det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
         }
-        if (det.length) {
+        // 1.6.2 (caso 13 alla risoluzione originale: falso «OMI della IVA»): con R/S di V2–V4 lette dalla foto come valori
+        // minimi o non proposte (tracce sovrapposte, R/S variabili) l'ampiezza del QRS è SOTTOSTIMATA e la formula è
+        // spostata verso il positivo → positivo solo come «OMI IVA non escludibile» (non conclusivo), da misurare a mano
+        const lcF = d.lowConf || {}, manF = d.manual || {};
+        const ampInc = d.fotoDaVerificare && ['leads.V2.r', 'leads.V2.s', 'leads.V4.r', 'leads.V4.s'].some(p => lcF[p] && !manF[p]);
+        if (det.length && pos && ampInc) {
+          F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva con ampiezze di V2/V4 incerte dalla foto', LIV.ALTO,
+            det.concat(['R/S di V2 o V4 lette come valori minimi o non proposte (tracce sovrapposte o variabili): il QRS è sottostimato e la formula tende al positivo. Misura R e S di V2 e V4 con lo strumento «Onda R/S» e lo ST a 60 ms in V3: il referto si ricalcola.']),
+            'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
+        } else if (det.length) {
           if (pos) F.add(CAT.OMI, 'formula-iva', 'OMI della IVA sospetta (formula: occlusione vs sopraslivellamento variante normale)', LIV.CRIT,
             det.concat(['Validazione esterna: sensibilità 83%, specificità 88% al cut-off 18,2.']),
             'Driver 2017; Aslanger 2018; Smith SW', 'ECG seriati, ecocardiogramma; discutere con emodinamista.', 'omi');
@@ -1703,7 +1722,7 @@
         // 1.5.3: CONCLUSIONE immediata (richiesta di Cimox 27/11): diagnosi principali in una riga, in ordine di
         // gravità, come la lettura stampata dall'elettrocardiografo; l'operatore conferma o corregge
         conclusione: [ritmoT].concat(F.list.filter(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && noConcl.indexOf(f.id) < 0 &&
-          ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto'].indexOf(f.id) >= 0))
+          ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
           .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8),
         arteria
       },
