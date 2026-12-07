@@ -1344,7 +1344,7 @@
     const pulseRight = !flip && ps.filter(o => o.RU).length > ps.filter(o => o.L).length;
     if (!rows.length) return fail('Tracciato non trovato nella foto.');
     // 1.6.2: consiglio (non blocca la lettura) quando le linee spesse della griglia sono così scure da entrare nella traccia
-    if (gridDark >= 8) warnings.push('Griglia molto scura (luce fredda o scarsa): le linee spesse della griglia vengono separate dalla traccia in automatico, ma per misure più precise rifai la foto con luce bianca diffusa, senza ombre.');
+    if (gridDark >= 8) warnings.push('Griglia molto scura o marcata nella foto (luce fredda o scarsa?): le linee spesse vengono separate dalla traccia in automatico; se le misure non convincono rifai la foto con luce bianca diffusa, senza ombre.');
 
     // 7) impulsi di taratura → guadagno
     const pulses = rows.map((r, i) => ({ r, p: ps[i] && (pulseRight ? ps[i].RU : ps[i].L) }));
