@@ -343,3 +343,47 @@ body.fs-on .bottomnav, body.fs-on .topbar { display: none; }
 .actions.one { grid-template-columns: 1fr; }
 .pm-sec-tag { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #fde2c2; color: #7c3d00; vertical-align: middle; }
 hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+/* 1.6.3: valori letti dalla foto ma non usati per l'interpretazione */
+.meas-grid .approx { color: #b45309; }
+.pm-note { margin: 0; padding: 8px 12px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+/* 1.6.3: pannelli delle derivazioni con la lesione evidenziata */
+.ld-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto); grid-auto-flow: column; gap: 6px; padding: 8px; }
+@media (min-width: 700px) { .ld-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); } }
+.ld { display: block; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; text-align: left; cursor: pointer; font: inherit; color: #0f172a; min-width: 0; }
+.ld canvas { display: block; width: 100%; }
+.ld-h { display: flex; align-items: center; gap: 5px; padding: 3px 7px; font-size: 12px; background: #f1f5f9; color: #334155; min-height: 22px; white-space: nowrap; overflow: hidden; }
+.ld-h b { font-size: 13px; color: #1d4ed8; }
+.ld-h i { font-style: normal; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .02em; }
+.ld-h span { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.ld.rel.ste { border-color: #dc2626; } .ld.rel.ste .ld-h { background: #dc2626; color: #fff; } .ld.rel.ste .ld-h b { color: #fff; }
+.ld.rel.std { border-color: #2563eb; } .ld.rel.std .ld-h { background: #2563eb; color: #fff; } .ld.rel.std .ld-h b { color: #fff; }
+.ld.rel.nl, .ld.rel.ter { border-color: #d97706; } .ld.rel.nl .ld-h, .ld.rel.ter .ld-h { background: #f59e0b; color: #1f1300; } .ld.rel.nl .ld-h b, .ld.rel.ter .ld-h b { color: #1f1300; }
+.ld:active { transform: scale(.985); }
+.ld-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12px 10px; font-size: 12px; color: var(--muted); }
+.ld-legend .sw { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.sw.ste { background: rgba(220,38,38,.35); } .sw.std { background: rgba(37,99,235,.35); } .sw.nl { background: #f59e0b; }
+.sw.bl { height: 0 !important; border-top: 2px dashed #94a3b8; border-radius: 0 !important; vertical-align: 3px !important; }
+/* 1.6.3: coronaria colpita (schema originale) */
+.cor-wrap { display: grid; grid-template-columns: minmax(130px, min(42%, 280px)) 1fr; gap: 10px; align-items: center; padding: 12px 14px 4px; }
+.cor-svg { width: 100%; height: auto; }
+.cor-heart { fill: #fbe9e9; stroke: #e8c3c3; stroke-width: 1.2; }
+.cor-ves { fill: #f4dada; stroke: #e2bcbc; stroke-width: 1; }
+.cor-a { fill: none; stroke: #b8a7a7; stroke-width: 3; stroke-linecap: round; }
+.cor-a.post { stroke-dasharray: 4 3; }
+.cor-a.on { stroke: #dc2626; stroke-width: 4.4; }
+.cor-les circle { fill: #fff; stroke: #dc2626; stroke-width: 2; } .cor-les path { stroke: #dc2626; stroke-width: 2; stroke-linecap: round; }
+.cor-t { font: 700 10px system-ui, sans-serif; fill: #64748b; } .cor-t.sm { font-size: 8px; }
+:root[data-theme="dark"] .cor-heart { fill: #2a1d22; stroke: #4a3036; } :root[data-theme="dark"] .cor-ves { fill: #33232a; stroke: #4a3036; } :root[data-theme="dark"] .cor-a { stroke: #6b5d63; }
+.cor-bars { display: flex; flex-direction: column; gap: 10px; }
+.cb { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.cb-n b { font-size: 14px; } .cb-n small { margin-left: 6px; color: var(--muted); font-size: 11.5px; }
+.cb-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.cb-bar i { height: 7px; border-radius: 4px; background: var(--line); }
+.cb.p .cb-bar i.f { background: #dc2626; } .cb.alt .cb-bar i.f { background: #f59e0b; }
+.cb.p .cb-n b { color: #dc2626; }
+.cb-v { font-size: 12px; color: var(--muted); }
+.cor-txt { padding: 6px 14px 2px; font-size: 14px; }
+.cor-mot { margin: 4px 14px 4px 30px; font-size: 13px; }
+.cor-az { margin: 4px 14px 8px; padding: 7px 10px; font-size: 13px; background: var(--field); border-radius: 8px; }
+.ld-h i { display: none; }
+@media (min-width: 700px) { .ld-h i { display: inline; } }

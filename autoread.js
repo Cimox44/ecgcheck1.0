@@ -202,17 +202,37 @@
       // (dispersione ≤ 45 ms; sui casi reali con PR corretto 6–36 ms, nel caso 14 60 ms)
       // 1.5.4: per PR ≤ 200 ms (nessun BAV I in gioco) dispersione fino a 70 ms (caso 16: PR corto 110 letto, 104 stampato)
       const prCoerente = !R || R.prSpread == null || R.prSpread <= 45 || (G.pr != null && G.pr <= 200 && R.prSpread <= 70);
-      const prFoto = photo && R && R.pPresenti && !unrel && A.quality && A.quality.score >= 70 && G.pr && prCoerente ? G.pr : null;
+      // 1.6.3 (Daily ECG del 07/12, screenshot 3×4 a 3,7 px/mm: P riconosciute, PR 168–175 ms a ogni risoluzione, ma
+      // qualità 60–69 → PR «—»): con qualità 50–69 il PR si propone se è nel range normale (120–200 ms, nessuna
+      // diagnosi in gioco) e coerente tra i battiti (dispersione ≤ 45 ms); PR corto o lungo solo con qualità ≥ 70
+      const qF = A.quality ? A.quality.score : 0;
+      const prOkQ = qF >= 70 || (qF >= 50 && G.pr >= 120 && G.pr <= 200 && R && R.prSpread != null && R.prSpread <= 45);
+      const prFoto = photo && R && R.pPresenti && !unrel && G.pr && prCoerente && prOkQ ? G.pr : null;
+      delete data.autoMisFoto;
       if (photo && R && R.pPresenti && G.pr && !prCoerente) lowConf['intervalli.pr'] = 'PR dalla foto incoerente tra i battiti (' + Math.round(G.pr) + ' ms, dispersione ' + Math.round(R.prSpread) + ' ms): non proposto, misuralo con lo strumento «PR»';
+      else if (photo && R && R.pPresenti && G.pr && !unrel && !prOkQ) {
+        data.autoMisFoto = Object.assign(data.autoMisFoto || {}, { pr: Math.round(G.pr) });
+        lowConf['intervalli.pr'] = 'PR dalla foto ≈ ' + Math.round(G.pr) + ' ms con qualità ' + qF + '/100: non usato per la diagnosi (PR fuori 120–200 ms proposto solo con qualità ≥ 70) – misuralo con lo strumento «PR»';
+      }
+      // 1.6.3: DURATA DELL'ONDA P dalla foto (prima mai proposta): P riconosciute in ≥ 3 battiti, qualità ≥ 50.
+      // < 120 ms → proposta (nessuna diagnosi in gioco); ≥ 120 ms → solo mostrata «≈», NON usata per i criteri: la
+      // foto può sovrastimarla (traccia spessa e lisciata: 126–138 ms letti vs 119 ms del visualizzatore nel caso
+      // del 07/12) e ≥ 120 ms darebbe anomalia atriale sinistra / blocco interatriale
+      const pDurF = photo && R && R.pPresenti && !unrel && R.pDur && (R.nP == null || R.nP >= 3) && qF >= 50 ? Math.round(R.pDur) : null;
+      if (pDurF != null && pDurF >= 120) {
+        data.autoMisFoto = Object.assign(data.autoMisFoto || {}, { p: pDurF });
+        lowConf['intervalli.p'] = 'Durata P dalla foto ≈ ' + pDurF + ' ms: non usata per i criteri (la foto tende a sovrastimarla; ≥ 120 ms indicherebbe anomalia atriale sinistra o blocco interatriale) – misurala con lo strumento «Durata P»';
+      }
       const iv = {
         'intervalli.pr': photo ? prFoto : pick(M.pr, G.pr),
         'intervalli.qrs': unrel ? null : pick(M.qrs, G.qrs),
         'intervalli.qt': unrel ? null : pick(M.qt, G.qt),
-        'intervalli.p': photo ? null : pick(M.p, G.p)
+        'intervalli.p': photo ? (pDurF != null && pDurF < 120 ? pDurF : null) : pick(M.p, G.p)
       };
       Object.keys(iv).forEach(p => { if (iv[p] != null) set(p, String(iv[p])); });
       if (photo) {
         if (iv['intervalli.pr'] != null) lowConf['intervalli.pr'] = 'PR dalla foto: verificare';
+        if (iv['intervalli.p'] != null) lowConf['intervalli.p'] = 'Durata P dalla foto: verificare (inizio e fine della P sono i punti meno precisi della lettura)';
         if (iv['intervalli.qrs'] != null) lowConf['intervalli.qrs'] = 'QRS dalla foto (tende a sottostimare con QRS larghi e sovrastimare con voltaggi alti)';
         if (iv['intervalli.qt'] != null) lowConf['intervalli.qt'] = 'QT dalla foto (fine della T difficile da riconoscere)';
       }
