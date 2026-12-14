@@ -1,4 +1,4 @@
-# ECGcheck 1.6.4 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.0 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,20 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.0 (14/12/2026)
+
+Richieste di Cimox del 07/12 (A, B, C) e Daily ECG del 07/12 (caso 22).
+
+| Area | Modifica |
+|---|---|
+| Screenshot in JPEG (caso 22) | Gli screenshot a griglia azzurra salvati in JPEG o inoltrati con WhatsApp (senza profilo colore Display P3) erano scambiati per carta rosa sotto luce fredda → «Carta millimetrata non riconosciuta». Ora il colore della griglia si distingue dalla quota di pixel rossastri (0% negli screenshot azzurri, ~15% nelle foto rosa sotto luce fredda) e, per gli screenshot a griglia azzurra/verde, il passo di 1 mm si misura con il periodogramma della luminanza, uguale nei due assi (pixel quadrati). Prima il passo verticale del caso 22 era letto 10,7 invece di 8,5 px/mm: impulso di taratura «7,5 mm» e ampiezze/ST ridotti del 20% anche nel PNG |
+| A – Smith-modified Sgarbossa automatico | Con BBS o ritmo stimolato: punto J globale (fine del QRS nelle derivazioni simultanee) per lo ST delle derivazioni a basso voltaggio; tabella per derivazione (ST, R/S, rapporto ST/S, esito) nel referto e nei pannelli «Derivazioni»; S letta come valore minimo («≥»): rapporto massimo < 0,25 → negativo certo, altrimenti S ricostruita prolungando le branche → «OMI non escludibile – misura ST e S» (omiSosp), mai STEMI-equivalente da una stima |
+| A – ritmo stimolato | Spike di stimolazione (salita e ritorno ≤ 6 ms, subito prima del QRS largo, in ≥ 60% dei battiti e ≥ 3 derivazioni) → «possibile ritmo stimolato dal ventricolo» proposto; spike cancellati prima delle misure. Senza spike visibili nessuna proposta |
+| B – Cabrera / Chapman automatici | Incisura (plateau o inversione) sulla risalita della S in V3–V5 (Cabrera) e sulla salita della R in I, aVL, V6 sotto il 60% della R (Chapman; il notch medio-QRS del BBS vicino al picco non è un Chapman); durata misurata ≥ 32 ms ≈ 40 ms reali; ≥ 2 battiti e ≥ 60% dei battiti; solo con BBS o stimolazione VD, mai con QRS stretto, BBDx, CRT o tracce sovrapposte; foto/screenshot ≥ 6 px/mm (altrimenti nota). Proposta evidenziata e modificabile |
+| C – DD STEMI/OMI vs ripolarizzazione precoce vs pericardite | Lettura automatica di PR sottoslivellato / PR in aVR (solo con STE e P riconosciute), segno di Spodick, onda J, ST concavo/convesso; reperto «Diagnosi differenziale del sopraslivellamento ST» con tabella a tre ipotesi (a favore, contro, valutazione) e conclusione; calcolatore nella scheda Calcoli. Sicurezza: con segni specifici di occlusione l'OMI prevale; con i soli criteri di voltaggio di STEMI e pattern di pericardite/RP la DD lo dice ma la scheda Infarto resta «alto» |
+| Criteri e DD | Pagina Criteri: nuova sezione «DD del sopraslivellamento ST», sezione BBS/stimolato e pericardite aggiornate (ESC 2025: PCR e RM tra i criteri; Witting 2020; Porela 2012; Ginzton 1982; Dodd 2021 PERFECT; Lindow 2024; Théraulaz 2007; Das 2008) |
+| Test | tests/criteria_test.js 77/77 (32 nuovi), tests/synth_photo_test.js 52/52 (37 nuovi, tra cui 5 PDF vettoriali sintetici; generatore tests/synth_lib.js), tests/lvfunc_test.js 22/22 |
 
 ## Novità 1.6.4 (07/12/2026)
 

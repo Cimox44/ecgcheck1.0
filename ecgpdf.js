@@ -383,7 +383,90 @@
       if (sI2 > rI) { let mx = -Infinity; for (let k = sI2; k <= off; k++) mx = Math.max(mx, raw[k]); if (mx - raw[sI2] >= 1 && mx - baseR >= 0.5 && mx - raw[off] >= 1) Rp = mx - baseR; } // R′ = vero picco (non la risalita verso un punto J sopraslivellato)
     }
     if (S >= 0.5) { let sI3 = on; for (let k = on; k <= off; k++) if (raw[k] < raw[sI3]) sI3 = k; const h = baseR - S * 0.5; let a = sI3, z = sI3; while (a > on && raw[a] < h) a--; while (z < off && raw[z] < h) z++; sW = (z - a) * DT; }
-    return { rpt, rW, Rp, sW, qW, on, off, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim };
+    const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut);
+    return { rpt, rW, Rp, sW, qW, on, off, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
+      nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null };
+  }
+
+  /* 1.7.0 – MORFOLOGIA FINE DEL QRS E DELLO ST (richieste B e C di Cimox del 07/12), dal segnale della derivazione:
+     • INCISURE di una branca (cambio di pendenza / inversione locale): tratto in cui la pendenza scende sotto il 50%
+       della pendenza media della branca, con un minimo < 15% (plateau o inversione), preceduto e seguito da ≥ 0,8 mm
+       di salita (incisura DENTRO la branca, non al suo inizio o alla sua fine). Durata = durata del tratto.
+       nS = incisura sulla branca ascendente della S (dal nadir della S al punto J): segno di CABRERA in V3–V5;
+       nR = incisura sulla branca ascendente della R (dall'inizio del QRS al picco della R): segno di CHAPMAN in I, aVL,
+       V6; lvl = livello dell'incisura (0 = inizio della branca, 1 = picco): l'incisura medio-QRS del BBS vero
+       (criterio di Strauss, «M» vicino al picco) ha lvl alto e NON è un Chapman (vedi autoread.js).
+     • ONDA J (ripolarizzazione precoce, Macfarlane 2015): incisura positiva alla fine della branca discendente della R
+       (minimo locale seguito da massimo ≥ 0,3 mm più alto e ≥ 1 mm sopra la linea di base, negli ultimi 30 ms del QRS
+       o entro 30 ms dopo il punto J); jw = ampiezza del picco J (Jp, mm). Lo «slurring» non è valutato (non
+       distinguibile in modo affidabile dalla foto).
+     • FORMA DELLO ST (con ST ≥ 0,8 mm e T più alta del punto J): scostamento medio del tratto J → picco della T dalla
+       retta che li unisce: concavo (sotto la retta: ripolarizzazione precoce, pericardite), rettilineo, convesso
+       (sopra la retta, «a cupola»: STEMI). */
+  function limbNotch(y, i0, i1, cut) {
+    const n = i1 - i0; if (n < 12) return null;
+    const rise = y[i1] - y[i0]; if (!(rise >= 2)) return null;
+    const sAvg = rise / n;
+    const d = k => { const a = Math.max(i0, k - 2), b = Math.min(i1, k + 2); return b > a ? (y[b] - y[a]) / (b - a) : 0; };
+    let best = null, k = i0 + 1;
+    while (k < i1 - 1) {
+      if (d(k) < 0.3 * sAvg) {
+        const a = k; let mn = Infinity, kMin = k; while (k < i1 - 1 && d(k) < 0.3 * sAvg) { const v = d(k); if (v < mn) mn = v; k++; }
+        const b = k;
+        // inizio dell'incisura = massimo locale prima del tratto piatto/discendente; minimo nel tratto
+        let m1 = a; for (let q = Math.max(i0, a - 3); q <= a + 1; q++) if (y[q] >= y[m1]) m1 = q;
+        for (let q = m1; q <= b; q++) if (y[q] < y[kMin]) kMin = q;
+        const before = y[m1] - y[i0], after = y[i1] - y[b];
+        // pendenza della branca prima dell'incisura (per il punto di «rientro»)
+        const sPre = m1 - i0 >= 4 ? Math.max(0.3 * sAvg, (y[m1] - y[i0]) / (m1 - i0)) : sAvg;
+        let rj = null; for (let q = kMin + 1; q <= i1; q++) if (y[q] >= y[m1] + sPre * (q - m1) - 0.05) { rj = q; break; }
+        // durata del plateau: il tratto con pendenza < 30% è accorciato dalla finestra della pendenza (±4 ms) e, nelle foto,
+        // dalla media mobile (10 ms) → +16 ms nelle foto, +6 ms nei PDF (calibrato su incisure sintetiche di 30, 40, 50 ms)
+        const depth = y[m1] - y[kMin], rev = mn < 0 && depth >= 0.3, platDur = (b - a) * DT + (cut ? 16 : 6), plat = mn < 0.15 * sAvg && platDur >= 30;
+        if ((rev || plat) && before >= 0.8 && after >= 0.8) {
+          const dur = Math.max(rev && rj !== null ? (rj - m1) * DT : 0, platDur), lvl = before / rise;
+          if (!best || dur > best.dur) best = { dur, lvl: Math.round(lvl * 100) / 100, rev, depth: Math.round(depth * 10) / 10, t: (m1 + (rj || b)) / 2 };
+        }
+      } else k++;
+    }
+    return best;
+  }
+  function morfQRS(s, on, off, rI, base, R, S, tI, qrsMs, cut) {
+    const n = s.length; if (on == null || off == null || off <= on + 5) return null;
+    const out = { nS: null, nR: null, jw: 0, stShape: null, sI: null };
+    // nadir della S (dopo la R, o dall'inizio del QRS nei complessi QS)
+    let sI = rI != null && rI >= on && R >= 0.25 ? rI : on; for (let k = sI; k <= off; k++) if (s[k] < s[sI]) sI = k;
+    if (S >= 2 && base - s[sI] >= 2 && off - sI >= 12) { out.sI = sI; out.nS = limbNotch(s, sI, Math.min(n - 1, off), cut); }
+    if (R >= 2 && rI != null && rI - on >= 12) out.nR = limbNotch(s, on, rI, cut);
+    // onda J (QRS stretto)
+    // onda J = INTERRUZIONE della branca discendente della R (notch o «spalla»): dopo una discesa ≥ 3 mm dal picco, un
+    // tratto piatto o in risalita (pendenza ≥ −0,01 mm/campione per ≥ 8 ms) ancora ≥ 1 mm sopra la linea di base e mai
+    // sotto di essa (non una S), seguito da una nuova discesa ≥ 0,4 mm entro 50 ms; Jp = livello massimo della spalla.
+    // Posizione: tra 30 ms prima e 30 ms dopo la fine del QRS. Lo «slurring» puro (solo rallentamento) non è valutato
+    if (qrsMs < 120 && R >= 3 && rI != null) {
+      const z = Math.min(n - 30, off + 15);
+      for (let k = rI + 2; k < z; k++) {
+        if (s[k] - base < -0.2) break;
+        if (k < off - 15) continue;
+        const sl = (s[k + 2] - s[k - 2]) / 4;
+        if (sl < -0.01 || s[rI] - s[k] < 3 || s[k] - base < 1) continue;
+        let e = k; while (e < z + 10 && (s[e + 2] - s[e - 2]) / 4 >= -0.01) e++;
+        if ((e - k) * DT < 8) continue;
+        let mx = k; for (let q = k; q <= e; q++) if (s[q] > s[mx]) mx = q;
+        let after = Infinity; for (let q = e; q <= Math.min(n - 1, e + 25); q++) after = Math.min(after, s[q]);
+        if (s[mx] - after >= 0.4 && s[mx] < base + R * 0.6) { out.jw = Math.round((s[mx] - base) * 10) / 10; break; }
+        k = e;
+      }
+    }
+    // forma dello ST
+    const stJ = s[off] - base;
+    if (tI != null && stJ >= 0.8 && s[tI] - s[off] >= 0.5 && tI - off >= 25) {
+      const L = tI - off, rise = s[tI] - s[off]; let dev = 0, c = 0;
+      for (let k = off + Math.round(L * 0.25); k <= off + Math.round(L * 0.75); k++) { dev += s[k] - (s[off] + rise * (k - off) / L); c++; }
+      dev /= Math.max(1, c);
+      out.stShape = dev < -Math.max(0.15, 0.12 * rise) ? 'concavo' : dev > Math.max(0.15, 0.08 * rise) ? 'convesso' : 'rettilineo';
+    }
+    return out;
   }
 
   function analyzeLead(seg, ptPerMm, speed, gain, opts) {
@@ -401,6 +484,11 @@
     }
     let sig = s.slice(start);
     const raw = sig;
+    // 1.7.0 – SPIKE DI STIMOLAZIONE (richiesta A): cancellati (interpolazione lineare) SOLO se riconosciuti in modo
+    // ripetuto attorno ai QRS (seconda passata, vedi sotto): mai nella prima lettura (una R sottile di una foto non
+    // deve essere scambiata per uno spike)
+    const spikes = opts._spikes || [];
+    spikes.forEach(sp => { const a2 = Math.max(0, sp.a - 2), z2 = Math.min(raw.length - 1, sp.z), ya = raw[a2], yz = raw[z2]; for (let q = a2 + 1; q < z2; q++) raw[q] = ya + (yz - ya) * (q - a2) / (z2 - a2); });
     if (opts.smooth > 1) { // media mobile (foto: riduce il rumore di quantizzazione dei pixel)
       const w = opts.smooth | 0, h = w >> 1, out = new Array(sig.length);
       for (let i = 0; i < sig.length; i++) { let a = 0, c = 0; for (let k = i - h; k <= i + h; k++) if (k >= 0 && k < sig.length) { a += sig[k]; c++; } out[i] = a / c; }
@@ -420,7 +508,51 @@
     const beats = [];
     // la media mobile (foto) allarga il QRS di ~(w−1)/2 campioni per lato: correzione della sola durata (ST e ampiezze invariati)
     const cut = opts.smooth > 1 ? Math.min(2, (opts.smooth | 0) >> 1) : 0;
-    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut, { jSharp: !!opts.jSharp }); if (b) beats.push(b); });
+    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut, { jSharp: !!opts.jSharp, morph: opts.morph }); if (b) beats.push(b); });
+    // spike di stimolazione: deflessione strettissima (≤ 14 ms a metà ampiezza, ≥ 2,5 mm) che torna al livello di
+    // partenza entro 12 ms, da 80 ms prima a 80 ms dopo l'inizio del QRS; se presente in ≥ 2 battiti e ≥ 60% dei battiti
+    // la derivazione viene riletta con gli spike cancellati (spike reali < 0,5 ms: Kligfield 2007; nella foto/PDF una
+    // linea verticale sottile, oppure invisibili per filtri o uscite bipolari)
+    if (!opts._spikes && opts.spikes !== false && beats.length >= 2) {
+      const rs = s.slice(start), found = [];
+      beats.forEach(bt => {
+        let got = false;
+        for (let k = Math.max(13, bt.on - 40); k <= Math.min(rs.length - 7, bt.on + 14); k++) {
+          // solo PRIMA dell'inizio del QRS (fino a 8 ms dopo l'inizio letto): dentro il QRS le branche ripide della foto
+          // possono dare piccoli «denti di sega»; linea di base piatta nei 24–6 ms precedenti; escursione ≥ 2,5 mm
+          const preW = rs.slice(k - 12, k - 3), pre = median(preW), ex = rs[k] - pre, sg = Math.sign(ex), A = Math.abs(ex);
+          if (A < 2.5) continue;
+          if (Math.max.apply(null, preW) - Math.min.apply(null, preW) > Math.max(0.5, 0.15 * A)) continue;
+          if (sg * (rs[k] - rs[k - 1]) < 0 || sg * (rs[k] - rs[k + 1]) < 0) continue;
+          // salita ≥ 70% dell'escursione in ≤ 6 ms e discesa ≥ 50% in ≤ 6 ms dopo il picco: nessuna onda del QRS (anche una
+          // R sottile della foto) è così ripida su entrambi i lati
+          if (sg * (rs[k] - rs[k - 3]) < 0.7 * A) continue;
+          // ritorno vicino alla linea di base (≤ 35% dell'escursione) entro 6 ms: un «dente di sega» su una branca ripida del
+          // QRS non torna alla linea di base
+          let mnA = Infinity, jR = 1; for (let j = 1; j <= 3; j++) { const v = sg * (rs[k + j] - pre); if (v < mnA) { mnA = v; jR = j; } }
+          if (mnA > 0.35 * A) continue;
+          let a = k; while (a > k - 4 && sg * (rs[a - 1] - pre) > A / 2) a--;
+          const z = k + jR; // punto di ritorno alla linea di base
+          found.push({ k, a, z, amp: Math.round(ex * 10) / 10, first: !got }); got = true;
+          { const a2 = Math.max(0, a - 2), z2 = Math.min(rs.length - 1, z), ya = rs[a2], yz = rs[z2]; for (let q = a2 + 1; q < z2; q++) rs[q] = ya + (yz - ya) * (q - a2) / (z2 - a2); }
+          k = z;
+        }
+      });
+      const qM = median(beats.map(b => b.qrs).filter(v => v != null)), nB = found.filter(f => f.first).length;
+      if (nB >= Math.max(3, beats.length * 0.6) && qM != null && qM >= 110) {
+        const L2 = analyzeLead(seg, ptPerMm, speed, gain, Object.assign({}, opts, { _spikes: found }));
+        L2.spikes = found; L2.nSpike = nB;
+        return L2;
+      }
+    }
+    // 1.7.0: spike prima del QRS (0–80 ms) in ogni battito; TP discendente (segno di Spodick): livello 40–70 ms dopo la
+    // fine della T precedente meno livello 250–220 ms prima del QRS (prima della P), positivo = TP che scende
+    beats.forEach((b, i) => {
+      const pv = beats[i - 1];
+      // il tratto TP di riferimento (250–230 ms prima del QRS) non deve cadere sulla T precedente (FC alte): PR rispetto al TP non valutabile
+      if (pv && pv.tEnd != null && pv.tEnd + 15 > b.on - 135) { b.prDep = null; b.stTP = null; }
+      if (pv && pv.tEnd != null) { const a = Math.round(pv.tEnd) + 20, z = b.on - 110; if (z - a >= 30) b.tpDrop = median(sig.slice(a, a + 15)) - median(sig.slice(z - 15, z)); }
+    });
     const good = beats.filter(b => b.complete);
     const use = good.length ? good : beats;
     const pick = k => { const v = use.map(b => b[k]).filter(v => v !== null && v !== undefined && isFinite(v)); return v.length ? median(v) : null; };
@@ -428,7 +560,11 @@
     return {
       sig, raw, start, x0, dxmm, peaks, beats,
       R: pick('R'), S: pick('S'), Q: pick('Q'), rpt: pick('rpt'), rW: pick('rW'), qW: pick('qW'), Rp: pick('Rp'), sW: pick('sW'), st: pick('st'), st60: pick('st60'), T: pick('T'), qrs: pick('qrs'), qt: pick('qt'), prDep: pick('prDep'), stTP: pick('stTP'),
-      n: use.length,
+      n: use.length, spikes, nSpike: spikes.length, tpDrop: pick('tpDrop'),
+      // incisure e onda J riprodotte nei battiti (conteggio e durata mediana), forma dello ST prevalente
+      notch: (() => { const agg = key => { const v = use.filter(b => b[key]); return { n: v.length, of: use.length, dur: v.length ? median(v.map(b => b[key].dur)) : null, lvl: v.length ? median(v.map(b => b[key].lvl)) : null }; }; return { s: agg('nS'), r: agg('nR') }; })(),
+      jw: (() => { const v = use.filter(b => b.jw > 0); return v.length >= 2 && v.length >= use.length * 0.6 ? median(v.map(b => b.jw)) : 0; })(),
+      stShape: (() => { const c = {}; use.forEach(b => { if (b.stShape) c[b.stShape] = (c[b.stShape] || 0) + 1; }); const k = Object.keys(c).sort((p, q) => c[q] - c[p])[0]; return k && c[k] >= 2 && c[k] >= use.length * 0.6 ? k : null; })(),
       marks: use.map(b => ({ j: toX(b.off), on: toX(b.on), r: toX(b.rI), base: b.base, jy: sig[b.off], ry: sig[b.rI] })),
       toX
     };
@@ -671,6 +807,10 @@
         rl.marks.forEach(mk => overlay.push({ t: 'r', x: mk.r * ptPerMm, y: -mk.ry * ptPerMm / (10 / gain) }));
       }
     }
+    // 1.7.0: spike di stimolazione in ≥ 3 derivazioni (≥ 1 periferica e ≥ 1 precordiale) con QRS largo → possibile ritmo stimolato
+    { const sp = Object.keys(leads).filter(k => { const L = leads[k]; return L.beats && L.beats.length >= 2 && (L.nSpike || 0) >= Math.max(2, L.beats.length * 0.6); });
+      const qM = median(Object.values(leads).map(l => l.qrs).filter(v => v));
+      if (rhythm && sp.length >= 3 && sp.some(k => /^V/.test(k)) && sp.some(k => !/^V/.test(k)) && qM != null && qM >= 120) { rhythm.paced = sp; warnings.push('Spike di stimolazione prima del QRS in ' + sp.join(', ') + ' con QRS largo: possibile ritmo stimolato dal ventricolo (spike esclusi dalle misure).'); } }
     // misure globali
     const qrsAll = Object.values(leads).map(l => l.qrs).filter(v => v);
     const qtAll = ['II', 'V2', 'V3', 'V4', 'V5'].map(k => leads[k] && leads[k].qt).filter(v => v);

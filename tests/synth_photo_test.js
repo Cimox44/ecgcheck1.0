@@ -1,4 +1,4 @@
-/* ECGcheck 1.6.2 – FOTO SINTETICHE (nessuna immagine reale, nessun dato di paziente, nessuna dipendenza esterna).
+/* ECGcheck 1.6.2–1.7.0 – FOTO SINTETICHE (nessuna immagine reale, nessun dato di paziente, nessuna dipendenza esterna).
    Genera in memoria tracciati ELI 280 6×2 a 25 mm/s e 10 mm/mV (immagini RGBA) e li legge con la pipeline dell'app
    (ecgphoto.js → autoread.js → criteria.js). Varianti: griglia rosa normale; griglia grigio-scura a bassa saturazione
    (luce fredda, caso 19); testo stampato sopra la griglia in alto e in basso + foglio bianco su un angolo (caso 21);
@@ -101,5 +101,143 @@ t('Voltaggi alti: 6 righe, FC 75 ± 4, nessun STEMI/OMI', ohv.res.rows === 6 && 
 const st = Object.assign({}, NORM, { II: [1.2, 0, 9, 1, 2.5, 4], III: [0.6, 0, 6, 1, 3, 4], aVF: [0.9, 0, 7.5, 1, 2.8, 4], aVL: [0.3, 0.5, 3, 2, -1.5, -1], I: [0.8, 0, 6, 1, -0.5, 1] });
 const ost = read({ hr: 75, leads: st });
 t('STEMI inferiore sintetico (STE 2,5–3 mm II, III, aVF) → riconosciuto', ost.r.reperti.some(f => f.tag === 'omi'), info(ost) + ' · ' + ost.r.reperti.filter(f => f.tag === 'omi').map(f => f.id).join(','));
+
+/* ---------------- 1.7.0: richieste A, B, C e screenshot a griglia azzurra (generatore tests/synth_lib.js) ---------------- */
+const SL = require('./synth_lib.js');
+function read2(opt, prof) {
+  const res = P.analyzePhoto(SL.render(opt), { profilo: prof || 'auto', velocita: 25, guadagno: 10 });
+  const L = {}; Object.keys(res.leads || {}).forEach(k => { L[k] = Object.assign({}, res.leads[k]); });
+  const prDep = {}; Object.keys(L).forEach(k => { if (L[k].prDep != null) prDep[k] = L[k].prDep; });
+  const A = { ok: res.ok, source: 'foto', leadsUnreliable: res.leadsUnreliable, quality: res.quality, leads: L, glob: res.glob || {}, rhythm: res.rhythm, machine: {}, prDep, pxOrig: res.pxOrig };
+  const d = { paziente: {}, contesto: {}, tecnica: {}, ritmo: {}, intervalli: {}, asse: {}, atri: {}, morfologia: {}, leads: {}, extra: {}, pattern: {}, tcl: {}, manual: {}, asseCalc: {}, qtcCalc: {} };
+  const setp = (p2, v) => { const ks = p2.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; };
+  const out = AU.apply(A, d, setp, { all: true }); d.lowConf = out.lowConf; d.fotoDaVerificare = true;
+  return { res, d, r: C.analizza(d) };
+}
+const NORM2 = () => ({ I: { P: 0.8, R: 6, S: 1, T: 2 }, II: { P: 1.2, R: 10, S: 1, T: 3 }, III: { P: 0.5, R: 5, S: 1.5, T: 1.2 }, aVR: { P: -1, R: 0.5, S: 8, T: -2.5 }, aVL: { P: 0.3, q: 0.5, R: 3, S: 2, T: 0.8 }, aVF: { P: 0.8, R: 7.5, S: 1, T: 2 },
+  V1: { P: 0.6, R: 1.5, S: 9, T: -0.5 }, V2: { P: 0.8, R: 4, S: 13, J: 0.5, T: 4 }, V3: { P: 0.8, R: 8, S: 8, J: 0.4, T: 4 }, V4: { P: 0.8, R: 14, S: 4, J: 0.2, T: 4 }, V5: { P: 0.8, R: 14, S: 1.5, T: 3 }, V6: { P: 0.8, R: 11, S: 0.5, T: 2.5 } });
+const mk2 = mod => { const L = NORM2(); Object.keys(mod || {}).forEach(k => { L[k] = Object.assign({}, L[k], mod[k]); }); return L; };
+// BBS sintetico (QRS 150 ms), ST-T discordanti proporzionati
+function lbbb(o) {
+  o = o || {}; const q = 150, k = o.k || 1;
+  const lat = (Rr, j, t) => ({ P: 0.8, v: SL.qrsLbbbLat(Rr, q, true), qrs: q, J: j, st60: j * 1.3, T: t, PR: 170, Pd: 100 });
+  const rgt = (r, Sd, j, t) => ({ P: 0.6, v: SL.qrsLbbbRight(r, Sd, q), qrs: q, J: j, st60: j * 1.2, T: t, PR: 170, Pd: 100 });
+  const L = { I: lat(9 * k, -0.8, -2), aVL: lat(8 * k, -0.8, -2), V5: lat(12 * k, -1, -3), V6: lat(11 * k, -0.9, -2.5), II: Object.assign(rgt(3, 6, 0.5, 0.8), { P: 1.2 }), III: rgt(0.5, 8, 0.9, 1.5), aVF: rgt(0.5, 6, 0.6, 1.2), aVR: Object.assign(rgt(0.3, 6, 0.4, 1.2), { P: -0.8 }),
+    V1: rgt(0.5, 14 * k, 1.5, 3), V2: rgt(0.8, 20 * k, 2.2, 5), V3: rgt(1.2, 18 * k, 2, 5), V4: rgt(4, 10 * k, 0.8, 2) };
+  Object.keys(o.mod || {}).forEach(l => { L[l] = Object.assign({}, L[l], o.mod[l]); });
+  if (o.noP) Object.keys(L).forEach(l => { L[l].P = 0; });
+  return L;
+}
+const has = (o, id) => o.r.reperti.some(f => f.id === id);
+const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /^V[1-6]$/.test(x.l)).map(x => x.l + ' ' + x.st + '/' + x.s + ' ' + x.esito.split(' ')[0]).join(', ') : '-';
+// A) Smith-modified Sgarbossa automatico
+[8, 6].forEach(px => {
+  let o = read2({ px, hr: 72, leads: lbbb(), einthoven: true }, 'eli280');
+  t('A · BBS con ST discordante proporzionato (' + px + ' px/mm) → BBS riconosciuto, Smith-Sgarbossa e Barcellona negativi', o.d.morfologia.qsV1 && has(o, 'sgarbossa-neg') && !has(o, 'smith-sgarbossa') && !has(o, 'barcelona') && !has(o, 'smith-sgarbossa-inc'), sgInfo(o));
+  o = read2({ px, hr: 72, leads: lbbb({ mod: { V5: { J: 1.5, st60: 1.8, T: 2 }, V6: { J: 1.3, st60: 1.5, T: 2 } } }), einthoven: true }, 'eli280');
+  t('A · BBS + STE concordante V5–V6 (' + px + ' px/mm) → Smith-Sgarbossa positivo', has(o, 'smith-sgarbossa'), sgInfo(o));
+  o = read2({ px, hr: 72, leads: lbbb({ mod: { V2: { J: -1.5, st60: -1.5, T: -1 }, V3: { J: -1.3, st60: -1.3, T: -1 } } }), einthoven: true }, 'eli280');
+  t('A · BBS + STD concordante V2–V3 (' + px + ' px/mm) → Smith-Sgarbossa positivo', has(o, 'smith-sgarbossa'), sgInfo(o));
+  o = read2({ px, hr: 72, leads: lbbb({ mod: { V2: { J: 6, st60: 6.5, T: 7 }, V3: { J: 5.5, st60: 6, T: 7 } } }), einthoven: true }, 'eli280');
+  t('A · BBS + STE discordante eccessivo V2–V3, ST/S ≈ 0,3 (' + px + ' px/mm) → Smith-Sgarbossa positivo', has(o, 'smith-sgarbossa'), sgInfo(o));
+  o = read2({ px, hr: 72, leads: lbbb({ k: 1.45 }), einthoven: true }, 'eli280');
+  t('A · BBS con S profonde che toccano la riga sottostante, ST proporzionato (' + px + ' px/mm) → nessun falso Smith-Sgarbossa', !has(o, 'smith-sgarbossa') && !has(o, 'barcelona'), sgInfo(o));
+  o = read2({ px, hr: 70, leads: lbbb({ noP: true }), einthoven: true, spike: 8, spikeAt: 2 }, 'eli280');
+  t('A · ritmo stimolato dal VD con spike (' + px + ' px/mm) → «possibile ritmo stimolato» proposto, spike esclusi, Smith-Sgarbossa negativo', o.d.ritmo.pacing === 'ventricolare' && has(o, 'paced') && has(o, 'sgarbossa-neg') && !has(o, 'smith-sgarbossa'), 'QRS ' + o.d.intervalli.qrs + ' · ' + sgInfo(o));
+  o = read2({ px, hr: 70, leads: lbbb({ noP: true, mod: { V5: { P: 0, J: 1.6, st60: 2, T: 2 }, V6: { P: 0, J: 1.4, st60: 1.8, T: 2 } } }), einthoven: true, spike: 8, spikeAt: 2 }, 'eli280');
+  t('A · ritmo stimolato + STE concordante V5–V6 (' + px + ' px/mm) → Smith-Sgarbossa positivo', o.d.ritmo.pacing === 'ventricolare' && has(o, 'smith-sgarbossa'), sgInfo(o));
+});
+{ const o = read2({ px: 8, hr: 70, leads: lbbb(), einthoven: true }, 'eli280'); t('A · BBS senza spike → nessun ritmo stimolato proposto', !o.d.ritmo.pacing); }
+// B) Cabrera / Chapman automatici
+{
+  const q = 150, latUp = Rr => [[0, 0], [q * 0.45, Rr * 0.9], [q * 0.6, Rr], [q * 0.85, Rr * 0.5], [q, null]];
+  const cab = (dur, px) => { const L = lbbb(px < 8 ? { k: 0.8 } : {}); ['V3', 'V4'].forEach(k => { L[k] = Object.assign({}, L[k], { v: SL.addNotch(L[k].v, q * 0.66, dur, 0.4) }); }); return read2({ px, hr: 72, leads: L, einthoven: true }, 'eli280'); };
+  const chap = (dur, px) => { const L = lbbb(); ['I', 'V6'].forEach(k => { L[k] = Object.assign({}, L[k], { v: SL.addNotch(latUp(k === 'I' ? 9 : 11), q * 0.22, dur, 0.4) }); }); return read2({ px, hr: 72, leads: L, einthoven: true }, 'eli280'); };
+  let o = cab(50, 8); t('B · BBS + incisura di 50 ms sulla risalita della S in V3–V4 (8 px/mm) → Cabrera proposto', o.d.pattern.cabrera === true && has(o, 'cabrera'), o.d.lowConf['pattern.cabrera']);
+  o = cab(40, 8); t('B · incisura di 40 ms (8 px/mm) → Cabrera proposto', o.d.pattern.cabrera === true, o.d.lowConf['pattern.cabrera']);
+  o = cab(50, 6); t('B · incisura di 50 ms (6 px/mm, limite di risoluzione) → Cabrera proposto', o.d.pattern.cabrera === true, o.d.lowConf['pattern.cabrera']);
+  o = cab(30, 8); t('B · incisura di 30 ms → nessuna proposta', !o.d.pattern.cabrera);
+  o = cab(50, 4); t('B · incisura di 50 ms a 4 px/mm → nessuna proposta (risoluzione insufficiente, motivata)', !o.d.pattern.cabrera && /px\/mm/.test(o.d.autoNotchNV || ''), o.d.autoNotchNV);
+  o = chap(50, 8); t('B · incisura di 50 ms sulla salita della R in I e V6 → Chapman proposto (solo informativo)', o.d.pattern.chapman === true && has(o, 'chapman'), o.d.lowConf['pattern.chapman']);
+  o = read2({ px: 8, hr: 72, leads: lbbb(), einthoven: true }, 'eli280'); t('B · BBS con notch medio-QRS di Strauss senza incisure → nessun Cabrera né Chapman', !o.d.pattern.cabrera && !o.d.pattern.chapman);
+  const nN = mk2({ V3: { R: 8, S: 14, v: SL.addNotch(SL.qrsNarrow(0, 8, 14, 90), 75, 40, 0.4) } });
+  o = read2({ px: 8, hr: 72, leads: nN, einthoven: true }, 'eli280'); t('B · QRS stretto con incisura → mai Cabrera', !o.d.pattern.cabrera);
+}
+// C) diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
+{
+  const peri = mk2({ I: { J: 1.2, st60: 1.3, T: 2.5, prSeg: -0.4, tp: 0.6 }, II: { J: 1.8, st60: 1.9, T: 3, prSeg: -0.9, tp: 0.9 }, V2: { R: 7, S: 20, J: 1.5, st60: 1.8, T: 4, prSeg: -0.6, tp: 0.6 }, V3: { R: 10, S: 10, J: 1.6, st60: 1.7, T: 4, prSeg: -0.7, tp: 0.8 }, V4: { R: 22, J: 2, st60: 2.1, T: 4, prSeg: -0.8, tp: 0.9 }, V5: { J: 1.8, st60: 1.9, T: 3, prSeg: -0.8, tp: 0.9 }, V6: { J: 1.5, st60: 1.5, T: 2.5, prSeg: -0.7, tp: 0.8 } });
+  let o = read2({ px: 8, hr: 75, leads: peri, einthoven: true }, 'eli280'); let dd = o.r.reperti.find(f => f.id === 'ddx-ste');
+  t('C · pericardite sintetica → PR sottoslivellato e PR in aVR proposti, DD «pericardite più probabile» senza declassare lo STEMI', o.d.pattern.prDep && o.d.pattern.prAVR && dd && /^Pattern di pericardite/.test(dd.conclusioneDD) && o.r.reperti.some(f => f.tag === 'omi'), dd && dd.conclusioneDD.slice(0, 60));
+  const er = mk2({ II: { qrs: 84, R: 12, S: 0, J: 1.0, st60: 1.2, T: 4, jw: 2.2 }, I: { R: 7, S: 0, J: 0.3, st60: 0.4, T: 2 }, V2: { R: 6, S: 18, J: 1.8, st60: 2.2, T: 7 }, V3: { R: 12, S: 10, J: 1.8, st60: 2.0, T: 7 }, V4: { qrs: 84, R: 17, S: 0, J: 1.2, st60: 1.5, T: 6, jw: 2.2 }, V5: { qrs: 84, R: 16, S: 0, J: 1.0, st60: 1.2, T: 5, jw: 2.2 }, V6: { qrs: 84, R: 13, S: 0, J: 0.8, st60: 1.0, T: 4, jw: 2 } });
+  o = read2({ px: 8, hr: 60, leads: er, einthoven: true }, 'eli280'); dd = o.r.reperti.find(f => f.id === 'ddx-ste');
+  t('C · ripolarizzazione precoce sintetica → onda J proposta, DD «ripolarizzazione precoce» (OMI non escluso dai criteri di voltaggio)', o.d.pattern.ripolPrecoce && dd && /^Ripolarizzazione precoce/.test(dd.conclusioneDD), (o.d.autoER || []).join(',') + ' · ' + (dd && dd.conclusioneDD.slice(0, 50)));
+  const ant = mk2({ I: { J: 0.5, st60: 0.8, T: 2.5 }, II: { J: -1, st60: -1, T: -0.5 }, V1: { J: 2, st60: 2.5, T: 2, convex: 1 }, V2: { J: 3.5, st60: 4, T: 6, convex: 1.5 }, V3: { J: 4, st60: 4.5, T: 7, convex: 1.5 }, V4: { J: 3, st60: 3.5, T: 6, convex: 1 } });
+  o = read2({ px: 8, hr: 75, leads: ant, einthoven: true }, 'eli280'); dd = o.r.reperti.find(f => f.id === 'ddx-ste');
+  t('C · STEMI anteriore con reciprocità inferiore → ST convesso proposto, DD «STEMI/OMI prevale»', o.d.pattern.stConvesso && dd && /^STEMI\/OMI più probabile/.test(dd.conclusioneDD) && !o.r.reperti.some(f => f.titolo === 'Pattern ECG di pericardite acuta'));
+  const inf = mk2({ I: { R: 4, J: -0.5, st60: -0.6, T: -0.5 }, II: { R: 11, J: 2, st60: 2.5, T: 4, convex: 0.8 } });
+  o = read2({ px: 8, hr: 75, leads: inf, einthoven: true }, 'eli280'); dd = o.r.reperti.find(f => f.id === 'ddx-ste');
+  t('C · STEMI inferiore con sottoslivellamento reciproco → OMI prevale, nessuna pericardite', o.r.reperti.some(f => f.id === 'stemi') && dd && /^STEMI\/OMI/.test(dd.conclusioneDD) && /STD reciproco/.test(dd.tabella[0].valore) && !o.r.reperti.some(f => f.titolo === 'Pattern ECG di pericardite acuta'), dd ? dd.conclusioneDD.slice(0, 60) + ' · ' + dd.tabella[0].valore.slice(0, 80) : o.r.reperti.map(f => f.id).join(','));
+  const sub = mk2({ I: { J: -0.35, st60: -0.35, T: 0.5 }, II: { J: 0.6, st60: 0.8, T: 3.5 } });
+  o = read2({ px: 8, hr: 75, leads: sub, einthoven: true }, 'eli280');
+  t('C · STE inferiore sotto soglia con STD in aVL → OMI inferiore (Bischof/Smith 2016)', o.r.reperti.some(f => f.id === 'inf-avl' && f.tag === 'omi'));
+  o = read2({ px: 8, hr: 75, leads: NORM2(), einthoven: true }, 'eli280');
+  t('C · ECG normale sintetico → nessuna DD, pericardite, ripolarizzazione precoce, PR sottoslivellato o Spodick', !o.r.reperti.some(f => /ddx-ste|pericard|^rp$/.test(f.id)) && !o.d.pattern.prDep && !o.d.pattern.spodick && !o.d.pattern.ripolPrecoce);
+}
+// Screenshot 3×4 + striscia a griglia AZZURRA chiara (3,7 px/mm) in PNG e «JPEG» (croma sottocampionata, blocchi 8×8)
+{
+  const stemiInf = mk2({ II: { J: 1.4, st60: 1.6, T: 3.5 }, III: { J: 1.8, st60: 2, T: 3 }, aVF: { J: 1.6, st60: 1.8, T: 3 }, aVL: { J: -0.9, st60: -0.9, T: -0.5 }, I: { J: -0.3, st60: -0.3, T: 1 } });
+  Object.values(stemiInf).forEach(l => { l.PR = 155; l.Pd = 110; });
+  [0, 80, 60].forEach(jq => {
+    const o = read2({ px: 3.7, thick: 0.8, layout: '3x4', blue: true, hr: 65, leads: stemiInf, jpeg: jq }, 'auto');
+    const pul = (o.res.quality.items || []).find(x => x.nome === 'Taratura');
+    t('Screenshot griglia azzurra 3,7 px/mm ' + (jq ? 'JPEG q' + jq : 'PNG') + ' → letto (3×4), passo griglia uguale nei due assi, STE inferiore riconosciuto', o.res.ok && /3×4/.test(o.res.profile) && Math.abs(o.res.pxPerMm / (3.7 * o.res.upscale) - 1) < 0.03 && o.r.reperti.some(f => f.tag === 'omi' || f.tag === 'omiSosp'), 'q ' + o.res.quality.score + ', ' + (pul ? pul.nota : '') + ', ' + o.r.reperti.filter(f => /omi/.test(f.tag)).map(f => f.id).join(','));
+  });
+}
+
+// PDF VETTORIALE SINTETICO (estrazione dei tracciati come la produce pdf.js: griglia a 1 mm, 12 tracce 6×2, etichette):
+// stesso motore di misura delle foto (ecgpdf.js) – richieste A e B senza i limiti di risoluzione della foto
+{
+  const PT = 72 / 25.4, D = ctx.ECGPdf;
+  const pdfEx = (leads, opt) => {
+    opt = opt || {}; const paths = [], texts = [];
+    for (let mm = 0; mm <= 280; mm++) paths.push({ pts: [[20 + mm * PT, 20], [20 + mm * PT, 20 + 190 * PT]], color: [240, 150, 150] });
+    for (let mm = 0; mm <= 190; mm++) paths.push({ pts: [[20, 20 + mm * PT], [20 + 280 * PT, 20 + mm * PT]], color: [240, 150, 150] });
+    const rows = [['I', 'V1'], ['II', 'V2'], ['III', 'V3'], ['aVR', 'V4'], ['aVL', 'V5'], ['aVF', 'V6']], hr = opt.hr || 72, rr = 60000 / hr;
+    const beats = []; for (let t = 350; t < 10400; t += rr) beats.push(t);
+    rows.forEach((row, ri) => row.forEach((nm, ci) => {
+      const yb = 20 + (30 + ri * 25) * PT, x0 = 20 + (15 + ci * 125) * PT, L = leads[nm] || {}, pts = [];
+      for (let ms = 0; ms <= 5000; ms += 2) {
+        const t = ci * 5000 + ms; let v = 0;
+        beats.forEach(b => { const d = t - b; if (d > -400 && d < rr + 200) v += SL.beat(L, d, rr); });
+        if (opt.spike && beats.some(b => Math.abs(t - (b - 2)) < 1)) v += opt.spike * ({ III: 0, aVR: -1, aVL: 0.5, aVF: 0.5 }[nm] != null ? { III: 0, aVR: -1, aVL: 0.5, aVF: 0.5 }[nm] : 1);
+        pts.push([x0 + ms / 1000 * 25 * PT, yb - v * PT]);
+      }
+      paths.push({ pts, color: [20, 20, 30] });
+      texts.push({ str: nm, x: x0 + 1 * PT, y: yb - 12 * PT });
+    }));
+    return { paths, texts };
+  };
+  const readPdf = (leads, opt) => {
+    const res = D.analyzeExtracted(pdfEx(leads, opt), { profilo: 'eli280', velocita: 25, guadagno: 10 });
+    const L = {}; Object.keys(res.leads || {}).forEach(k => { L[k] = Object.assign({}, res.leads[k]); });
+    const A = { ok: res.ok, source: 'pdf', leadsUnreliable: res.leadsUnreliable, quality: res.quality, leads: L, glob: res.glob || {}, rhythm: res.rhythm, machine: res.machine || {}, prDep: {} };
+    const d = { paziente: {}, contesto: {}, tecnica: {}, ritmo: {}, intervalli: {}, asse: {}, atri: {}, morfologia: {}, leads: {}, extra: {}, pattern: {}, tcl: {}, manual: {}, asseCalc: {}, qtcCalc: {} };
+    const setp = (p2, v) => { const ks = p2.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; };
+    const out = AU.apply(A, d, setp, { all: true }); d.lowConf = out.lowConf;
+    return { res, d, r: C.analizza(d) };
+  };
+  const lbE = (o) => { const L = lbbb(o); L.III = L.III; return L; };
+  let o = readPdf(lbE());
+  t('PDF · BBS con ST discordante proporzionato → Smith-Sgarbossa negativo', o.res.ok && o.d.morfologia.qsV1 && has(o, 'sgarbossa-neg') && !has(o, 'smith-sgarbossa'), 'QRS ' + o.d.intervalli.qrs + ' · ' + sgInfo(o));
+  o = readPdf(lbE({ mod: { V2: { J: 6, st60: 6.5, T: 7 }, V3: { J: 5.5, st60: 6, T: 7 } } }));
+  t('PDF · BBS + STE discordante eccessivo V2–V3 → Smith-Sgarbossa positivo', has(o, 'smith-sgarbossa'), sgInfo(o));
+  o = readPdf(lbE({ noP: true }), { spike: 8 });
+  t('PDF · ritmo stimolato con spike → «possibile ritmo stimolato», Smith-Sgarbossa negativo', o.d.ritmo.pacing === 'ventricolare' && has(o, 'sgarbossa-neg'), 'QRS ' + o.d.intervalli.qrs + ' · ' + sgInfo(o));
+  const q = 150, L = lbE(); ['V3', 'V4'].forEach(k => { L[k] = Object.assign({}, L[k], { v: SL.addNotch(L[k].v, q * 0.66, 40, 0.4) }); });
+  o = readPdf(L);
+  t('PDF · BBS + incisura di 40 ms sulla risalita della S in V3–V4 → Cabrera proposto (PDF: nessun limite di risoluzione)', o.d.pattern.cabrera === true, o.d.lowConf['pattern.cabrera']);
+  const L3 = lbE(); ['V3', 'V4'].forEach(k => { L3[k] = Object.assign({}, L3[k], { v: SL.addNotch(L3[k].v, q * 0.66, 30, 0.4) }); });
+  o = readPdf(L3); t('PDF · incisura di 30 ms → nessun Cabrera', !o.d.pattern.cabrera);
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

@@ -65,9 +65,11 @@
   let SMALL = false; // 1.5.0: immagine piccola ingrandita (screenshot)
   function gridHue(img) {
     const { width: W, height: H, data } = img; const st = Math.max(1, Math.floor(Math.sqrt(W * H / 200000)));
-    let rg = 0, br = 0, gr = 0, n = 0;
+    let rg = 0, br = 0, gr = 0, n = 0, nRed = 0, nW = 0;
     for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) {
       const j = (y * W + x) * 4, r = data[j], g = data[j + 1], b = data[j + 2], l = 0.299 * r + 0.587 * g + 0.114 * b;
+      // pixel «rossastri» contati anche tra i medio-scuri (linee spesse della griglia sotto luce fredda: L 90–140)
+      if (l >= 90 && l <= 252) { nW++; if (r - g >= 5) nRed++; }
       if (l < 140 || l > 252) continue;
       rg += r - g; br += b - r; gr += g - (r + b) / 2; n++;
     }
@@ -76,7 +78,12 @@
     if (rg >= 4 && rg >= br && rg >= gr) return 'rosa';
     // 1.5.0: FOTO grande con dominante fredda (bilanciamento del bianco, caso 9b: carta rosa letta «blu») → la
     // griglia blu vera degli screenshot/visualizzatori è satura (B−R ≫ 20); sotto questa soglia vale la carta rosa
-    if (br >= 4 && br >= gr && br < 20 && Math.max(W, H) >= 1500 && rg > -8) return 'rosa';
+    // 1.7.0 (caso 22 salvato in JPEG / inoltrato con WhatsApp): senza il profilo colore Display P3 l'azzurro della
+    // griglia scende a B−R ≈ 15 e lo screenshot ingrandito (≥ 1500 px) finiva qui → «carta rosa» → «Carta millimetrata
+    // non riconosciuta». Discriminante misurato su tutte le immagini della cartella: con la carta rosa sotto luce
+    // fredda le linee della griglia restano più rosse che verdi (R − G ≥ 5 nel 14–15% dei pixel chiari: casi 9b,
+    // 19), nella griglia azzurra degli screenshot mai (0%)
+    if (br >= 4 && br >= gr && br < 20 && Math.max(W, H) >= 1500 && rg > -8 && nRed / Math.max(1, nW) >= 0.04) return 'rosa';
     if (br >= 4 && br >= gr) return 'blu';
     if (gr >= 4) return 'verde';
     return rg > 1.5 ? 'rosa' : 'grigio';
@@ -454,6 +461,35 @@
       if (sc > bs) { bs = sc; best = m; }
     }
     return best;
+  }
+  // 1.7.0 – passo di 1 mm per gli SCREENSHOT a griglia azzurra/verde (pixel quadrati, nessuna prospettiva): periodogramma
+  // delle proiezioni orizzontale e verticale della LUMINANZA (le linee azzurre sono più scure del fondo; la luminanza
+  // resta integra nel JPEG, mentre il canale B − R perde le linee sottili per il sottocampionamento del colore).
+  // Punteggio = somma delle potenze alle prime 5 armoniche del passo di 5 mm (periodi 5m, 5m/2 … m: le linee spesse
+  // ogni 5 mm e quelle sottili ogni 1 mm cadono tutte su queste armoniche solo per il passo vero), normalizzato per
+  // asse e sommato sui due assi. Prova sul caso 22: 8,52 px/mm nel PNG e nei JPEG a qualità 60, 80 e 95
+  function squarePeriod(ch, hint) {
+    const { W, H, lum } = ch;
+    const px = new Float64Array(W), py = new Float64Array(H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const l = lum[y * W + x]; if (l <= 150) continue; const v = Math.max(0, 250 - l); px[x] += v; py[y] += v; }
+    const prep = p => { const n = p.length, bl = boxBlur1D(Float32Array.from(p), n, 12), o = new Float64Array(n); for (let i = 0; i < n; i++) o[i] = (p[i] - bl[i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / Math.max(1, n - 1))); return o; };
+    const pow = (p, m) => { let re = 0, im = 0; const w = 2 * Math.PI / m; for (let i = 0; i < p.length; i++) { re += p[i] * Math.cos(w * i); im -= p[i] * Math.sin(w * i); } return re * re + im * im; };
+    const harm = (p, m) => { let t = 0; for (let k = 1; k <= 5; k++) t += pow(p, 5 * m / k); return t; };
+    const ms = []; for (let m = Math.max(2.2, hint / 2.5); m <= hint * 2.5; m += 0.02) ms.push(m);
+    if (ms.length < 10) return null;
+    const tot = new Float64Array(ms.length);
+    [prep(px), prep(py)].forEach(p => {
+      const s = ms.map(m => harm(p, m));
+      const mx = Math.max.apply(null, s); if (!(mx > 0)) return;
+      s.forEach((v, i) => { tot[i] += v / mx; });
+    });
+    let bi = 0; for (let i = 1; i < ms.length; i++) if (tot[i] > tot[bi]) bi = i;
+    const med = median(Array.from(tot)) || 1e-9;
+    let best = ms[bi], bs = tot[bi];
+    // affinamento ±0,03 px
+    const fine = m => { let t = 0; [prep(px), prep(py)].forEach(p => { t += harm(p, m); }); return t; };
+    let fb = fine(best); for (let m = best - 0.03; m <= best + 0.03; m += 0.002) { const v = fine(m); if (v > fb) { fb = v; best = m; } }
+    return { mm: best, ratio: bs / med };
   }
   function refinePeriod(gx, mm) {
     if (GRID !== 'rosa') return combPeriod(gx, mm);
@@ -1201,6 +1237,15 @@
     const rx = resolveGrid(gxx, hint), ry = resolveGrid(gyy, rx ? rx.mm : hint);
     if (!rx || !ry) return fail('Passo della griglia non misurabile: avvicinati o migliora la messa a fuoco.');
     let pxmmX = refinePeriod(gxx, rx.mm), pxmmY = refinePeriod(gyy, ry.mm);
+    // 1.7.0 – SCREENSHOT con griglia azzurra/grigia/verde (caso 22): pixel quadrati (nessuna prospettiva) → un solo
+    // passo per i due assi, scelto con il «pettine a contrasto» su entrambe le autocorrelazioni. Prima il passo
+    // verticale veniva letto 10,7 px/mm invece di 8,5 (impulso di taratura «7,5 mm», ampiezze e ST ridotti del 20%) e
+    // nel JPEG anche quello orizzontale (6,1 px/mm → righe e derivazioni non affidabili)
+    if (GRID === 'blu' || GRID === 'verde') {
+      const sq = squarePeriod(ch, hint);
+      if (sq && opts.debug) console.log('passo quadrato', JSON.stringify(sq));
+      if (sq && sq.ratio >= 20) { pxmmX = pxmmY = sq.mm; }
+    }
     if (opts.debug) console.log('griglia', JSON.stringify({ rx, ry, pxmmX, pxmmY, mxX: gxx.mx.slice(0, 8).map(m => [+m.lag.toFixed(1), +m.v.toFixed(2)]), mxY: gyy.mx.slice(0, 8).map(m => [+m.lag.toFixed(1), +m.v.toFixed(2)]) }));
     if (Math.abs(Math.log(pxmmX / pxmmY)) > 0.25) { // incoerenza: usa il più affidabile
       if (rx.score >= ry.score) pxmmY = pxmmX; else pxmmX = pxmmY;
@@ -1725,6 +1770,76 @@
           if (gQ < 110) { L.qrs = md('qrs'); L.qt = md('qt'); } // durata ricalcolata solo con QRS globale stretto (nei BBB i battiti larghi sono veri: caso 15)
         }
       }); }
+    /* 1.7.0 – PUNTO J GLOBALE CON QRS LARGO (richiesta A di Cimox: Smith-Sgarbossa automatico con BBS o ritmo
+       stimolato). Negli elettrocardiografi il punto J è comune alle 12 derivazioni (fine del QRS globale). Con QRS
+       largo nelle derivazioni a basso voltaggio o con la parte finale del QRS piatta la fine del QRS letta nella
+       singola derivazione cadeva DENTRO il QRS (es. aVR del BBS sintetico: J a 52 ms, ST −1,5 mm → falso Barcellona).
+       Per ogni battito i battiti simultanei della stessa colonna (± 110 ms) danno la fine globale del QRS (2ª fine più
+       tardiva tra le derivazioni con QRS ≥ 3 mm); se la fine della singola derivazione è più precoce di > 16 ms, ST e
+       ST60 si rimisurano al punto J globale. Solo con QRS globale ≥ 120 ms (con QRS stretto resta la misura validata). */
+    const jGlobL = [];
+    if (GQ != null && GQ >= 120) {
+      const byCol = {};
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L || L.unrel) return; (byCol[sg.ci] = byCol[sg.ci] || []).push({ nm: sg.name, L, oMs: offOf(sg.name) / pxmm / speed * 1000 }); });
+      Object.values(byCol).forEach(list => {
+        if (list.length < 3) return;
+        const ev = [];
+        list.forEach(o => o.L.beats.forEach(bt => { if (!bt.complete) return; const ms = i => o.L.toX(i) / speed * 1000 - o.oMs; ev.push({ o, bt, t: ms(bt.c), off: ms(bt.off), amp: (bt.R || 0) + (bt.S || 0) }); }));
+        ev.sort((a, b) => a.t - b.t);
+        const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c.t0 <= 110 && !c.es.some(x => x.o === e.o)) c.es.push(e); else cl.push({ t0: e.t, es: [e] }); });
+        cl.forEach(c => {
+          const rel = c.es.filter(e => e.amp >= 3); if (rel.length < 3) return;
+          const offs = rel.map(e => e.off).sort((p, q) => q - p), gOff = offs[1];
+          c.es.forEach(e => {
+            const dMs = gOff - e.off; if (!(dMs > 16 && dMs <= 160)) return;
+            const L = e.o.L, j = e.bt.off + Math.round(dMs * speed / 1000 / L.dxmm);
+            if (j + 30 >= L.sig.length) return;
+            e.bt.stJ0 = e.bt.st; e.bt.st = L.sig[j] - e.bt.base; e.bt.st60 = L.sig[j + 30] - e.bt.base; e.bt.jGlob = true;
+            if (jGlobL.indexOf(e.o.nm) < 0) jGlobL.push(e.o.nm);
+          });
+        });
+      });
+      jGlobL.forEach(k => { const L = leads[k]; const bb = L.beats.filter(bt => bt.complete && bt.st != null); if (!bb.length) return; L.st = median(bb.map(bt => bt.st)); const v6 = bb.map(bt => bt.st60).filter(v => v != null && isFinite(v)); L.st60 = v6.length ? median(v6) : L.st60; L.jGlob = true; });
+      if (jGlobL.length) warnings.push('QRS largo: punto J globale (fine del QRS nelle derivazioni simultanee) usato per lo ST in ' + jGlobL.join(', ') + '.');
+    }
+    /* 1.7.0 – R/S CHE TOCCANO LA RIGA VICINA: AMPIEZZA RICOSTRUITA DALLE BRANCHE (richiesta A). Con la traccia fusa con
+       la riga vicina la R o la S è un valore minimo («≥»). Le due branche (discendente e ascendente) fuori dalle
+       colonne fuse vengono prolungate con una retta (minimi quadrati) fino all'intersezione: ampiezza stimata, solo se
+       le rette sono ripide, il punto d'incontro cade nel tratto fuso e l'ampiezza è tra 1 e 2,5 volte il valore minimo.
+       Usata SOLO per il rapporto ST/S di Smith-Sgarbossa (come stima dichiarata), mai per altri criteri. */
+    const ampEst = (L, bt, side, merged) => {
+      const raw = L.raw || L.sig, base = bt.base, fl = side === 's' ? 2 : 1, sg = side === 's' ? -1 : 1;
+      const col = i => Math.round(L.toX(i) * pxmm);
+      const idx = []; for (let i = bt.on; i <= bt.off; i++) if ((merged[col(i)] || 0) & fl) idx.push(i);
+      if (idx.length < 2) return null;
+      const a = idx[0], b = idx[idx.length - 1];
+      let clip = 0; for (let i = a; i <= b; i++) clip = Math.max(clip, sg * (raw[i] - base));
+      if (clip < 3) return null;
+      const fit = (i0, i1) => { const P = []; for (let i = i0; i <= i1; i++) { const v = sg * (raw[i] - base); if (v >= 0.2 * clip && v <= 0.92 * clip && !((merged[col(i)] || 0) & fl)) P.push([i, v]); } if (P.length < 4) return null; const n = P.length, mx = P.reduce((s2, p) => s2 + p[0], 0) / n, my = P.reduce((s2, p) => s2 + p[1], 0) / n; let sxx = 0, sxy = 0, syy = 0; P.forEach(p => { sxx += (p[0] - mx) ** 2; sxy += (p[0] - mx) * (p[1] - my); syy += (p[1] - my) ** 2; }); if (!sxx || !syy) return null; const m = sxy / sxx; return { m, c: my - m * mx, r2: sxy * sxy / (sxx * syy) }; };
+      const f1 = fit(Math.max(bt.on, a - 25), a - 1), f2 = fit(b + 1, Math.min(bt.off + 10, b + 25));
+      if (!f1 || !f2 || f1.m <= 0.15 || f2.m >= -0.15 || f1.r2 < 0.9 || f2.r2 < 0.9) return null;
+      const ti = (f2.c - f1.c) / (f1.m - f2.m), yi = f1.m * ti + f1.c;
+      if (ti < a - 3 || ti > b + 3 || yi < clip || yi > 2.5 * clip || yi > 45) return null;
+      return yi;
+    };
+    Object.keys(leads).forEach(k => {
+      const L = leads[k]; if (L.unrel || !(L.sLim || L.rLim)) return;
+      const sg = segs.find(x => x.name === k); const r = sg ? rows[sg.ri] : null; if (!r || !r.merged) return;
+      const bb = L.beats.filter(bt => bt.complete);
+      ['s', 'r'].forEach(side => {
+        if (side === 's' ? !L.sLim : !L.rLim) return;
+        const v = bb.map(bt => ampEst(L, bt, side, r.merged)).filter(x => x != null);
+        if (v.length >= 1) { L[side + 'Est'] = Math.round(median(v) * 10) / 10; L[side + 'EstN'] = v.length; }
+      });
+    });
+    // 1.7.0 – RITMO STIMOLATO (richiesta A): spike di stimolazione prima del QRS in ≥ 60% dei battiti in ≥ 2 derivazioni
+    // con QRS largo (≥ 120 ms). Senza spike visibili nessuna proposta (gli spike possono essere filtrati o invisibili)
+    { const sp = Object.keys(leads).filter(k => { const L = leads[k]; const nb = L.beats.length; return !L.unrel && nb >= 2 && (L.nSpike || 0) >= Math.max(2, nb * 0.6); });
+      // ≥ 3 derivazioni, di cui ≥ 1 periferica e ≥ 1 precordiale (gli spike sono visibili in più derivazioni; i «denti di
+      // sega» delle branche ripide della foto restano in 1–2 derivazioni con S profonde)
+      const spOk = sp.length >= 3 && sp.some(k => /^V/.test(k)) && sp.some(k => !/^V/.test(k));
+      if (spOk && GQ != null && GQ >= 120) { warnings.push('Spike di stimolazione prima del QRS in ' + sp.join(', ') + ' con QRS largo: possibile ritmo stimolato dal ventricolo (spike esclusi dalle misure).'); }
+      var pacedLeads = spOk && GQ != null && GQ >= 120 ? sp : null; if (rhythm && pacedLeads) rhythm.paced = pacedLeads; }
     // ampiezze molto diverse da battito a battito (tracce intrecciate con la riga vicina): valore da verificare
     Object.keys(leads).forEach(k => {
       const L = leads[k]; if (L.unrel) return; const bb = (L.beatsAll || L.beats).filter(bt => bt.complete); if (bb.length < 3) return;
@@ -1769,7 +1884,10 @@
     const stMedL = Object.keys(leads).filter(k => leads[k].stMed);
     if (stMedL.length) warnings.push('ST misurato sul battito mediano (battiti allineati sul QRS) in ' + stMedL.join(', ') + ': verifica J e J+60 sul tracciato.');
     if (stBad.length) warnings.push('ST non proposto in ' + stBad.join(', ') + ': valori di J/J+60 incoerenti tra i battiti o battiti insufficienti (misuralo con lo strumento «ST»).');
-    const qrsAll = Object.values(leads).filter(l => !l.unrel).map(l => l.qrs).filter(v => v);
+    // 1.7.0: QRS globale misurato nelle derivazioni SENZA onda J (Macfarlane 2015: la durata del QRS si misura dove non
+    // c'è notch/slurring terminale, che altrimenti la allunga e simula un ritardo di conduzione)
+    const qrsNoJ = Object.values(leads).filter(l => !l.unrel && !(l.jw > 0)).map(l => l.qrs).filter(v => v);
+    const qrsAll = qrsNoJ.length >= 6 ? qrsNoJ : Object.values(leads).filter(l => !l.unrel).map(l => l.qrs).filter(v => v);
     const qtT = Object.keys(leads).filter(k => leads[k].qt && leads[k].T !== null && Math.abs(leads[k].T) >= 1.5).map(k => leads[k].qt);
     const qtAll = qtT.length >= 3 ? qtT : Object.values(leads).map(l => l.qt).filter(v => v);
     // durata globale del QRS dalle derivazioni simultanee: calcolata (cons.beats) ma non ancora applicata
@@ -1811,12 +1929,16 @@
     // 1.3.0: nitidezza direzionale (foto mossa: bordi persi in una sola direzione)
     const sharpD = sh.contrast > 0 ? Math.min(sh.ex, sh.ey) / sh.contrast * kRes : 0;
     const sharpN = Math.min(sharpN0, sharpD);
-    const mossa = sh.dir < 0.5 || sharpD < 0.22;
+    // 1.7.0 (caso 22 ingrandito ×2,7 da un'altra app): uno SCREENSHOT (griglia digitale) ingrandito ha bordi morbidi ma
+    // isotropi – non è una foto mossa. Con la scala verticale corretta (passo quadrato) la nitidezza scendeva a 0,21 e la
+    // lettura veniva rifiutata: per le immagini digitali ad alta risoluzione si accetta 0,15–0,22 (punteggio ridotto)
+    const softDig = GRID !== 'rosa' && pxmm >= 7 && sh.dir >= 0.6 && sharpD >= 0.15 && sharpD < 0.22;
+    const mossa = !softDig && (sh.dir < 0.5 || sharpD < 0.22);
     const covs = Object.values(leads).map(l => l.cov).filter(v => v != null);
     const cov = covs.length ? median(covs) : 0;
     const Q = [];
     const add = (nome, val, punti, nota) => Q.push({ nome, val, punti, nota });
-    add('Nitidezza', sharpN, mossa ? 0 : sharpN >= 0.30 ? 30 : sharpN >= 0.2 ? 18 : sharpN >= 0.14 ? 6 : 0, mossa ? 'foto mossa o sfocata' : sharpN >= 0.3 ? 'buona' : sharpN >= 0.2 ? 'accettabile' : 'foto mossa o sfocata');
+    add('Nitidezza', sharpN, mossa ? 0 : softDig ? 6 : sharpN >= 0.30 ? 30 : sharpN >= 0.2 ? 18 : sharpN >= 0.14 ? 6 : 0, mossa ? 'foto mossa o sfocata' : softDig ? 'bordi morbidi (immagine digitale ingrandita)' : sharpN >= 0.3 ? 'buona' : sharpN >= 0.2 ? 'accettabile' : 'foto mossa o sfocata');
     const pxO = pxmm / upK, digital = GRID !== 'rosa';
     if (digital) add('Risoluzione', pxO, pxO >= 4.5 ? 20 : pxO >= 3 ? 12 : pxO >= 2.5 ? 5 : 0, pxO.toFixed(1) + ' px/mm' + (upK > 1 ? ' (immagine ingrandita ×' + upK.toFixed(1).replace('.', ',') + ')' : '') + (pxO < 3 ? ' – screenshot troppo piccolo: ingrandisci prima di catturare' : ''));
     else add('Risoluzione', pxO, pxO >= 6 ? 20 : pxO >= 4.5 ? 12 : pxO >= 3.5 ? 5 : 0, pxO.toFixed(1) + ' px/mm' + (upK > 1 ? ' (immagine ingrandita ×' + upK.toFixed(1).replace('.', ',') + ')' : '') + (pxO < 4.5 ? ' (avvicinati)' : ''));
@@ -1828,6 +1950,7 @@
     // derivazioni mancanti: la lettura non può essere "buona" anche se la foto è nitida
     if (rows.length < prof.righe) score = Math.min(score, 74);
     if (leadsUnreliable) score = Math.min(score, 55);
+    if (softDig) warnings.push('Immagine digitale ingrandita (bordi della traccia morbidi): lettura eseguita, ma la sensibilità per ST < 1 mm è ridotta. Se possibile carica lo screenshot originale (non uno screenshot dell\'immagine ingrandita) o il PDF.');
     if (mossa) { score = Math.min(score, 40); warnings.unshift('Foto mossa o sfocata (bordi della traccia ' + (sh.dir < 0.5 ? 'trascinati in una direzione' : 'poco definiti') + '): le misure non sono affidabili.'); }
     const level = score >= 75 ? 'buona' : score >= 50 ? 'accettabile' : 'insufficiente';
     if (level === 'insufficiente') warnings.unshift('Qualità insufficiente: rifai la foto (foglio piatto, telefono parallelo, buona luce, niente movimento).');
@@ -1851,7 +1974,7 @@
       ok: Object.keys(leads).length > 0, source: 'foto', profile: prof.nome, quality: { score, level, items: Q },
       rotation: (quarter ? 90 : 0) + (flip ? 180 : 0), skew: th, shear: ph - th, pxPerMm: pxmm, ptPerMm: pxmm, persp,
       calMethod: (digital ? 'griglia ' + GRID + ' (immagine digitale/screenshot' + (pulseRight ? ', taratura a fine riga' : '') + ')' : 'griglia della foto') + ' – ' + pxO.toFixed(2) + ' px/mm' + (pulseMm ? ' + impulso ' + pulseMm.toFixed(1) + ' mm' : ''),
-      digital, gridColor: GRID, upscale: upK, gridDark,
+      digital, gridColor: GRID, upscale: upK, gridDark, pxOrig: pxO, jGlob: jGlobL,
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
       leads, rhythm, glob, overlay, warnings, leadsUnreliable, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
       decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
