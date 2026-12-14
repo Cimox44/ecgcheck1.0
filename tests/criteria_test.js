@@ -1,4 +1,4 @@
-/* Test delle regole 1.6.2–1.6.3 (criteria.js + autoread.js) – casi SINTETICI, nessun dato di paziente.
+/* Test delle regole 1.6.2–1.7.0 (criteria.js + autoread.js) – casi SINTETICI, nessun dato di paziente.
    Esecuzione: node tests/criteria_test.js */
 const C = require('../criteria.js');
 const AU = require('../autoread.js');
@@ -175,6 +175,102 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   const nu = r.reperti.find(f => f.id === 'qrs-nuovo-bb');
   t('Post-CCH + frammentazione NUOVA con BBS → livello alto, IM correlato a procedura (V UDMI), sens. 67%', nu && nu.livello === 'alto' && nu.dettagli.some(x => /V UDMI/.test(x)) && nu.dettagli.some(x => /67%/.test(x)) && !nu.tag);
   t('… e la nota post-CCH nel segno di Cabrera', r.reperti.find(f => f.id === 'cabrera').dettagli.some(x => /preoperatorio/.test(x)));
+}
+
+// 16) 1.7.0 – RICHIESTA A: Smith-modified Sgarbossa con valori per derivazione, S «≥» dalla foto e ritmo stimolato
+{
+  const bbs = () => ({ I: lead(10, 0, -1, -1, -3), II: lead(8, 2, -0.5, -0.5, -2), III: lead(2, 6, 0.5, 0.5, 1), aVR: lead(0, 8, 0.5, 0.5, 2), aVL: lead(8, 1, -0.8, -0.8, -2), aVF: lead(5, 4, 0, 0, 1),
+    V1: lead(0.5, 18, 2, 2.5, 4), V2: lead(1, 24, 3, 3.5, 5), V3: lead(2, 20, 2.5, 3, 4), V4: lead(6, 12, 1, 1.5, 2), V5: lead(14, 2, -1.2, -1.2, -3), V6: lead(15, 0, -1.5, -1.5, -3) });
+  const mk = () => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '72' }; d.intervalli = { pr: '170', qrs: '156', qt: '460' }; d.asse = { gradi: '-20' }; d.morfologia = { qsV1: true, rLargaLat: true }; d.leads = bbs(); return d; };
+  let d = mk(); let r = C.analizza(d);
+  const sg = r.ctx.sgarb;
+  t('Smith-Sgarbossa: tabella per derivazione (ST, R/S, rapporto ST/S, esito) in ctx e nel reperto', sg && sg.righe.length === 12 && sg.righe.find(x => x.l === 'V2').ratio > 0.12 && sg.righe.find(x => x.l === 'V2').ratio < 0.13 && r.reperti.find(f => f.id === 'sgarbossa-neg').tabella.length === 12);
+  // S di V2 letta dalla FOTO come valore minimo: ST 6 / S ≥ 14 → rapporto ≤ 0,43 non decidibile
+  d = mk(); d.fotoDaVerificare = true; d.leads.V2 = lead(1, 14, 6, 6.5, 6); d.lowConf = { 'leads.V2.s': 'traccia sovrapposta: valore minimo' }; r = C.analizza(d);
+  t('S «≥» dalla foto con rapporto non decidibile → «OMI non escludibile – misura ST e S» (omiSosp), mai STEMI-equivalente', ids(r).includes('smith-sgarbossa-inc') && r.reperti.find(f => f.id === 'smith-sgarbossa-inc').tag === 'omiSosp' && !ids(r).includes('smith-sgarbossa'));
+  d.leads.V2.sEst = '40'; r = C.analizza(d);
+  t('… con S ricostruita dalle branche ≈ 40 mm (rapporto ≈ 0,15) → probabilmente proporzionato, nessun omiSosp', !ids(r).includes('smith-sgarbossa-inc') && !ids(r).includes('smith-sgarbossa') && /probabilmente proporzionato/.test(r.ctx.sgarb.righe.find(x => x.l === 'V2').esito));
+  d.leads.V2.sEst = '22'; r = C.analizza(d);
+  t('… con S ricostruita ≈ 22 mm (rapporto ≈ 0,27) → «OMI non escludibile» (stima: mai positivo pieno)', ids(r).includes('smith-sgarbossa-inc'));
+  d = mk(); d.fotoDaVerificare = true; d.leads.V2 = lead(1, 30, 3, 3.5, 5); d.lowConf = { 'leads.V2.s': 'x' }; r = C.analizza(d);
+  t('… S ≥ 30 mm con ST 3 mm (rapporto ≤ 0,10) → negativo certo anche da valore minimo', !ids(r).includes('smith-sgarbossa-inc') && !ids(r).includes('smith-sgarbossa'));
+  d = mk(); d.manual = { 'leads.V2.s': true }; d.fotoDaVerificare = true; d.leads.V2 = lead(1, 14, 6, 6.5, 6); d.lowConf = { 'leads.V2.s': 'x' }; r = C.analizza(d);
+  t('… S corretta a mano (14 mm, ST 6 → 0,43) → Smith-Sgarbossa POSITIVO', ids(r).includes('smith-sgarbossa'));
+  d = mk(); d.morfologia = {}; d.ritmo.pacing = 'ventricolare'; d.leads.V5 = lead(14, 2, 1.5, 1.8, 2); r = C.analizza(d);
+  t('Ritmo stimolato dal VD + STE concordante V5 → Smith-Sgarbossa positivo con i dati PERFECT (Dodd 2021)', ids(r).includes('smith-sgarbossa') && r.reperti.find(f => f.id === 'smith-sgarbossa').dettagli.some(x => /PERFECT/.test(x)));
+  d = mk(); d.leads.III = lead(1, 5, 1.2, 1.2, 1); r = C.analizza(d);
+  t('Barcellona: STD/STE discordante ≥ 1 mm in derivazione con max(R|S) ≤ 6 mm → positivo con la validazione esterna (Lindow 2024)', ids(r).includes('barcelona') && r.reperti.find(f => f.id === 'barcelona').dettagli.some(x => /Lindow/.test(x)));
+}
+// 17) 1.7.0 – RICHIESTA B: proposte automatiche di Cabrera/Chapman (autoread) – solo BBS/stimolato, risoluzione, Strauss
+{
+  const L0 = () => { const o = {}; C.LEADS.forEach(k => { o[k] = { R: 8, S: 4, st: 0.5, st60: 0.5, T: 1, qrs: 156, n: 6, notch: { s: { n: 0, of: 6 }, r: { n: 0, of: 6 } } }; }); ['V1', 'V2', 'V3'].forEach(k => { o[k].R = 0.5; o[k].S = 18; o[k].st = 2; }); ['I', 'aVL', 'V5', 'V6'].forEach(k => { o[k].R = 12; o[k].S = 0; o[k].rpt = 70; o[k].rW = 80; }); return o; };
+  const run = (mod, extra) => { const A = Object.assign({ ok: true, source: 'foto', quality: { score: 90 }, leads: L0(), glob: { qrs: 156, pr: 170 }, rhythm: { hr: 72, rr: [830, 830, 830, 830], rrMean: 830, rrVar: 0, pPresenti: true, pr: 170, prSpread: 10, lead: 'II' }, machine: {}, prDep: {}, pxOrig: 8 }, extra || {}); mod && mod(A.leads); const d = base(); const setp = (p, v) => { const ks = p.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; const out = AU.apply(A, d, setp, { all: true }); d.lowConf = out.lowConf; return d; };
+  let d = run(L => { ['V3', 'V4'].forEach(k => { L[k].notch.s = { n: 5, of: 6, dur: 42, lvl: 0.5 }; }); });
+  t('BBS + incisura di 42 ms sulla risalita della S in V3–V4 (5/6 battiti) → Cabrera proposto (lowConf con motivazione)', d.pattern.cabrera === true && /V3 42 ms \(5\/6/.test(d.lowConf['pattern.cabrera']));
+  d = run(L => { ['V3'].forEach(k => { L[k].notch.s = { n: 5, of: 6, dur: 28, lvl: 0.5 }; }); });
+  t('… incisura di 28 ms (≈ 30 ms reali) → nessuna proposta', !d.pattern.cabrera);
+  d = run(L => { ['V3'].forEach(k => { L[k].notch.s = { n: 1, of: 6, dur: 50, lvl: 0.5 }; }); });
+  t('… incisura in 1 solo battito su 6 → nessuna proposta', !d.pattern.cabrera);
+  d = run(L => { ['I', 'V6'].forEach(k => { L[k].notch.r = { n: 6, of: 6, dur: 40, lvl: 0.95 }; }); });
+  t('BBS con notch medio-QRS vicino al picco (criterio di Strauss, livello 95%) → NON è un Chapman', !d.pattern.chapman);
+  d = run(L => { ['I', 'V6'].forEach(k => { L[k].notch.r = { n: 6, of: 6, dur: 44, lvl: 0.4 }; }); });
+  t('Incisura sulla salita della R al 40% in I e V6 → Chapman proposto', d.pattern.chapman === true && d.autoChapman.length === 2);
+  d = run(L => { ['V3', 'V4'].forEach(k => { L[k].notch.s = { n: 5, of: 6, dur: 42, lvl: 0.5 }; }); }, { pxOrig: 4.2 });
+  t('… foto a 4,2 px/mm → nessuna proposta e motivazione (risoluzione < 6 px/mm)', !d.pattern.cabrera && /4,2 px\/mm/.test(d.autoNotchNV || ''));
+  d = run(L => { C.LEADS.forEach(k => { L[k].qrs = 90; }); ['V3', 'V4'].forEach(k => { L[k].notch.s = { n: 5, of: 6, dur: 42, lvl: 0.5 }; }); }, { glob: { qrs: 90, pr: 170 } });
+  t('QRS stretto con incisura → mai Cabrera', !d.pattern.cabrera);
+  d = run(L => { ['V1', 'V2'].forEach(k => { L[k].R = 6; L[k].S = 2; L[k].Rp = 4; }); L.I.sW = 60; L.I.S = 3; ['V3', 'V4'].forEach(k => { L[k].notch.s = { n: 5, of: 6, dur: 42, lvl: 0.5 }; }); });
+  t('BBDx (rsR′ in V1, S larga in I) con incisura → mai Cabrera', !d.pattern.cabrera);
+  d = run(L => { ['I', 'II', 'V2'].forEach(k => { L[k].nSpike = 6; }); }, { rhythm: { hr: 70, rr: [857, 857, 857, 857], rrMean: 857, rrVar: 0, pPresenti: false, lead: 'II', paced: ['I', 'II', 'V2'] } });
+  t('Spike in ≥ 2 derivazioni con QRS largo → «possibile ritmo stimolato» proposto (ritmo.pacing = ventricolare)', d.ritmo.pacing === 'ventricolare' && /possibile ritmo stimolato/.test(d.lowConf['ritmo.pacing']));
+}
+// 18) 1.7.0 – RICHIESTA C: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
+{
+  const mk = (ld, pat) => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '80', rr: '750' }; d.intervalli = { pr: '160', qrs: '90', qt: '380' }; d.asse = { gradi: '60' }; d.leads = Object.assign(normali(), ld); d.pattern = pat || {}; return d; };
+  const peri = { I: lead(6, 1, 1.2, 1.3, 3), II: lead(9, 1, 1.8, 1.9, 3), III: lead(4, 2, 0.6, 0.6, 1), aVR: lead(0, 7, -1.5, -1.5, -2), aVL: lead(3, 2, 0.3, 0.3, 1), aVF: lead(6, 1, 1.2, 1.2, 2),
+    V2: lead(7, 20, 1.5, 1.8, 4), V3: lead(10, 10, 1.6, 1.7, 4), V4: lead(22, 3, 2, 2.1, 4), V5: lead(14, 1, 1.8, 1.9, 3), V6: lead(11, 0, 1.5, 1.5, 2.5) };
+  let d = mk(peri, { prDep: true, prAVR: true }); d.autoSTShape = { concavo: ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'] };
+  let r = C.analizza(d); let dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('Pericardite (STE diffuso concavo, PR sottoslivellato e PR in aVR, nessuna reciprocità) → DD «pericardite più probabile» con tabella a 3 ipotesi', dd && /^Pattern di pericardite più probabile/.test(dd.conclusioneDD) && dd.tabella.length === 3 && dd.tabCols[0] === 'Ipotesi');
+  t('… ma lo STEMI per criteri di voltaggio NON viene declassato (resta il reperto STEMI con tag omi)', r.reperti.some(f => f.id === 'stemi' && f.tag === 'omi') && /OMI non è escluso/.test(dd.conclusioneDD));
+  d = mk(Object.assign({}, peri, { III: lead(4, 2, 2.2, 2.2, 3), II: lead(9, 1, 1.8, 1.9, 3), aVL: lead(3, 2, -1, -1, -1), I: lead(6, 1, -0.4, -0.4, 1) }), { prDep: true });
+  r = C.analizza(d); dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('STE inferiore con STD in aVL e STE III > II + PR sottoslivellato → l\'OMI PREVALE (Bischof 2016, Witting 2020)', dd && /^STEMI\/OMI più probabile/.test(dd.conclusioneDD) && dd.tabella[0].esito === 'PREVALE' && dd.tabella[0].valore.includes('STD in aVL'));
+  const per = r.reperti.find(f => f.id === 'pericardite' || f.id === 'peric-vs-omi');
+  t('… e il reperto di pericardite non è mai «Pattern di pericardite acuta» quando c\'è un OMI', !per || per.titolo !== 'Pattern ECG di pericardite acuta');
+  d = mk({ II: lead(12, 0, 1.0, 1.2, 4), aVF: lead(9, 0, 1.0, 1.2, 3), V2: lead(6, 18, 1.8, 2.2, 7), V3: lead(12, 10, 1.8, 2.0, 7), V4: lead(22, 0, 1.2, 1.5, 6), V5: lead(16, 0, 1.0, 1.2, 5), V6: lead(13, 0, 0.8, 1.0, 4) }, { ripolPrecoce: true });
+  d.intervalli.qt = '400'; d.ritmo.fc = '60'; d.ritmo.rr = '1000';
+  r = C.analizza(d); dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('Ripolarizzazione precoce (onda J inferolaterale, formula IVA negativa, nessuna reciprocità) → DD «ripolarizzazione precoce»', dd && /^Ripolarizzazione precoce/.test(dd.conclusioneDD) && r.reperti.some(f => f.id === 'formula-iva-neg'));
+  d = mk({ V2: lead(4, 6, 3, 3.5, 6), V3: lead(4, 4, 3.5, 4, 7), V4: lead(6, 2, 3, 3.5, 6), II: lead(9, 1, -1, -1, -0.5), III: lead(3, 3, -1.2, -1.2, -1), aVF: lead(6, 2, -1, -1, -1) }, { ripolPrecoce: true, prDep: true });
+  r = C.analizza(d); dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('STEMI anteriore con reciprocità inferiore: anche con RP e PR indicati → OMI prevale', dd && /^STEMI\/OMI più probabile/.test(dd.conclusioneDD));
+  t('… il reperto «ripolarizzazione precoce» dichiara che non spiega lo STE', r.reperti.find(f => f.id === 'rp').dettagli[0].includes('NON spiega'));
+  d = mk({ V2: lead(4, 6, 3, 3.5, 6), V3: lead(4, 4, 3.5, 4, 7), V4: lead(6, 2, 3, 3.5, 6) }); d.contesto = { postCCH: true };
+  r = C.analizza(d); dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('Post-cardiochirurgia: la DD ricorda la pericardite post-pericardiotomica e l\'occlusione di graft', dd && /post-pericardiotomica/.test(dd.conclusioneDD) && /graft/.test(dd.conclusioneDD));
+  d = mk({}); r = C.analizza(d);
+  t('ECG normale → nessuna DD dello STE, nessuna pericardite o ripolarizzazione', !ids(r).some(x => /ddx-ste|pericard|^rp$/.test(x)));
+  t('La DD non entra nella conclusione (riepilogo, non diagnosi)', !r.sintesi.conclusione.some(c => /Diagnosi differenziale del sopraslivellamento/.test(c)));
+  // formula a 4 variabili sopra e sotto il cut-off (Driver 2017: ≥ 18,2)
+  d = mk({ V2: lead(3, 7, 2, 2.6, 5), V3: lead(5, 5, 2.4, 3, 6), V4: lead(6, 3, 1.5, 1.8, 5) }); d.intervalli.qt = '420'; d.ritmo.fc = '75'; d.ritmo.rr = '800';
+  r = C.analizza(d);
+  t('Formula a 4 variabili sopra il cut-off (QRS V2 piccolo, R V4 bassa) → OMI della IVA', ids(r).includes('formula-iva'));
+  d = mk({ V2: lead(8, 22, 2, 2.2, 7), V3: lead(12, 10, 2, 2, 7), V4: lead(24, 3, 1.5, 1.5, 6) }); d.intervalli.qt = '380'; d.ritmo.fc = '60'; d.ritmo.rr = '1000';
+  r = C.analizza(d);
+  t('… sotto il cut-off (voltaggi alti) → favorisce variante normale', ids(r).includes('formula-iva-neg') && !ids(r).includes('formula-iva'));
+}
+// 19) 1.7.0 – autoread: PR sottoslivellato solo come elemento della DD di uno STE, con P riconosciute
+{
+  const mkA = (pd, st) => { const L = {}; C.LEADS.forEach(k => { L[k] = { R: 8, S: 2, st: st, st60: st, T: 2, qrs: 90, n: 6 }; }); L.aVR = { R: 0, S: 7, st: -st, st60: -st, T: -2, qrs: 90, n: 6 }; return { ok: true, source: 'foto', quality: { score: 90 }, leads: L, glob: { qrs: 90, pr: 160 }, rhythm: { hr: 80, rr: [750, 750, 750, 750], rrMean: 750, rrVar: 0, pPresenti: true, pr: 160, prSpread: 10, lead: 'II' }, machine: {}, prDep: pd }; };
+  const run = A => { const d = base(); const setp = (p, v) => { const ks = p.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; AU.apply(A, d, setp, { all: true }); return d; };
+  const pd = { II: -0.8, aVF: -0.7, V4: -0.9, V5: -0.8, aVR: 0.7 };
+  let d = run(mkA(pd, 1.5));
+  t('PR sottoslivellato in II, aVF, V4, V5 con STE diffuso → proposti PR sottoslivellato e PR in aVR', d.pattern.prDep === true && d.pattern.prAVR === true);
+  d = run(mkA(pd, 0.2));
+  t('… stessi valori senza STE (ECG senza sopraslivellamento) → nessuna proposta (rumore di misura)', !d.pattern.prDep);
+  const A2 = mkA(pd, 1.5); A2.rhythm.pPresenti = false; d = run(A2);
+  t('… senza onde P riconosciute → nessuna proposta', !d.pattern.prDep);
 }
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

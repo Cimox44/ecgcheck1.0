@@ -151,6 +151,10 @@
       if (l.R != null && !(photo && l.rVar)) { set(P + 'r', String(r1(Math.abs(l.R)))); if (l.rLim) lowConf[P + 'r'] = 'traccia sovrapposta: valore minimo'; }
       if (l.S != null && !(photo && l.sVar)) { set(P + 's', String(r1(Math.abs(l.S)))); if (l.sLim) lowConf[P + 's'] = 'traccia sovrapposta: valore minimo'; }
       if (photo && (l.rVar || l.sVar)) lowConf[P + 'r'] = lowConf[P + 'r'] || 'R/S variabili tra i battiti: non proposte, misurale';
+      // 1.7.0 (richiesta A): R/S che toccano la riga vicina → ampiezza STIMATA prolungando le due branche (solo per il
+      // rapporto ST/S di Smith-Sgarbossa, dichiarata come stima)
+      if (photo && l.sLim && l.sEst != null && !l.sVar) { set(P + 'sEst', String(r1(l.sEst))); lowConf[P + 'sEst'] = 'S ricostruita prolungando le branche (traccia fusa con la riga vicina): stima, usata solo per il rapporto ST/S'; }
+      if (photo && l.rLim && l.rEst != null && !l.rVar) { set(P + 'rEst', String(r1(l.rEst))); lowConf[P + 'rEst'] = 'R ricostruita prolungando le branche (traccia fusa con la riga vicina): stima'; }
       if (l.Q != null && l.Q >= 0.5 && !(photo && l.rVar && l.Q < 1)) { set(P + 'q', String(r1(Math.abs(l.Q)))); if (l.qW != null) set(P + 'qd', String(Math.round(l.qW))); if (photo) lowConf[P + 'q'] = 'Q letta dalla foto: verifica profondità e durata'; }
       // 1.5.4: complesso QS (nessuna R) proposto con la sua durata, per i criteri UDMI delle onde Q
       if (l.R === 0 && l.S != null && l.S >= 1 && l.qW != null && !(photo && l.sVar && l.S < 2)) { set(P + 'qd', String(Math.round(l.qW))); if (photo) lowConf[P + 'r'] = lowConf[P + 'r'] || 'complesso QS letto dalla foto (nessuna R): verifica'; }
@@ -186,10 +190,20 @@
       const tqd = ['V2', 'V3'].filter(k => { const l = A.leads[k]; if (!l || l.unrel || l.sLim || l.rVar || stEsclusi.indexOf(k) >= 0) return false; const ste = Math.max(l.st != null ? l.st : -9, l.st60 != null ? l.st60 : -9); return l.R != null && l.R >= 1 && l.S != null && l.S < 0.3 && ste >= 1; });
       if (tqd.length && (qG == null || qG < 120)) { set('pattern.distorsioneTerminale', true); lowConf['pattern.distorsioneTerminale'] = 'proposta dalla lettura automatica: S assente con ST sopraslivellato in ' + tqd.join(', ') + ' – verifica che non ci sia un\'onda J (notch)'; data.autoTQD = tqd; }
     }
+    // 1.7.0 (richiesta C, sicurezza): PR sottoslivellato rispetto al TP solo con onde P riconosciute, PR ≤ 220 ms (con
+    // PR lungo il «TP» cade sulla P), valori plausibili (−0,5…−2,5 mm) in ≥ 3 derivazioni di cui ≥ 1 periferica e ≥ 1
+    // precordiale (il rumore o una linea di base inclinata danno valori isolati); PR in aVR ≥ 0,5 mm
     const prd = unrel ? {} : (A.prDep || {});
-    const dep = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => prd[k] != null && prd[k] <= -0.4);
-    if (dep.length >= 3) { set('pattern.prDep', true); lowConf['pattern.prDep'] = 'proposto dalla lettura automatica'; }
-    if (prd.aVR != null && prd.aVR >= 0.3 && dep.length >= 2) set('pattern.prAVR', true);
+    const Rp = A.rhythm, prOkDep = Rp && Rp.pPresenti && (Rp.pr == null || Rp.pr <= 220) && !A.leadsUnreliable;
+    const dep = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => prd[k] != null && prd[k] <= -0.5 && prd[k] >= -2.5 && !(A.leads[k] && A.leads[k].unrel));
+    delete data.autoPRDep;
+    // proposto solo come elemento della diagnosi differenziale di uno STE (≥ 1 mm in ≥ 2 derivazioni): senza STE il PR
+    // sottoslivellato letto dalla foto (−0,5…−0,7 mm) non è distinguibile dal rumore di misura (caso 5: IVS senza STE)
+    const steN = LEADS.filter(k => k !== 'aVR' && A.leads[k] && !A.leads[k].unrel && stEsclusi.indexOf(k) < 0 && A.leads[k].st != null && A.leads[k].st >= 1).length;
+    if (prOkDep && steN >= 2 && dep.length >= 3 && dep.some(k => /^(I|II|aVF)$/.test(k)) && dep.some(k => /^V/.test(k))) {
+      set('pattern.prDep', true); data.autoPRDep = dep; lowConf['pattern.prDep'] = 'proposto dalla lettura automatica: PR sottoslivellato rispetto al TP in ' + dep.map(k => k + ' ' + r1(prd[k])).join(', ') + ' mm – verifica';
+      if (prd.aVR != null && prd.aVR >= 0.5 && prd.aVR <= 2.5) { set('pattern.prAVR', true); lowConf['pattern.prAVR'] = 'proposto dalla lettura automatica: PR sopraslivellato in aVR +' + r1(prd.aVR) + ' mm – verifica'; }
+    }
     if (opts.all !== false) {
       const M = A.machine || {}, G = A.glob || {}, R0 = A.rhythm;
       // 1.5.8 (caso 17 a 1800 px: FA letta come «ritmo sinusale + BAV I, PR 330»): «P» con PR > 300 ms su RR
@@ -278,6 +292,56 @@
         if (mo.rbbb) { set('morfologia.rsrV1', true); set('morfologia.sLarga', true); lowConf['morfologia.rsrV1'] = why; lowConf['morfologia.sLarga'] = why; }
         data.autoMorph = mo;
       } else delete data.autoMorph;
+      // 1.7.0 – RITMO STIMOLATO dal ventricolo (richiesta A): spike visibili prima del QRS largo in ≥ 2 derivazioni
+      delete data.autoPaced;
+      if (!unrel && R0 && R0.paced && R0.paced.length >= 3 && (qrsUse == null || qrsUse >= 120) && !(data.ritmo || {}).pacing) {
+        set('ritmo.pacing', 'ventricolare'); data.autoPaced = R0.paced.slice();
+        lowConf['ritmo.pacing'] = 'possibile ritmo stimolato dal ventricolo, proposto dalla lettura automatica: spike prima del QRS largo in ' + R0.paced.join(', ') + ' (spike esclusi dalle misure) – verifica tipo e sede della stimolazione';
+      }
+      /* 1.7.0 – SEGNI DI CABRERA E CHAPMAN dalla forma d'onda (richiesta B): solo con BBS o stimolazione dal VD (mai con
+         QRS stretto, BBDx o stimolazione biventricolare), con risoluzione sufficiente a misurare 40 ms (foto/screenshot
+         ≥ 6 px/mm sull'originale; PDF sempre) e incisura riprodotta in ≥ 2 battiti e ≥ 60% dei battiti della derivazione.
+         Durata misurata ≥ 32 ms ≈ 40 ms reali (calibrazione su incisure sintetiche: −2…−8 ms a 6–8 px/mm).
+         Cabrera: incisura sulla RISALITA della S in V3–V5. Chapman: incisura sulla SALITA della R in I, aVL, V6 sotto il
+         60% dell'ampiezza della R: l'incisura medio-QRS del BBS (criterio di Strauss, vicino al picco) NON è un Chapman. */
+      delete data.autoCabrera; delete data.autoChapman; delete data.autoNotchNV;
+      { const pac = (data.ritmo || {}).pacing;
+        const bbOk = !unrel && qrsUse != null && qrsUse >= 120 && !(mo && mo.rbbb) && pac !== 'biventricolare' && ((mo && mo.lbbb) || data.autoPaced || pac === 'ventricolare' || pac === 'bicamerale');
+        if (bbOk) {
+          const pxO = A.pxOrig;
+          if (photo && !(pxO >= 5.9)) data.autoNotchNV = 'risoluzione ' + (pxO != null ? pxO.toFixed(1).replace('.', ',') : '?') + ' px/mm (servono ≥ 6 px/mm per misurare un\'incisura di 40 ms)';
+          else {
+            const rep = (nt) => nt && nt.n >= 2 && nt.n >= 0.6 * nt.of && nt.dur != null && nt.dur >= 32;
+            const cab = ['V3', 'V4', 'V5'].filter(k => { const l = A.leads[k]; return l && !l.unrel && !l.sLim && !l.sVar && l.notch && rep(l.notch.s); });
+            const chap = ['I', 'aVL', 'V6'].filter(k => { const l = A.leads[k]; return l && !l.unrel && !l.rLim && !l.rVar && l.notch && rep(l.notch.r) && l.notch.r.lvl != null && l.notch.r.lvl < 0.6; });
+            const det = (ks, w) => ks.map(k => k + ' ' + Math.round(A.leads[k].notch[w].dur) + ' ms (' + A.leads[k].notch[w].n + '/' + A.leads[k].notch[w].of + ' battiti)').join(', ');
+            if (cab.length) { set('pattern.cabrera', true); data.autoCabrera = cab; lowConf['pattern.cabrera'] = 'proposto dalla lettura automatica: incisura sulla risalita della S in ' + det(cab, 's') + ' – verifica sul tracciato (filtro diagnostico 150 Hz)'; }
+            if (chap.length) { set('pattern.chapman', true); data.autoChapman = chap; lowConf['pattern.chapman'] = 'proposto dalla lettura automatica: incisura sulla salita della R in ' + det(chap, 'r') + ' (sotto il 60% della R: non è il notch medio-QRS del BBS) – verifica'; }
+          }
+        } }
+      /* 1.7.0 – DIAGNOSI DIFFERENZIALE STE (richiesta C): proposte automatiche prudenti
+         • onda J (ripolarizzazione precoce, Macfarlane 2015): incisura terminale con Jp ≥ 1 mm in ≥ 2 derivazioni
+           contigue inferiori o laterali (I, aVL, V4–V6, II, III, aVF; esclude V1–V3), QRS < 120 ms;
+         • ST concavo / convesso: forma prevalente nelle derivazioni con ST ≥ 0,8 mm (≥ 2 derivazioni concordi);
+         • segno di Spodick: TP discendente ≥ 0,8 mm (≤ 3 mm) in ≥ 3 derivazioni tra I, II, aVF, V2–V6 */
+      delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
+      if (!unrel) {
+        const LL = A.leads || {};
+        const qG = (A.glob || {}).qrs;
+        const jw = k => LL[k] && !LL[k].unrel && LL[k].jw >= 1 && stEsclusi.indexOf(k) < 0;
+        const CTG = [['I', 'aVL'], ['II', 'III'], ['II', 'aVF'], ['III', 'aVF'], ['V4', 'V5'], ['V5', 'V6'], ['I', 'V6'], ['V6', 'II']];
+        const erPairs = CTG.filter(c => jw(c[0]) && jw(c[1]));
+        const qNoJ = (() => { const v = LEADS.map(k => LL[k]).filter(l => l && !l.unrel && !(l.jw > 0) && l.qrs).map(l => l.qrs).sort((a, b) => a - b); return v.length >= 4 ? v[v.length >> 1] : null; })();
+        if (erPairs.length && (qG == null || qG < 120 || (qNoJ != null && qNoJ < 120))) {
+          const ls = Array.from(new Set([].concat.apply([], erPairs)));
+          set('pattern.ripolPrecoce', true); data.autoER = ls; lowConf['pattern.ripolPrecoce'] = 'proposta dalla lettura automatica: onda J (incisura terminale, Jp ' + ls.map(k => k + ' ' + r1(LL[k].jw)).join(', ') + ' mm) in derivazioni contigue – verifica';
+        }
+        const sh = {}; LEADS.forEach(k => { const l = LL[k]; if (l && !l.unrel && l.stShape && stEsclusi.indexOf(k) < 0 && l.st != null && l.st >= 0.8) (sh[l.stShape] = sh[l.stShape] || []).push(k); });
+        if ((sh.convesso || []).length >= 2) { set('pattern.stConvesso', true); lowConf['pattern.stConvesso'] = 'proposto dalla lettura automatica: ST a convessità superiore in ' + sh.convesso.join(', ') + ' – verifica'; }
+        data.autoSTShape = sh;
+        const tpL = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => LL[k] && !LL[k].unrel && LL[k].tpDrop != null && LL[k].tpDrop >= 0.8 && LL[k].tpDrop <= 3);
+        if (tpL.length >= 3 && !(A.rhythm && !A.rhythm.pPresenti)) { set('pattern.spodick', true); data.autoSpodick = tpL; lowConf['pattern.spodick'] = 'proposto dalla lettura automatica: tratto TP discendente in ' + tpL.map(k => k + ' ' + r1(LL[k].tpDrop)).join(', ') + ' mm – verifica (linea di base inclinata e onde T lunghe possono imitarlo)'; }
+      }
       // 1.6.2: qR in aVL + rS in II/III/aVF (emiblocco anteriore sinistro, con l'asse ≤ −45° valutato dai criteri)
       if (!unrel && lafbMorph(A)) { set('morfologia.qrAVL', true); lowConf['morfologia.qrAVL'] = 'R dominante in aVL e rS in II, III, aVF dalla lettura automatica: verifica (la q iniziale di aVL non è misurabile dalla foto)'; data.autoLAFB = true; } else delete data.autoLAFB;
       // 1.6.2: morfologia del QRS valutabile dalla foto (V1 e almeno 2 tra I, aVL, V5, V6 lette): se il QRS è largo e non

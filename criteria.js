@@ -8,10 +8,10 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.6.4',
-    criteriaVersion: '2026.12.07',
-    lastReview: '2026-12-07',
-    nextReview: '2026-12-14',
+    version: '1.7.0',
+    criteriaVersion: '2026.12.14',
+    lastReview: '2026-12-14',
+    nextReview: '2026-12-21',
     riferimenti: [
       'Surawicz B et al. AHA/ACCF/HRS Recommendations Part III: intraventricular conduction disturbances. Circulation 2009;119:e235-e240 (BBDx, EAS, blocco bifascicolare, ritardo aspecifico QRS > 110 ms)',
       'Glikson M et al. 2021 ESC Guidelines on cardiac pacing and cardiac resynchronization therapy. Eur Heart J 2021;42:3427-3520 (blocco bifascicolare, sincope)',
@@ -50,7 +50,17 @@
       'de Winter RJ et al. A new ECG sign of proximal LAD occlusion. N Engl J Med 2008;359:2071-2073',
       'Bischof JE, Smith SW et al. ST depression in aVL differentiates inferior STEMI from pericarditis. Am J Emerg Med 2016',
       'Kosuge M et al. Simple and accurate ECG criteria to differentiate takotsubo from anterior AMI. JACC 2010;55:2514-2516',
-      'Schulz-Menger J, Imazio M et al. 2025 ESC Guidelines for the management of myocarditis and pericarditis. Eur Heart J 2025;46:3952-4041',
+      'Schulz-Menger J, Collini V et al. 2025 ESC Guidelines for the management of myocarditis and pericarditis. Eur Heart J 2025;46:3952-4041 (pericardite: presentazione tipica + ≥ 2 tra sfregamento, ECG, PCR, versamento, infiammazione alla RM)',
+      'Witting MD et al. Evaluation of Spodick\'s sign and other ECG findings as indicators of STEMI and pericarditis. J Emerg Med 2020 (Spodick 29% vs 5%; STD fuori da V1/aVR OR 31, STE III > II OR 21, assenza di PR sottoslivellato OR 12)',
+      'Porela P et al. PR depression is useful in the differential diagnosis of myopericarditis and STEMI. Ann Noninvasive Electrocardiol 2012;17:141-145 (sens. 88%, spec. 78%)',
+      'Ginzton LE, Laks MM. The differential diagnosis of acute pericarditis from the normal variant: new ECG criteria. Circulation 1982;65:1004-1009 (ST/T in V6 ≥ 0,25)',
+      'Lee DH, Walsh B, Smith SW. Terminal QRS distortion is present in anterior MI but absent in early repolarization. Am J Emerg Med 2016;34:2182-2185',
+      'Dodd KW et al. ECG diagnosis of acute coronary occlusion MI in ventricular paced rhythm using the modified Sgarbossa criteria (PERFECT). Ann Emerg Med 2021;78:517-529 (sens. 81% vs 56%; spec. 96%/84%)',
+      'Lindow T et al. External validation of the Barcelona algorithm and modified Sgarbossa criteria in LBBB or ventricular pacing. Int J Cardiol 2024;395:131569',
+      'Théraulaz D et al. ECG signs of old MI in paced patients. J Electrocardiol 2007;40:496-503',
+      'Das MK et al. Fragmented wide QRS on a 12-lead ECG: a sign of myocardial scar. Circ Arrhythm Electrophysiol 2008;1:258-268',
+      'Kligfield P et al. Recommendations for the standardization and interpretation of the ECG, Part I. Heart Rhythm 2007;4:394-412 (spike di stimolazione < 0,5 ms)',
+      'Reyna MA et al. Digitization and classification of ECG images: the George B. Moody PhysioNet Challenge 2024. Computing in Cardiology 2024',
       'Macfarlane PW et al. The Early Repolarization Pattern: consensus paper. JACC 2015;66:470-477',
       'Zeppenfeld K et al. 2022 ESC Guidelines ventricular arrhythmias and prevention of SCD. Eur Heart J 2022;43:3997-4126',
       'Glikson M et al. 2021 ESC Guidelines on cardiac pacing and CRT. Eur Heart J 2021;42:3427-3520',
@@ -1058,46 +1068,85 @@
     return t;
   }
 
+  /* 1.7.0 – SMITH-MODIFIED SGARBOSSA AUTOMATICO (richiesta A di Cimox del 07/12). Regola (Smith SW et al. Ann Emerg Med
+     2012;60:766 – ST misurato al punto J rispetto al PR; Meyers HP et al. Am Heart J 2015;170:1255): ≥ 1 derivazione con
+     (1) STE concordante ≥ 1 mm, (2) STD concordante ≥ 1 mm in V1–V3, (3) STE discordante ≥ 1 mm con rapporto ST/S
+     ≥ 0,25 in valore assoluto (≤ −0,25 con il segno: «discordanza eccessiva»). Derivazione: sens. 91%, spec. 90%;
+     validazione BBS: sens. 80%, spec. 99% (Sgarbossa pesato 49%/100%). Ritmo stimolato dal VD (studio PERFECT, Dodd KW
+     et al. Ann Emerg Med 2021;78:517): sens. 81% vs 56%, spec. 96% (controlli PS) / 84% (controlli angiografici).
+     Barcellona (solo BBS, Di Marco A et al. JAHA 2020;9:e015573): deviazione ST concordante ≥ 1 mm in qualunque
+     derivazione, o discordante ≥ 1 mm nelle derivazioni con max(R|S) ≤ 6 mm. Validazione esterna in PS (Lindow T et al.
+     Int J Cardiol 2024;395:131569, BBS o stimolazione, 15 OMI su 623): Barcellona sens. 53%, spec. 82%; Smith-modified
+     60% / 86% → nessuna regola basta da sola: ECG seriati, troponina, ecocardiogramma.
+     Dalla FOTO: per ogni derivazione ST, R/S e rapporto ST/S sono riportati in una tabella; S letta come valore minimo
+     («≥», traccia fusa con la riga sottostante) → rapporto massimo = ST/S «≥»: se < 0,25 la derivazione è negativa con
+     certezza; altrimenti si usa la S RICOSTRUITA dalle branche (stima): ≥ 0,20 → «OMI non escludibile – misura ST e S»
+     (tag omiSosp, mai STEMI-equivalente da una stima); < 0,20 → probabilmente proporzionato. */
   function sgarbossa(d, F, ctx) {
-    const hits = [], barc = [];
-    let sgScore = 0;
+    const hits = [], barc = [], incerte = [], righe = [], nonVal = [];
     let c5 = false, c3 = false, c2 = false;
+    const lc = d.lowConf || {}, man = d.manual || {};
     LEADS.forEach(l => {
       const r = amp(d, l, 'r'), s = amp(d, l, 's'), stv = st(d, l);
+      if (stv !== null && r === null && s === null && Math.abs(stv) >= 1) nonVal.push(l + ' (ST ' + f1(stv) + ' mm)');
       if (stv === null || (r === null && s === null)) return;
       const rr = r || 0, ss = s || 0;
+      const sMin = d.fotoDaVerificare && !man['leads.' + l + '.s'] && !!(lc['leads.' + l + '.s'] || ((d.extra || {}).sSovrapposte || []).indexOf(l) >= 0);
+      const sEst = sMin ? amp(d, l, 'sEst') : null;
       const pos = rr >= ss;
       const maxRS = Math.max(rr, ss);
-      if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; }
-      if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; }
-      // 1.6.2 (caso 14 a 2600 px: falso Smith-Sgarbossa con S di V2 «≥ 3,2 mm» letta fino al contatto con la riga sottostante):
-      // con una S letta dalla foto come valore MINIMO (tracce sovrapposte) il rapporto ST/S è sovrastimato → non applicato
-      const sMin = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.s'] && (((d.lowConf || {})['leads.' + l + '.s']) || ((d.extra || {}).sSovrapposte || []).indexOf(l) >= 0);
-      if (!pos && stv >= 1 && ss > 0 && stv / ss >= 0.25 && !sMin) hits.push(l + ': STE discordante con rapporto ST/S = ' + f2(stv / ss) + ' (≥ 0,25)');
+      const riga = { l, r: rr, s: ss, sTipo: sMin ? (sEst ? 'stimata' : 'minima') : 'misurata', sEst, st: stv, ratio: null, esito: 'negativo' };
+      if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; riga.esito = 'POSITIVO (STE concordante)'; }
+      if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; riga.esito = 'POSITIVO (STD concordante V1–V3)'; }
+      if (!pos && stv >= 1 && ss > 0) {
+        const ratio = stv / ss; riga.ratio = ratio;
+        if (!sMin) { if (ratio >= 0.25) { hits.push(l + ': STE discordante con rapporto ST/S = ' + f2(ratio) + ' (≥ 0,25)'); riga.esito = 'POSITIVO (discordanza eccessiva)'; } else riga.esito = 'proporzionato'; }
+        else if (ratio < 0.25) riga.esito = 'proporzionato (S ≥ ' + f1(ss) + ' mm: rapporto ≤ ' + f2(ratio) + ')';
+        else if (sEst) {
+          const re = stv / sEst; riga.ratioEst = re;
+          if (re >= 0.2) { incerte.push(l + ': ST ' + f1(stv) + ' mm, S ≥ ' + f1(ss) + ' mm (stimata ≈ ' + f1(sEst) + ' mm) → rapporto ≈ ' + f2(re)); riga.esito = 'NON ESCLUDIBILE (S stimata)'; }
+          else riga.esito = 'probabilmente proporzionato (S stimata ≈ ' + f1(sEst) + ' mm, rapporto ≈ ' + f2(re) + ')';
+        } else { incerte.push(l + ': ST ' + f1(stv) + ' mm con S ≥ ' + f1(ss) + ' mm (traccia fusa con la riga sottostante: rapporto ≤ ' + f2(ratio) + ', non valutabile)'); riga.esito = 'NON VALUTABILE (S ≥)'; }
+      } else if (!pos && stv > -1 && stv < 1) riga.esito = 'negativo';
       if (!pos && stv >= 5) c2 = true;
       // Barcellona (solo BBS)
       if ((pos && stv >= 1) || (!pos && stv <= -1)) barc.push(l + ': deviazione ST concordante ≥ 1 mm');
       else if (Math.abs(stv) >= 1 && maxRS <= 6 && !sMin) barc.push(l + ': deviazione ST discordante ≥ 1 mm con max(R|S) ≤ 6 mm');
+      righe.push(riga);
     });
-    sgScore = (c5 ? 5 : 0) + (c3 ? 3 : 0) + (c2 ? 2 : 0);
+    const sgScore = (c5 ? 5 : 0) + (c3 ? 3 : 0) + (c2 ? 2 : 0);
     const label = ctx.paced ? 'ritmo stimolato (VD)' : 'BBS';
+    ctx.sgarb = { righe, positivo: hits.length > 0, incerto: !hits.length && incerte.length > 0, label, nonVal: nonVal.map(x => x.split(' ')[0]) };
+    // derivazioni determinanti evidenziate nei pannelli «Derivazioni» (lesione = criterio di Smith-Sgarbossa positivo)
+    ctx.lesione = { ste: righe.filter(x => /^POSITIVO/.test(x.esito) && x.st > 0).map(x => x.l), std: righe.filter(x => /^POSITIVO/.test(x.esito) && x.st < 0).map(x => x.l) };
+    // tabella per derivazione (referto e pannelli «Derivazioni»)
+    const tab = righe.map(x => ({ nome: x.l + (x.r >= x.s ? ' (QRS positivo)' : ' (QRS negativo)'), valore: 'ST ' + f1(x.st) + ' mm · R ' + f1(x.r) + ' / S ' + (x.sTipo === 'misurata' ? '' : '≥ ') + f1(x.s) + ' mm' + (x.sEst ? ' (stimata ≈ ' + f1(x.sEst) + ')' : '') + (x.ratio !== null ? ' · ST/S ' + f2(x.ratio) : ''),
+      soglia: x.r >= x.s ? 'STE concordante ≥ 1 mm' : (['V1', 'V2', 'V3'].includes(x.l) ? 'STD concordante ≥ 1 mm; ' : '') + 'STE discordante con ST/S ≥ 0,25', esito: x.esito, fonte: 'Smith 2012; Meyers 2015' }));
+    const tabTxt = tab.map(r => r.nome + ': ' + r.valore + ' → ' + r.esito).concat(nonVal.length ? ['Non valutabili per Smith-Sgarbossa (R/S non misurate dalla foto: tracce sovrapposte o variabili): ' + nonVal.join(', ') + ' – misura R/S con lo strumento «Onda» per completare la valutazione.'] : []);
     if (hits.length) {
-      F.add(CAT.OMI, 'smith-sgarbossa', 'STEMI-equivalente: Smith-modified Sgarbossa positivo (' + label + ')', LIV.CRIT,
-        hits.concat(['Sgarbossa originale: punteggio ' + sgScore + (sgScore >= 3 ? ' (≥ 3, positivo)' : ' (< 3)') + '.',
-          'Smith-modified: sensibilità ~80–91%, specificità ~90–99% per occlusione coronarica acuta.']),
-        'Smith 2012; Meyers 2015; ACC 2022 ECDP; ESC 2023 ACS', 'Attivare il percorso STEMI / emodinamica.', 'omi');
+      const f = F.add(CAT.OMI, 'smith-sgarbossa', 'STEMI-equivalente: Smith-modified Sgarbossa positivo (' + label + ')', LIV.CRIT,
+        tabTxt.concat(hits.map(h => 'Determinante → ' + h), ['Sgarbossa originale: punteggio ' + sgScore + (sgScore >= 3 ? ' (≥ 3, positivo)' : ' (< 3)') + '.',
+          ctx.paced ? 'Ritmo stimolato dal VD (PERFECT, Dodd 2021): sensibilità 81%, specificità 96% (controlli PS) / 84% (controlli angiografici).' : 'BBS: sensibilità 80–91%, specificità 90–99% (Smith 2012, Meyers 2015); in una validazione esterna in PS 60% / 86% (Lindow 2024).']),
+        'Smith 2012; Meyers 2015; Dodd 2021 (PERFECT); ACC 2022 ECDP; ESC 2023 ACS', 'Attivare il percorso STEMI / emodinamica.', 'omi');
+      if (f) f.tabella = tab;
+    } else if (incerte.length) {
+      const f = F.add(CAT.OMI, 'smith-sgarbossa-inc', 'OMI non escludibile (' + label + '): misura ST e S in ' + incerte.map(x => x.split(':')[0]).join(', '), LIV.ALTO,
+        tabTxt.concat(['Determinanti incerte: ' + incerte.join('; ') + '.',
+          'La S tocca la riga sottostante: il rapporto ST/S dalla foto è solo stimato. Misura la profondità della S con lo strumento «Onda S» (pagina Modifica) o sul PDF dell\'elettrocardiografo: il referto si ricalcola (Smith-Sgarbossa positivo se ST/S ≥ 0,25).']),
+        'Smith 2012; Meyers 2015; Dodd 2021', 'Con dolore toracico: ECG ripetuto (anche con derivazioni a guadagno 5 mm/mV per vedere tutta la S), troponina, valutazione medica immediata.', 'omiSosp');
+      if (f) f.tabella = tab;
     }
     if (!ctx.paced && barc.length && !hits.length) {
       F.add(CAT.OMI, 'barcelona', 'Algoritmo di Barcellona positivo (BBS)', LIV.CRIT,
-        barc.concat(['Algoritmo derivato e validato internamente (sens. 93–95%, spec. 89–94%); validazione esterna limitata.']),
-        'Di Marco A et al. JAHA 2020', 'Discutere con emodinamista; considerare angiografia urgente.', 'omi');
+        barc.concat(['Derivazione: sens. 93–95%, spec. 89–94% (Di Marco 2020); validazione esterna in PS: sens. 53%, spec. 82% (Lindow 2024) → confermare con ECG seriati, troponina ed ecocardiogramma.']),
+        'Di Marco A et al. JAHA 2020; Lindow T et al. Int J Cardiol 2024', 'Discutere con emodinamista; considerare angiografia urgente.', 'omi');
     } else if (!ctx.paced && barc.length && hits.length) {
       F.list.find(f => f.id === 'smith-sgarbossa').dettagli.push('Anche l\'algoritmo di Barcellona è positivo: ' + barc.join('; ') + '.');
     }
-    if (!hits.length && !barc.length) {
+    if (!hits.length && (ctx.paced || !barc.length) && !incerte.length) { // Barcellona non si applica al ritmo stimolato
       const anyST = LEADS.some(l => st(d, l) !== null);
-      if (anyST) F.add(CAT.OMI, 'sgarbossa-neg', 'Sgarbossa / Smith-modified / Barcellona negativi (' + label + ')', LIV.INFO,
-        ['Un risultato negativo non esclude l\'IMA: ripetere ECG, troponina, ecocardiogramma.'], 'Smith 2012; Di Marco 2020');
+      if (anyST) { const f = F.add(CAT.OMI, 'sgarbossa-neg', 'Sgarbossa / Smith-modified / Barcellona negativi (' + label + ')', LIV.INFO,
+        tabTxt.concat(['Un risultato negativo non esclude l\'IMA: ripetere ECG, troponina, ecocardiogramma (validazione esterna: sensibilità 53–60%, Lindow 2024).']), 'Smith 2012; Di Marco 2020; Lindow 2024'); if (f) f.tabella = tab; }
     }
   }
 
@@ -1139,6 +1188,7 @@
     let omiTxt;
     if (F.has('smith-sgarbossa')) omiTxt = 'Smith-modified Sgarbossa POSITIVO → occlusione acuta da trattare come STEMI, indipendentemente da una cicatrice.';
     else if (F.has('barcelona')) omiTxt = 'algoritmo di Barcellona POSITIVO → discutere subito con l\'emodinamista.';
+    else if (F.has('smith-sgarbossa-inc')) omiTxt = 'Smith-modified Sgarbossa NON ESCLUDIBILE (S profonde lette come valore minimo dalla foto): misura ST e S nelle derivazioni indicate.';
     else if (F.has('sgarbossa-neg')) omiTxt = 'Sgarbossa / Smith-modified / Barcellona negativi nelle derivazioni lette (non escludono l\'IMA: ECG seriati e troponina).';
     else omiTxt = 'ST non inserito: misura lo ST (punto J) e R/S nelle 12 derivazioni per applicare Sgarbossa / Smith-modified / Barcellona.';
     const comuni = ['Indica miocardio infartuato (IM pregresso o recente), come un\'onda Q: NON è un segno di occlusione in atto. Occlusione acuta: ' + omiTxt,
@@ -1533,6 +1583,102 @@
   }
 
   /* =====================================================================
+     7b. 1.7.0 – DIAGNOSI DIFFERENZIALE DEL SOPRASLIVELLAMENTO ST (richiesta C di Cimox del 07/12)
+     STEMI/OMI vs ripolarizzazione precoce (RP) vs pericardite: per ogni ipotesi gli elementi a favore e contro
+     letti dal tracciato (automatici o indicati a mano), la conclusione più probabile e le fonti. Regola di sicurezza:
+     un reperto di pericardite o di RP NON declassa né nasconde uno STEMI/OMI – con qualunque reperto OMI (tag «omi»)
+     la conclusione è «STEMI/OMI», con un reperto «OMI non escludibile» è «OMI non escludibile».
+     Fonti: ESC 2025 miocarditi e pericarditi (Schulz-Menger J, Collini V et al. Eur Heart J 2025;46:3952: criteri
+     diagnostici – dolore tipico + ≥ 2 tra sfregamento, alterazioni ECG, PCR elevata, versamento nuovo/in aumento,
+     infiammazione pericardica alla RM); Witting MD et al. J Emerg Med 2020 (165 STEMI vs 42 pericarditi: segno di
+     Spodick 5% vs 29%; predittori di STEMI: STD fuori da V1/aVR OR 31, STE III > II OR 21, assenza di PR
+     sottoslivellato OR 12); Porela P et al. Ann Noninvasive Electrocardiol 2012 (PR sottoslivellato ≥ 0,5 mm in
+     qualunque derivazione: sens. 88%, spec. 78% per miopericardite vs STEMI); Ginzton LE, Laks MM. Circulation
+     1982;65:1004 (ST/T in V6 ≥ 0,25 → pericardite vs variante normale); Macfarlane PW et al. JACC 2015;66:470 (RP:
+     notch/slurring terminale con Jp ≥ 0,1 mV in ≥ 2 contigue inferiori/laterali, V1–V3 escluse, QRS < 120 ms);
+     Bischof JE, Smith SW et al. Am J Emerg Med 2016 (qualunque STD in aVL: 154/154 STEMI inferiori, 0/49 pericarditi);
+     Lee DH, Walsh B, Smith SW. Am J Emerg Med 2016;34:2182 (distorsione terminale V2–V3: 0/171 RP); Driver BE et al.
+     J Electrocardiol 2017;50:561 (formula a 4 variabili ≥ 18,2: sens. 89%, spec. 95%); Aslanger E et al. Am J Cardiol
+     2018;122:1303 (formula semplificata < 12: sens. 87%, spec. 92%); IV UDMI 2018 / V UDMI 2026. */
+  function ddxSTE(d, m, F, ctx) {
+    if (ctx.lbbb || ctx.paced || ctx.wpw) return;
+    const p = d.pattern || {};
+    const stv = {}; LEADS.forEach(l => { stv[l] = st(d, l); });
+    const ste = LEADS.filter(l => l !== 'aVR' && stv[l] !== null && stv[l] >= 1);
+    const pericSegni = !!(p.prDep || p.prAVR || p.spodick);
+    if (ste.length < 2 && !(pericSegni && ste.length) && !p.ripolPrecoce) return;
+    const terr = territorioDi(ste);
+    const recip = LEADS.filter(l => !['aVR', 'V1'].includes(l) && stv[l] !== null && stv[l] <= -0.5);
+    const inf = ['II', 'III', 'aVF'].some(l => ste.includes(l));
+    const stdAVL = stv.aVL !== null && stv.aVL <= -0.5;
+    const iii = stv.III !== null && stv.II !== null && stv.III > stv.II && stv.III >= 0.5;
+    const iiGt = stv.III !== null && stv.II !== null && stv.II >= 0.5 && stv.II > stv.III;
+    const sh = d.autoSTShape || {};
+    const concavi = (sh.concavo || []).filter(l => ste.includes(l)), convessi = (sh.convesso || []).filter(l => ste.includes(l));
+    const tV6 = amp(d, 'V6', 't'); const ginz = stv.V6 !== null && tV6 && tV6 > 0 && stv.V6 >= 0.5 ? stv.V6 / tV6 : null;
+    const diffuso = ste.length >= 4 && terr.length >= 2;
+    const qOnde = !!(p.qPatologiche || F.has('q-pat-auto') || F.has('q-pat'));
+    const tIper = !!(p.tIperAnt || p.tIperInf || p.tIperLat);
+    const omiF = F.list.filter(f => f.tag === 'omi'), sospF = F.list.filter(f => f.tag === 'omiSosp');
+    const formulaPos = F.has('formula-iva'), formulaNeg = F.has('formula-iva-neg');
+    const jWave = !!p.ripolPrecoce;
+    // elementi
+    const omiPro = [], omiCon = [], perPro = [], perCon = [], rpPro = [], rpCon = [];
+    if (F.has('stemi') || F.has('stemi-gap')) omiPro.push('criteri di STEMI (STE in derivazioni contigue sopra soglia)');
+    if (recip.length) { omiPro.push('STD reciproco in ' + recip.join(', ')); perCon.push('STD fuori da aVR/V1 (' + recip.join(', ') + ')'); rpCon.push('STD reciproco'); } else { omiCon.push('nessun STD reciproco'); perPro.push('nessun STD reciproco (salvo aVR/V1)'); }
+    if (inf && stdAVL) { omiPro.push('STD in aVL con STE inferiore (Bischof 2016: 0/49 pericarditi)'); perCon.push('STD in aVL'); }
+    if (iii) { omiPro.push('STE III > II'); perCon.push('STE III > II (OR 21 per STEMI)'); }
+    if (iiGt && diffuso) perPro.push('STE II ≥ III');
+    if (convessi.length || p.stConvesso) { omiPro.push('ST a convessità superiore' + (convessi.length ? ' (' + convessi.join(', ') + ')' : '')); perCon.push('ST convesso'); rpCon.push('ST convesso'); }
+    if (concavi.length) { perPro.push('ST concavo (' + concavi.join(', ') + ')'); rpPro.push('ST concavo (' + concavi.join(', ') + ')'); if (!convessi.length) omiCon.push('ST concavo'); }
+    if (qOnde) { omiPro.push('onde Q patologiche'); perCon.push('onde Q'); rpCon.push('onde Q'); }
+    if (tIper) { omiPro.push('T iperacute'); rpCon.push('T iperacute (sproporzionate al QRS)'); }
+    if (p.distorsioneTerminale) { omiPro.push('distorsione terminale del QRS in V2–V3 (Lee/Smith 2016: 0/171 RP)'); rpCon.push('distorsione terminale del QRS'); }
+    if (formulaPos) { omiPro.push('formula IVA positiva (Driver 2017 / Aslanger 2018)'); rpCon.push('formula IVA positiva'); }
+    if (formulaNeg) { rpPro.push('formula IVA negativa (favorisce variante normale)'); }
+    if (diffuso) { perPro.push('STE diffuso in ' + ste.length + ' derivazioni (' + terr.join(', ') + ')'); omiCon.push('STE diffuso a più territori senza reciprocità tipica'); } else if (ste.length) { omiPro.push('STE localizzato (' + terr.join(', ') + ')'); perCon.push('STE localizzato a un territorio'); }
+    if (p.prDep) { perPro.push('PR sottoslivellato' + (d.autoPRDep ? ' (' + d.autoPRDep.join(', ') + ')' : '') + ' (Porela 2012: sens. 88%, spec. 78%)'); rpCon.push('PR sottoslivellato'); }
+    else { perCon.push('PR non sottoslivellato'); omiPro.push('PR non sottoslivellato (OR 12 per STEMI vs pericardite)'); }
+    if (p.prAVR) perPro.push('PR sopraslivellato in aVR');
+    if (p.spodick) { perPro.push('segno di Spodick (TP discendente: 29% pericarditi vs 5% STEMI)'); }
+    if (ginz !== null) { if (ginz >= 0.25) { perPro.push('ST/T in V6 = ' + f2(ginz) + ' (≥ 0,25)'); rpCon.push('ST/T in V6 ≥ 0,25'); } else { rpPro.push('ST/T in V6 = ' + f2(ginz) + ' (< 0,25)'); perCon.push('ST/T in V6 < 0,25'); } }
+    if (jWave) { rpPro.push('onda J (notch/slurring terminale) inferolaterale' + (d.autoER ? ' (' + d.autoER.join(', ') + ')' : '')); }
+    else rpCon.push('nessuna onda J (notch) inferolaterale riconosciuta');
+    if (ste.length && ste.every(l => stv[l] < 3)) rpPro.push('STE modesto (< 3 mm)');
+    const maxSte = ste.length ? Math.max.apply(null, ste.map(l => stv[l])) : 0;
+    if (maxSte >= 5) { rpCon.push('STE ≥ 5 mm'); perCon.push('STE ≥ 5 mm'); }
+    // conclusione
+    let concl, liv = LIV.INFO, tag;
+    const scoreP = perPro.length - perCon.length, scoreR = rpPro.length - rpCon.length;
+    // segni SPECIFICI di occlusione (non il solo voltaggio dello STE): reciprocità, STD in aVL con STE inferiore, STE III > II,
+    // convessità, onde Q, T iperacute, distorsione terminale, formula IVA positiva, pattern OMI diversi dai criteri di voltaggio
+    const omiSpec = recip.length > 0 || (inf && stdAVL) || iii || convessi.length > 0 || !!p.stConvesso || qOnde || tIper || !!p.distorsioneTerminale || formulaPos ||
+      omiF.some(f => ['stemi', 'stemi-gap', 'peric-vs-omi'].indexOf(f.id) < 0);
+    const pericPatt = !!(p.prDep || p.prAVR || p.spodick) && diffuso && !convessi.length;
+    const rpPatt = jWave && !p.prDep && !formulaPos;
+    if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
+    else if (omiF.length && !omiSpec && rpPatt) { concl = 'Ripolarizzazione precoce possibile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – ECG seriati, troponina, confronto con ECG precedenti'; liv = LIV.ALTO; }
+    else if (omiF.length) { concl = 'STEMI/OMI più probabile: prevale sulle altre ipotesi (' + omiF.slice(0, 2).map(f => f.titolo.replace(/^STEMI-equivalente: /, '')).join('; ') + ')'; liv = LIV.ALTO; }
+    else if (sospF.length) { concl = 'OMI NON ESCLUDIBILE (' + sospF[0].titolo + '): pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'; liv = LIV.ALTO; }
+    else if (pericSegni && diffuso && !recip.length && !(inf && stdAVL) && !iii && scoreP >= 2) { concl = 'Pericardite acuta più probabile (pattern ECG): STE diffuso concavo senza reciprocità con alterazioni del PR/TP – diagnosi clinica (ESC 2025: dolore tipico + ≥ 2 tra sfregamento, ECG, PCR, versamento, RM)'; liv = LIV.MOD; }
+    else if ((jWave || concavi.length || formulaNeg) && !recip.length && !p.prDep && scoreR >= 1 && !convessi.length) { concl = 'Ripolarizzazione precoce / variante normale più probabile: STE concavo senza reciprocità' + (jWave ? ', con onda J' : '') + ' – solo se la clinica è compatibile; con dolore toracico ECG seriati'; liv = LIV.INFO; }
+    else { concl = 'Nessuna ipotesi prevalente dal solo ECG: STE da interpretare con la clinica, ECG seriati (ogni 15–30 min con sintomi) e troponina'; liv = ste.length >= 2 ? LIV.MOD : LIV.INFO; }
+    if (ctx.postCCH) concl += '. Post-cardiochirurgia: la pericardite post-pericardiotomica è frequente, ma uno STE localizzato con reciprocità o nuove onde Q impone di escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)';
+    const lst = a => a.length ? a.join('; ') : '—';
+    const tab = [
+      { nome: 'STEMI / OMI', valore: lst(omiPro), soglia: lst(omiCon), esito: omiF.length ? (omiSpec || !(pericPatt || rpPatt) ? 'PREVALE' : 'NON ESCLUSO (criteri di STEMI)') : sospF.length ? 'NON ESCLUDIBILE' : omiPro.length > omiCon.length ? 'possibile' : 'meno probabile', fonte: 'IV/V UDMI; Witting 2020; Bischof 2016; Lee/Smith 2016; Driver 2017; Aslanger 2018' },
+      { nome: 'Pericardite acuta', valore: lst(perPro), soglia: lst(perCon), esito: /^(Pericardite|Pattern di pericardite)/.test(concl) ? 'PIÙ PROBABILE' : omiF.length ? 'non esclude l\'OMI' : scoreP >= 1 ? 'possibile' : 'meno probabile', fonte: 'ESC 2025; Porela 2012; Witting 2020; Ginzton 1982' },
+      { nome: 'Ripolarizzazione precoce', valore: lst(rpPro), soglia: lst(rpCon), esito: /^Ripolarizzazione precoce \/ variante/.test(concl) ? 'PIÙ PROBABILE' : /^Ripolarizzazione precoce possibile/.test(concl) ? 'possibile' : omiF.length ? 'non esclude l\'OMI' : scoreR >= 1 ? 'possibile' : 'meno probabile', fonte: 'Macfarlane 2015; Ginzton 1982; Driver 2017' }
+    ];
+    const f = F.add(CAT.RIPOL, 'ddx-ste', 'Diagnosi differenziale del sopraslivellamento ST: ' + concl.split(':')[0], liv,
+      tab.map(r => r.nome + ' – a favore: ' + r.valore + ' · contro: ' + r.soglia + ' → ' + r.esito).concat(['Conclusione: ' + concl + '.',
+        'Regola di sicurezza: segni di pericardite o di ripolarizzazione precoce NON escludono un OMI; reciprocità, STD in aVL, STE III > II, ST convesso, onde Q nuove, T iperacute, distorsione terminale o formula positiva fanno prevalere l\'OMI. Calcolatore DD del sopraslivellamento ST: scheda Calcoli.']),
+      'ESC 2025 Miocarditi/Pericarditi; Macfarlane 2015; Ginzton & Laks 1982; Witting 2020; Porela 2012; Bischof 2016; Lee/Smith 2016; Driver 2017; Aslanger 2018', tag);
+    if (f) { f.tabella = tab; f.tabCols = ['Ipotesi', 'A favore', 'Contro', 'Valutazione']; f.conclusioneDD = concl; }
+    ctx.ddxSTE = { concl, omi: omiF.length > 0 };
+  }
+
+  /* =====================================================================
      7. RIPOLARIZZAZIONE, PERICARDITE, PATTERN SPECIALI
      ===================================================================== */
   function analizzaRipol(d, m, F, ctx) {
@@ -1588,6 +1734,12 @@
           // 1.3.6: senza STE diffuso il solo PR alterato non basta per il «pattern di pericardite» (segnalazione tracciato 6)
           F.add(CAT.RIPOL, 'pr-isolato', 'Alterazioni del PR senza sopraslivellamento ST diffuso', LIV.INFO,
             ['Segni: ' + pericSegni.join('; ') + '. Senza STE diffuso (≥ 4 derivazioni di ≥ 2 territori) non bastano per il pattern ECG di pericardite né indicano un OMI.'].concat(contro.length ? ['Presenti anche ' + contro.join('; ') + ': verificali sul tracciato (piccoli valori letti dalla foto possono essere rumore di misura).'] : []).concat(ctx.postCCH ? ['Post-cardiochirurgia: la pericardite post-pericardiotomica è una diagnosi clinica (dolore, sfregamento, versamento, PCR): l\'ECG può essere poco tipico.'] : []), 'ESC 2025 Miocarditi e Pericarditi');
+        } else if (F.list.some(f => f.tag === 'omi')) {
+          // 1.7.0 (richiesta C, sicurezza): con criteri di STEMI/OMI i segni di pericardite NON declassano l'OMI (caso 1)
+          F.add(CAT.RIPOL, 'pericardite', 'Segni di pericardite presenti, ma prevale lo STEMI/OMI', LIV.MOD,
+            ['Segni: ' + pericSegni.join('; ') + '.', ginz, 'I criteri di occlusione coronarica presenti (vedi scheda Infarto) prevalgono: la pericardite è una diagnosi di esclusione in presenza di STE che soddisfa i criteri di STEMI (ESC 2025: la SCA è la principale diagnosi differenziale).',
+              ctx.postCCH ? 'Nel post-cardiochirurgia: pericardite post-pericardiotomica frequente, ma va esclusa l\'occlusione di un graft (IM correlato a procedura).' : ''].filter(Boolean),
+            'ESC 2025 Miocarditi e Pericarditi; Witting 2020', 'Trattare come possibile OMI: ECG seriati, troponina, ecocardiogramma, coronarografia se il dubbio persiste.');
         } else {
           F.add(CAT.RIPOL, 'pericardite', 'Pattern ECG di pericardite acuta', LIV.ALTO,
             ['Criteri: ' + pericSegni.join('; ') + '; assenza di reciprocità (eccetto aVR/V1).', ginz,
@@ -1607,10 +1759,10 @@
       if (['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] >= 1)) alto.push('localizzazione inferiore');
       if (LEADS.some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
       F.add(CAT.RIPOL, 'rp', 'Pattern di ripolarizzazione precoce' + (alto.length ? ' con caratteristiche ad alto rischio' : ''), alto.length ? LIV.MOD : LIV.NORM,
-        ['Elevazione del punto J ≥ 1 mm con notch o slurring terminale del QRS in ≥ 2 derivazioni inferiori e/o laterali contigue (esclude V1–V3).',
+        (F.list.some(f => f.tag === 'omi') ? ['Criteri di STEMI/OMI presenti: la ripolarizzazione precoce NON spiega lo STE e non declassa l\'occlusione (vedi scheda Infarto).'] : []).concat(d.autoER ? ['Onda J riconosciuta dalla lettura automatica in ' + d.autoER.join(', ') + '.'] : []).concat(['Elevazione del punto J ≥ 1 mm con notch o slurring terminale del QRS in ≥ 2 derivazioni inferiori e/o laterali contigue (esclude V1–V3).',
           alto.length ? 'Caratteristiche associate a maggior rischio aritmico: ' + alto.join(', ') + '.' : 'ST ascendente: variante comune, generalmente benigna.',
           'Una "ripolarizzazione precoce" in V2–V4 va discriminata dall\'occlusione IVA con la formula a 4 variabili.',
-          'Sindrome (ERS) solo con aritmie/arresto: Shanghai score ERS modificato 2026 (J ≥ 0,2 mV in > 2 inferolaterali con ST orizzontale/discendente = 2 punti; ≥ 5 punti probabile/definita, 3–4,5 possibile).'],
+          'Sindrome (ERS) solo con aritmie/arresto: Shanghai score ERS modificato 2026 (J ≥ 0,2 mV in > 2 inferolaterali con ST orizzontale/discendente = 2 punti; ≥ 5 punti probabile/definita, 3–4,5 possibile).']),
         'Macfarlane PW et al. JACC 2015; ESC 2022 VA; consenso J-wave 2026');
     }
 
@@ -1762,6 +1914,7 @@
     } else if ((ctx.ritmoNcIrr || ctx.ritmo === 'irregolare' || ctx.ritmo === 'fa' || ctx.ritmo === 'flutter') && F.list.some(f => f.tag === 'omi')) {
       F.list.filter(f => f.tag === 'omi').forEach(f => f.dettagli.push('Ritmo irregolare senza P organizzate (FA/flutter?): le onde F/f possono contribuire al sopraslivellamento (pseudo-STE) – verifica J e J+60 tra le onde F, ma un OMI NON è escluso.'));
     }
+    ddxSTE(d, m, F, ctx); // 1.7.0: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
@@ -1826,7 +1979,7 @@
         // 1.5.3: CONCLUSIONE immediata (richiesta di Cimox 27/11): diagnosi principali in una riga, in ordine di
         // gravità, come la lettura stampata dall'elettrocardiografo; l'operatore conferma o corregge
         conclusione: [ritmoT].concat(F.list.filter(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && noConcl.indexOf(f.id) < 0 &&
-          ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
+          f.id !== 'ddx-ste' && ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
           .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8),
         arteria
       },

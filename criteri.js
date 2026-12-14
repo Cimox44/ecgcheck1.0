@@ -1,7 +1,7 @@
 /* =====================================================================
    ECGcheck — Pagina «Criteri»: testo di consultazione (offline)
    Tabelle sinottiche con fonte e data di ogni sezione.
-   Revisione: 07/12/2026 (criteri 2026.12.07; 1.6.4: sezione «BBS e ritmo stimolato», segni di Cabrera e Chapman)
+   Revisione: 14/12/2026 (criteri 2026.12.14; 1.7.0: lettura automatica di Smith-Sgarbossa, Cabrera/Chapman e DD STEMI–RP–pericardite)
    ===================================================================== */
 (function (root) {
   'use strict';
@@ -100,7 +100,7 @@
     },
     {
       id: 'peric', titolo: 'Pericardite acuta e pericardite vs OMI', data: '11/2026',
-      fonte: 'Schulz-Menger J, Imazio M et al. 2025 ESC Guidelines myocarditis and pericarditis (Eur Heart J 2025;46:3952); Bischof JE, Smith SW Am J Emerg Med 2016; Ginzberg 1983',
+      fonte: 'Schulz-Menger J, Collini V et al. 2025 ESC Guidelines myocarditis and pericarditis (Eur Heart J 2025;46:3952-4041); Imazio M, Collini V et al. Trends Cardiovasc Med 2026;36:317; Bischof JE, Smith SW et al. Am J Emerg Med 2016; Witting MD et al. J Emerg Med 2020; Porela P et al. Ann Noninvasive Electrocardiol 2012;17:141; Ginzton LE, Laks MM. Circulation 1982;65:1004',
       html: '<p>Diagnosi ESC 2025: ≥ 2 tra dolore pericarditico, sfregamento, <b>STE diffuso di nuova insorgenza o sottoslivellamento del PR</b>, versamento pericardico (nuovo o in aumento); supportivi: PCR/VES, imaging (RM). Stadi ECG di Spodick: I STE diffuso concavo + PR sottoslivellato; II normalizzazione; III T negative; IV normalizzazione.</p>' +
         T(['Elemento', 'Pericardite', 'OMI'], [
           ['Distribuzione STE', 'diffusa, non territoriale (anche I, II, aVL, aVF, V2–V6)', 'territoriale'],
@@ -112,7 +112,36 @@
           ['Onde Q, QT', 'assenti; QT normale', 'Q possibili; QT spesso più lungo'],
           ['Segno di Spodick', 'pendenza discendente del TP', '—'],
           ['ST/T in V6', '≥ 0,25 (vs ripolarizzazione precoce)', '—']
-        ]) + '<p class="hint">Post-cardiochirurgia: lo STE diffuso è frequente (pericardite post-pericardiotomica); un STE regionale nuovo con reciprocità richiede sempre di escludere l\'IMA tipo 5/procedurale (V UDMI: "procedure-related MI").</p>'
+        ]) + '<p class="hint">Post-cardiochirurgia: lo STE diffuso è frequente (pericardite post-pericardiotomica); un STE regionale nuovo con reciprocità richiede sempre di escludere l\'IMA tipo 5/procedurale (V UDMI: "procedure-related MI").</p>' +
+        '<p><b>ESC 2025 (aggiornamento):</b> pericardite definita = presentazione tipica (di solito dolore toracico pleuritico) + almeno 2 criteri di supporto tra sfregamento pericardico, alterazioni ECG, <b>PCR elevata</b>, versamento nuovo o in aumento, <b>infiammazione pericardica alla RM</b> (edema/LGE); «possibile» con un solo criterio. Nuovo termine ombrello: sindromi miopericardiche infiammatorie (IMPS).</p>' +
+        T(['Segno ECG (lettura automatica 1.7.0)', 'Pericardite', 'STEMI', 'Fonte'], [
+          ['Segno di Spodick (TP discendente)', '29% (IC 16–45)', '5% (IC 3–10)', 'Witting 2020 (42 pericarditi, 165 STEMI)'],
+          ['PR sottoslivellato (≥ 0,5 mm) in qualunque derivazione', 'sens. 88%', 'spec. 78% per miopericardite vs STEMI', 'Porela 2012'],
+          ['STD fuori da V1/aVR', 'raro', 'OR 31 per STEMI', 'Witting 2020'],
+          ['STE III > II', 'raro', 'OR 21 per STEMI', 'Witting 2020'],
+          ['PR non sottoslivellato', '—', 'OR 12 per STEMI', 'Witting 2020'],
+          ['Qualunque STD in aVL (STE inferiore)', '0/49', '154/154', 'Bischof 2016'],
+          ['ST/T in V6 ≥ 0,25 (ST all\'inizio / ampiezza della T)', 'pericardite', 'ripolarizzazione precoce < 0,25', 'Ginzton & Laks 1982 (19 vs 20 casi)']
+        ])
+    },
+    {
+      id: 'ddx-ste', titolo: 'Diagnosi differenziale automatica del sopraslivellamento ST: STEMI/OMI – ripolarizzazione precoce – pericardite', data: '12/2026',
+      fonte: 'ESC 2025 miocarditi/pericarditi; Macfarlane PW et al. JACC 2015;66:470; Ginzton & Laks 1982; Witting 2020; Porela 2012; Bischof 2016; Lee DH, Walsh B, Smith SW. Am J Emerg Med 2016;34:2182; Driver BE et al. J Electrocardiol 2017;50:561; Aslanger E et al. Am J Cardiol 2018;122:1303; IV UDMI 2018; V UDMI 2026 (Eur Heart J 2026)',
+      html: '<p>Con STE ≥ 1 mm in ≥ 2 derivazioni il referto mostra il reperto «Diagnosi differenziale del sopraslivellamento ST» con una <b>tabella a tre ipotesi</b> (elementi a favore, contro, valutazione) e la conclusione più probabile. I segni sono letti dalla foto/PDF (proposte automatiche modificabili nella scheda Pattern) o inseriti a mano.</p>' +
+        T(['Segno', 'Lettura automatica (1.7.0)', 'Prudenza'], [
+          ['PR sottoslivellato / PR in aVR', 'livello del PR (40–8 ms prima del QRS) rispetto al TP (270–230 ms prima): ≤ −0,5 mm in ≥ 3 derivazioni (≥ 1 periferica e ≥ 1 precordiale); aVR ≥ +0,5 mm', 'solo con P riconosciute, PR ≤ 220 ms, TP non sovrapposto alla T precedente e STE presente (senza STE il valore non si distingue dal rumore)'],
+          ['Segno di Spodick', 'TP: livello 40–70 ms dopo la fine della T meno livello prima della P ≥ 0,8 mm in ≥ 3 derivazioni', 'linea di base inclinata e T lunghe possono imitarlo'],
+          ['Onda J (RP)', 'interruzione della branca discendente della R (notch/«spalla») ≥ 1 mm sopra la linea di base, seguita da nuova discesa, in ≥ 2 contigue inferiori/laterali (V1–V3 escluse)', 'lo slurring puro non è riconosciuto; QRS globale misurato nelle derivazioni senza onda J'],
+          ['Forma dello ST', 'scostamento medio del tratto J → picco della T dalla retta che li unisce: concavo / rettilineo / convesso', 'solo con ST ≥ 0,8 mm e T più alta del J'],
+          ['Formule IVA', 'formula a 4 variabili (≥ 18,2: sens. 89%, spec. 95%) e semplificata di Aslanger (< 12: sens. 87%, spec. 92%)', 'con R/S di V2–V4 lette come valori minimi → «non escludibile»']
+        ]) +
+        T(['Regola di sicurezza', 'Conclusione'], [
+          ['Qualunque segno specifico di occlusione: reciprocità (fuori da aVR/V1), STD in aVL con STE inferiore, STE III > II, ST convesso, onde Q, T iperacute, distorsione terminale, formula positiva, pattern OMI', '<b>STEMI/OMI prevale</b>: la pericardite o la RP non lo declassano'],
+          ['Solo criteri di voltaggio di STEMI + pattern di pericardite (STE diffuso concavo, PR/TP alterati, nessuna reciprocità)', '«Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: OMI non escluso» (la scheda Infarto resta «alto»)'],
+          ['Solo criteri di voltaggio + onda J, formula negativa, nessuna reciprocità', '«Ripolarizzazione precoce possibile, MA OMI non escluso»'],
+          ['OMI non escludibile (valori incerti dalla foto)', 'pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'],
+          ['Post-cardiochirurgia', 'pericardite post-pericardiotomica frequente, ma STE localizzato con reciprocità o Q nuove → escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)']
+        ])
     },
     {
       id: 'rp', titolo: 'Ripolarizzazione precoce e sindromi dell\'onda J', data: '11/2026',
@@ -224,7 +253,25 @@
           ['Frammentazione non ischemica', 'cardiomiopatia dilatativa, sarcoidosi, miocardite, BBS molto largo: confermare con eco (acinesia/assottigliamento) o RM (LGE)'],
           ['Stimolazione biventricolare / del sistema di conduzione', 'Cabrera/Chapman e Sgarbossa non validati'],
           ['Post-cardiochirurgia', 'confrontare con l\'ECG preoperatorio: un notch nuovo fa sospettare un IM correlato a procedura (V UDMI) → troponina, eco, graft; con stimolazione epicardica sono descritte incisure tardive analoghe']
-        ]) + '<p class="hint">Nell\'app: scheda Pattern → «BBS / ritmo stimolato dal VD: cicatrice». Con BBS o stimolazione VD il referto mostra sempre il riepilogo dei due binari.</p>'
+        ]) +
+        '<p><b>1.7.0 – lettura automatica (richieste A e B)</b></p>' +
+        T(['Regola', 'Definizione', 'Accuratezza / fonte'], [
+          ['Smith-modified Sgarbossa', '≥ 1 derivazione con STE concordante ≥ 1 mm, oppure STD concordante ≥ 1 mm in V1–V3, oppure STE discordante ≥ 1 mm con ST/S ≥ 0,25 (ST al punto J rispetto al PR)', 'derivazione: sens. 91%, spec. 90% (Smith 2012); BBS: sens. 80%, spec. 99% (Meyers 2015); ritmo stimolato VD: sens. 81%, spec. 96% vs controlli PS e 84% vs controlli angiografici (studio PERFECT, Dodd 2021)'],
+          ['Barcellona (solo BBS)', 'deviazione ST concordante ≥ 1 mm in qualunque derivazione, o discordante ≥ 1 mm dove max(R|S) ≤ 6 mm', 'derivazione: sens. 95%, spec. 89%; validazione interna 93% / 94% (Di Marco 2020)'],
+          ['Validazione esterna in PS', 'BBS o stimolazione, 15 OMI su 623 pazienti', 'Barcellona 53% / 82%, Smith-modified 60% / 86%, Sgarbossa 27% / 86% (Lindow T et al. Int J Cardiol 2024;395:131569): nessuna regola basta da sola']
+        ]) +
+        T(['Misura dalla foto / PDF', 'Come', 'Sicurezza'], [
+          ['Punto J con QRS largo', 'punto J globale: fine del QRS nelle derivazioni simultanee (2ª fine più tardiva tra quelle con QRS ≥ 3 mm); lo ST delle derivazioni a basso voltaggio si rimisura lì', 'solo con QRS globale ≥ 120 ms'],
+          ['S che tocca la riga sottostante', 'valore minimo («≥»): rapporto ST/S massimo = ST/S «≥»; se < 0,25 negativo certo; altrimenti S ricostruita prolungando le due branche (stima)', 'con la stima: ≥ 0,20 → «OMI non escludibile – misura ST e S» (mai STEMI-equivalente da una stima)'],
+          ['Spike di stimolazione', 'deflessione ≥ 2,5 mm con salita ≥ 70% in ≤ 6 ms e ritorno alla linea di base in ≤ 6 ms, subito prima del QRS, in ≥ 60% dei battiti e in ≥ 3 derivazioni (≥ 1 periferica, ≥ 1 precordiale), QRS ≥ 120 ms → «possibile ritmo stimolato»; spike cancellati prima delle misure', 'gli spike reali durano < 0,5 ms (Kligfield 2007): con uscite bipolari o filtri possono essere invisibili → nessuna proposta senza evidenza'],
+          ['Segno di Cabrera (automatico)', 'incisura (plateau o inversione) sulla risalita della S in V3–V5, durata misurata ≥ 32 ms ≈ 40 ms reali (calibrazione su incisure sintetiche: errore −2…−8 ms), in ≥ 2 battiti e ≥ 60% dei battiti', 'solo con BBS o stimolazione VD, risoluzione ≥ 6 px/mm (foto/screenshot), mai con QRS stretto, BBDx, CRT o tracce sovrapposte'],
+          ['Segno di Chapman (automatico)', 'incisura sulla salita della R in I, aVL, V6 sotto il 60% dell\'ampiezza della R', 'l\'incisura medio-QRS vicino al picco (criterio di Strauss del BBS) NON è un Chapman; da solo poco specifico']
+        ]) +
+        T(['Altri dati verificati (dicembre 2026)', 'Valore'], [
+          ['Théraulaz D et al. J Electrocardiol 2007;40:496 (stimolati)', 'Cabrera il segno singolo migliore (sens. 63,6%); 5 segni insieme sens. 86,4%, spec. 65,8%; inutili nella stimolazione biventricolare'],
+          ['QRS frammentato largo (Das MK et al. Circ Arrhythm Electrophysiol 2008;1:258)', '> 2 incisure su R o S in ≥ 2 derivazioni contigue: cicatrice sens. 86,8%, spec. 92,5% (con blocco di branca 88,6% / 94,4%)'],
+          ['PACE 2002;25:1061 (Cabrera + Chapman sens. 77,7%, spec. 82,2%)', 'dato riportato dalla letteratura secondaria; l\'abstract originale non è stato riverificabile in questa revisione']
+        ]) + '<p class="hint">Nell\'app: scheda Pattern → «BBS / ritmo stimolato dal VD: cicatrice» (caselle proposte dalla lettura automatica ed evidenziate, sempre modificabili). Con BBS o stimolazione VD il referto mostra sempre il riepilogo dei due binari e, nei pannelli «Derivazioni», ST, R/S e rapporto ST/S di ogni derivazione.</p>'
     },
     {
       id: 'qt', titolo: 'QT, QTc ed elettroliti', data: '11/2026',
