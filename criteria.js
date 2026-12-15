@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.2',
-    criteriaVersion: '2026.12.15b',
+    version: '1.7.3',
+    criteriaVersion: '2026.12.15c',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [
@@ -1486,18 +1486,26 @@
       const anteriorSTE = ['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= 1);
       if (anteriorSTE && ste60 !== null && rv4 !== null && qrsv2 !== null && !ctx.lvh && !ctx.rbbb) {
         const det = [];
-        let pos = false;
+        let pos = false, qtLim = false;
+        // 1.7.3 (caso 25): il QT letto dalla FOTO tende a essere sottostimato (20–45 ms nei casi 23–25) e un QTcB più
+        // basso sposta la formula verso il NEGATIVO → con QT dalla foto non confermato la formula è «negativa» solo se lo
+        // resta anche con QTcB + 30 ms (margine prudente); altrimenti è al limite (né positiva né negativa)
+        const lcQ = d.lowConf || {}, manQ = d.manual || {};
+        const qtFoto = !!(d.fotoDaVerificare && lcQ['intervalli.qt'] && !manQ['intervalli.qt']);
         if (m.qtcBazett) {
           const v4 = 0.052 * m.qtcBazett - 0.151 * qrsv2 - 0.268 * rv4 + 1.062 * ste60;
           det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
           if (v4 >= 18.2) pos = true;
+          else if (qtFoto && v4 + 0.052 * 30 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (spesso sottostimato): con QTcB + 30 ms la formula sarebbe ' + f2(v4 + 0.052 * 30) + ' → risultato al limite, inserisci il QT stampato.'); }
           if (Math.abs(v4 - 18.2) < 0.5) det.push('Valore vicino al cut-off: accuratezza ridotta.');
         }
         if (m.qtMm) {
           const sim = (rv4 + qrsv2) - (m.qtMm + ste60);
           det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
+          else if (qtFoto && sim - 30 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 30 ms la formula di Aslanger sarebbe ' + f1(sim - 0.75) + ' → al limite.'); }
         }
+        if (pos) qtLim = false;
         // 1.6.2 (caso 13 alla risoluzione originale: falso «OMI della IVA»): con R/S di V2–V4 lette dalla foto come valori
         // minimi o non proposte (tracce sovrapposte, R/S variabili) l'ampiezza del QRS è SOTTOSTIMATA e la formula è
         // spostata verso il positivo → positivo solo come «OMI IVA non escludibile» (non conclusivo), da misurare a mano
@@ -1511,6 +1519,8 @@
           if (pos) F.add(CAT.OMI, 'formula-iva', 'OMI della IVA sospetta (formula: occlusione vs sopraslivellamento variante normale)', LIV.CRIT,
             det.concat(['Validazione esterna: sensibilità 83%, specificità 88% al cut-off 18,2.']),
             'Driver 2017; Aslanger 2018; Smith SW', 'ECG seriati, ecocardiogramma; discutere con emodinamista.', 'omi');
+          else if (qtLim) F.add(CAT.OMI, 'formula-iva-lim', 'Formula IVA al limite (QT dalla foto)', LIV.INFO,
+            det.concat(['Inserisci QT (o QTcB) stampato e misura R/S di V2 e V4 e lo ST a 60 ms in V3: il referto si ricalcola.']), 'Driver 2017; Aslanger 2018');
           else F.add(CAT.OMI, 'formula-iva-neg', 'Formula IVA: favorisce sopraslivellamento variante normale', LIV.INFO,
             det.concat(['Un valore negativo NON deve rassicurare se il sospetto clinico è alto (Smith).']), 'Driver 2017; Aslanger 2018');
         }
@@ -1672,7 +1682,31 @@
       omiF.some(f => ['stemi', 'stemi-gap', 'peric-vs-omi'].indexOf(f.id) < 0);
     const pericPatt = !!(p.prDep || p.prAVR || p.spodick) && diffuso && !convessi.length;
     const rpPatt = jWave && !p.prDep && !formulaPos;
-    if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
+    /* 1.7.3 – STE SOPRA LA SOGLIA DI VOLTAGGIO SENZA SEGNI DI OCCLUSIONE (caso 25, approvato da Cimox il 15/12: donna di
+       70 anni, stampato «bradicardia sinusale, ripolarizzazione precoce»; l'app diceva «STEMI – IVA prossimale – rete
+       STEMI»). Con i SOLI criteri di voltaggio di STEMI (STE in derivazioni contigue sopra soglia) e NESSUN segno
+       specifico di occlusione (omiSpec: reciprocità fuori da aVR/V1, STD in aVL con STE inferiore, STE III > II,
+       convessità, onde Q, T iperacute, distorsione terminale, formula IVA positiva o positiva con ampiezze incerte, altri
+       pattern OMI), STE < 5 mm (Smith: > 5 mm esclude la variante), ST concavo in ≥ 2 derivazioni e almeno uno tra:
+       (a) onde J (ripolarizzazione precoce, Macfarlane 2015); (b) formula IVA negativa (Driver 2017); (c) PR sottoslivellato
+       / sopraslivellato in aVR / Spodick con STE diffuso (pericardite); (d) STE ≥ 1 mm SIA in I SIA in II con STE in ≥ 3
+       territori e nessun STD reciproco (vettore dello ST verso l'apice, +30/+60°: tipico di pericardite e variante
+       normale, improbabile per l'occlusione di una sola coronaria, che dà STD in III/aVL o in I/aVL)
+       → scheda Infarto «Non conclusivo» (non «alto»): «STE sopra la soglia di STEMI senza segni di occlusione», nessuna
+       arteria colpita e nessuna «rete STEMI»; azioni: ECG precedenti, troponina hs seriata, ECG seriati, ecocardiogramma.
+       Gli STEMI veri dei casi 12, 18, 22 (reciprocità, STE III > II, distorsione terminale) restano «alto». */
+    const omiVolt = omiF.concat(sospF);
+    const soloVolt = omiVolt.length > 0 && omiVolt.every(f => ['stemi', 'stemi-gap', 'stemi-nv'].indexOf(f.id) >= 0);
+    const asseST = stv.I !== null && stv.II !== null && stv.I >= 1 && stv.II >= 1 && terr.length >= 3;
+    const prPeric = !!(p.prDep || p.prAVR);
+    const varPatt = [];
+    if (jWave) varPatt.push('onde J (ripolarizzazione precoce)');
+    if (formulaNeg) varPatt.push('formula IVA negativa');
+    if (pericSegni && diffuso) varPatt.push(prPeric ? 'PR alterato con STE diffuso (pericardite)' : 'segno di Spodick con STE diffuso');
+    if (asseST) varPatt.push('STE sia in I sia in II senza reciprocità (ST diretto verso l\'apice, non un territorio coronarico)');
+    const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= 2 && !convessi.length && !recip.length && varPatt.length > 0;
+    if (steVariante) { concl = (prPeric ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
+    else if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && rpPatt) { concl = 'Ripolarizzazione precoce possibile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – ECG seriati, troponina, confronto con ECG precedenti'; liv = LIV.ALTO; }
     else if (omiF.length) { concl = 'STEMI/OMI più probabile: prevale sulle altre ipotesi (' + omiF.slice(0, 2).map(f => f.titolo.replace(/^STEMI-equivalente: /, '')).join('; ') + ')'; liv = LIV.ALTO; }
     else if (sospF.length) { concl = 'OMI NON ESCLUDIBILE (' + sospF[0].titolo + '): pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'; liv = LIV.ALTO; }
@@ -1682,16 +1716,35 @@
     if (ctx.postCCH) concl += '. Post-cardiochirurgia: la pericardite post-pericardiotomica è frequente, ma uno STE localizzato con reciprocità o nuove onde Q impone di escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)';
     const lst = a => a.length ? a.join('; ') : '—';
     const tab = [
-      { nome: 'STEMI / OMI', valore: lst(omiPro), soglia: lst(omiCon), esito: omiF.length ? (omiSpec || !(pericPatt || rpPatt) ? 'PREVALE' : 'NON ESCLUSO (criteri di STEMI)') : sospF.length ? 'NON ESCLUDIBILE' : omiPro.length > omiCon.length ? 'possibile' : 'meno probabile', fonte: 'IV/V UDMI; Witting 2020; Bischof 2016; Lee/Smith 2016; Driver 2017; Aslanger 2018' },
-      { nome: 'Pericardite acuta', valore: lst(perPro), soglia: lst(perCon), esito: /^(Pericardite|Pattern di pericardite)/.test(concl) ? 'PIÙ PROBABILE' : omiF.length ? 'non esclude l\'OMI' : scoreP >= 1 ? 'possibile' : 'meno probabile', fonte: 'ESC 2025; Porela 2012; Witting 2020; Ginzton 1982' },
-      { nome: 'Ripolarizzazione precoce', valore: lst(rpPro), soglia: lst(rpCon), esito: /^Ripolarizzazione precoce \/ variante/.test(concl) ? 'PIÙ PROBABILE' : /^Ripolarizzazione precoce possibile/.test(concl) ? 'possibile' : omiF.length ? 'non esclude l\'OMI' : scoreR >= 1 ? 'possibile' : 'meno probabile', fonte: 'Macfarlane 2015; Ginzton 1982; Driver 2017' }
+      { nome: 'STEMI / OMI', valore: lst(omiPro), soglia: lst(omiCon), esito: steVariante ? 'NON ESCLUSO (solo criteri di voltaggio)' : omiF.length ? (omiSpec || !(pericPatt || rpPatt) ? 'PREVALE' : 'NON ESCLUSO (criteri di STEMI)') : sospF.length ? 'NON ESCLUDIBILE' : omiPro.length > omiCon.length ? 'possibile' : 'meno probabile', fonte: 'IV/V UDMI; Witting 2020; Bischof 2016; Lee/Smith 2016; Driver 2017; Aslanger 2018' },
+      { nome: 'Pericardite acuta', valore: lst(perPro), soglia: lst(perCon), esito: /^(Pericardite|Pattern di pericardite)/.test(concl) ? 'PIÙ PROBABILE' : steVariante ? 'possibile' : omiF.length ? 'non esclude l\'OMI' : scoreP >= 1 ? 'possibile' : 'meno probabile', fonte: 'ESC 2025; Porela 2012; Witting 2020; Ginzton 1982' },
+      { nome: 'Ripolarizzazione precoce', valore: lst(rpPro), soglia: lst(rpCon), esito: /^Ripolarizzazione precoce \/ variante/.test(concl) ? 'PIÙ PROBABILE' : steVariante ? 'possibile' : /^Ripolarizzazione precoce possibile/.test(concl) ? 'possibile' : omiF.length ? 'non esclude l\'OMI' : scoreR >= 1 ? 'possibile' : 'meno probabile', fonte: 'Macfarlane 2015; Ginzton 1982; Driver 2017' }
     ];
     const f = F.add(CAT.RIPOL, 'ddx-ste', 'Diagnosi differenziale del sopraslivellamento ST: ' + concl.split(':')[0], liv,
       tab.map(r => r.nome + ' – a favore: ' + r.valore + ' · contro: ' + r.soglia + ' → ' + r.esito).concat(['Conclusione: ' + concl + '.',
         'Regola di sicurezza: segni di pericardite o di ripolarizzazione precoce NON escludono un OMI; reciprocità, STD in aVL, STE III > II, ST convesso, onde Q nuove, T iperacute, distorsione terminale o formula positiva fanno prevalere l\'OMI. Calcolatore DD del sopraslivellamento ST: scheda Calcoli.']),
       'ESC 2025 Miocarditi/Pericarditi; Macfarlane 2015; Ginzton & Laks 1982; Witting 2020; Porela 2012; Bischof 2016; Lee/Smith 2016; Driver 2017; Aslanger 2018', tag);
     if (f) { f.tabella = tab; f.tabCols = ['Ipotesi', 'A favore', 'Contro', 'Valutazione']; f.conclusioneDD = concl; }
-    ctx.ddxSTE = { concl, omi: omiF.length > 0 };
+    ctx.ddxSTE = { concl, omi: omiF.length > 0 && !steVariante };
+    if (steVariante) {
+      ctx.steVariante = { elementi: varPatt.slice() };
+      const tipoV = prPeric ? 'pericardite o ripolarizzazione precoce' : 'ripolarizzazione precoce / variante normale';
+      const azV = 'Confronto con ECG precedenti (variante stabile vs quadro nuovo); troponina hs seriata; ECG seriati ogni 15–30 min se sintomi; ecocardiogramma (cinetica segmentaria, versamento). Con dolore tipico, troponina in aumento o comparsa di segni di occlusione: trattare come OMI.';
+      const motivi = 'Nessun segno di occlusione: nessuno STD reciproco (salvo aVR/V1), ST concavo, nessuna onda Q, nessuna distorsione terminale, STE < 5 mm; a favore della variante: ' + varPatt.join('; ') + '.';
+      omiVolt.forEach(o => {
+        o.tag = 'omiSosp';
+        if (o.id === 'stemi-nv') { o.titolo = o.titolo.replace(/^STEMI non escludibile: ST sopraslivellato in (.+) con (.+) non lett[ae]$/, 'STE sopra la soglia in $1 ($2 non letta) senza segni di occlusione: ' + tipoV + ' più probabile – OMI non escluso'); o.dettagli.push(motivi); o.azione = azV; return; }
+        o.titolo = 'STE sopra la soglia di STEMI senza segni di occlusione: ' + tipoV + ' più probabile – OMI non escluso';
+        if (o.livello === LIV.CRIT) o.livello = LIV.ALTO;
+        o.dettagli = [motivi, 'STE in ' + ste.map(l => l + ' ' + f1(stv[l])).join(', ') + ' mm: i criteri di VOLTAGGIO di STEMI sono soddisfatti, ma da soli non distinguono l\'occlusione dalla variante (IV/V UDMI: STE «nuovo» nel contesto clinico).',
+          ctx.postCCH ? 'Post-cardiochirurgia: la pericardite post-operatoria è frequente; uno STE localizzato con reciprocità o nuove onde Q impone di escludere l\'occlusione di un graft.' : ''].filter(Boolean).concat(o.dettagli.filter(x => /^Soglie|^Sesso/.test(x)));
+        o.azione = azV;
+      });
+      const pf = F.list.find(x => x.id === 'pericardite' && /prevale lo STEMI/.test(x.titolo));
+      if (pf) { pf.titolo = 'Segni di pericardite presenti (STE senza segni di occlusione)'; pf.dettagli = pf.dettagli.filter(x => !/prevalgono/.test(x)).concat(['STE sopra la soglia di STEMI ma senza segni di occlusione: pericardite e ripolarizzazione precoce sono le ipotesi principali; la diagnosi di pericardite è clinica (ESC 2025: ≥ 2 tra dolore tipico, sfregamento, ECG, versamento) e l\'OMI non è escluso.']); pf.azione = azV; }
+      const rf = F.list.find(x => x.id === 'rp');
+      if (rf) rf.dettagli = rf.dettagli.filter(x => !/NON spiega lo STE/.test(x));
+    }
   }
 
   /* =====================================================================
@@ -1968,7 +2021,8 @@
     let arteria = null;
     const omiF = F.list.filter(f => f.tag === 'omi' || f.tag === 'omiSosp' || (f.tag === 'nstemi' && /aVR|subendocard/.test(f.titolo)));
     const CU = (typeof module !== 'undefined' && module.exports) ? (() => { try { return require('./culprit.js'); } catch (e) { return null; } })() : root.ECGCulprit;
-    if (omiF.length && CU) {
+    // 1.7.3: nessuna arteria colpita per lo STE da variante senza segni di occlusione (ddxSTE, caso 25)
+    if (omiF.length && CU && !ctx.steVariante) {
       arteria = CU.localizza(d, { trigger: omiF.map(f => f.id) });
       if (arteria) {
         F.add(CAT.OMI, 'arteria', 'Arteria colpita probabile: ' + arteria.arteria + ' (' + arteria.territorio.toLowerCase() + ') – confidenza ' + arteria.confidenza, LIV.INFO,

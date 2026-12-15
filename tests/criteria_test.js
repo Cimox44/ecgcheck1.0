@@ -231,8 +231,10 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
     V2: lead(7, 20, 1.5, 1.8, 4), V3: lead(10, 10, 1.6, 1.7, 4), V4: lead(22, 3, 2, 2.1, 4), V5: lead(14, 1, 1.8, 1.9, 3), V6: lead(11, 0, 1.5, 1.5, 2.5) };
   let d = mk(peri, { prDep: true, prAVR: true }); d.autoSTShape = { concavo: ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'] };
   let r = C.analizza(d); let dd = r.reperti.find(f => f.id === 'ddx-ste');
-  t('Pericardite (STE diffuso concavo, PR sottoslivellato e PR in aVR, nessuna reciprocità) → DD «pericardite più probabile» con tabella a 3 ipotesi', dd && /^Pattern di pericardite più probabile/.test(dd.conclusioneDD) && dd.tabella.length === 3 && dd.tabCols[0] === 'Ipotesi');
-  t('… ma lo STEMI per criteri di voltaggio NON viene declassato (resta il reperto STEMI con tag omi)', r.reperti.some(f => f.id === 'stemi' && f.tag === 'omi') && /OMI non è escluso/.test(dd.conclusioneDD));
+  // 1.7.3 (caso 25, regola approvata da Cimox il 15/12): STE sopra la soglia di voltaggio SENZA segni di occlusione e con
+  // segni di pericardite/variante → scheda Infarto «Non conclusivo» (tag omiSosp), nessuna arteria, OMI non escluso
+  t('Pericardite (STE diffuso concavo, PR sottoslivellato e PR in aVR, nessuna reciprocità) → DD «pericardite o ripolarizzazione precoce più probabile» con tabella a 3 ipotesi', dd && /^Pericardite o ripolarizzazione precoce più probabile/.test(dd.conclusioneDD) && dd.tabella.length === 3 && dd.tabCols[0] === 'Ipotesi');
+  t('… lo STEMI per soli criteri di voltaggio diventa «non conclusivo» (omiSosp), senza arteria colpita, OMI non escluso', r.reperti.some(f => f.id === 'stemi' && f.tag === 'omiSosp' && /senza segni di occlusione/.test(f.titolo)) && !r.reperti.some(f => f.tag === 'omi') && !r.sintesi.arteria && /OMI non escluso/.test(dd.conclusioneDD));
   d = mk(Object.assign({}, peri, { III: lead(4, 2, 2.2, 2.2, 3), II: lead(9, 1, 1.8, 1.9, 3), aVL: lead(3, 2, -1, -1, -1), I: lead(6, 1, -0.4, -0.4, 1) }), { prDep: true });
   r = C.analizza(d); dd = r.reperti.find(f => f.id === 'ddx-ste');
   t('STE inferiore con STD in aVL e STE III > II + PR sottoslivellato → l\'OMI PREVALE (Bischof 2016, Witting 2020)', dd && /^STEMI\/OMI più probabile/.test(dd.conclusioneDD) && dd.tabella[0].esito === 'PREVALE' && dd.tabella[0].valore.includes('STD in aVL'));
@@ -288,6 +290,38 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   t('… uomo → Strauss non soddisfatti (QRS < 140 ms)', !!fb && fb.dettagli.some(x => /non soddisfatti \(QRS < 140/.test(x)));
   r = C.analizza(mk(150, 'M')); fb = fnd(r, 'bbsx');
   t('… QRS 150 senza notch indicato → Strauss «verifica il notch», mai «non soddisfatti»', !!fb && fb.dettagli.some(x => /verifica il notch/.test(x)) && !fb.dettagli.some(x => /non soddisfatti/.test(x)));
+}
+// 1.7.3 – STE sopra la soglia di STEMI senza segni di occlusione (caso 25: donna 70 a, ripolarizzazione precoce)
+{
+  const mk = (ld, pat, shape, extra) => { const d = base(); d.paziente.sesso = 'F'; d.paziente.eta = '70'; d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '49', rr: '1202' }; d.intervalli = { pr: '160', qrs: '83', qt: '429' }; d.asse = { gradi: '16' }; d.leads = Object.assign(normali(), ld); d.pattern = pat || {}; d.autoSTShape = { concavo: shape || ['I', 'II', 'V2', 'V3', 'V5'] }; return Object.assign(d, extra || {}); };
+  const c25 = { I: lead(8, 0, 1.1, 0.8, 3.3), II: lead(9, 0, 1.3, 0.9, 3.9), III: lead(1, 3, 0, 0, 0.5), aVR: lead(0, 7, -1.3, -0.7, -3), aVL: lead(6, 0, 0.4, 0.3, 1.8), aVF: lead(3, 1, 0.7, 0.5, 2.4),
+    V1: lead(1, 7, -0.3, 0, -1), V2: lead(7.6, 5.5, 2.8, 3, 10), V3: lead(15, 2.3, 3, 2.7, 10), V4: lead(19, 0.5, 2.5, 2.3, 10), V5: lead(16, 0, 1.3, 1, 6.3), V6: lead(14, 0, 1, 0.8, 5) };
+  const omiTags = r => r.reperti.filter(f => f.tag === 'omi').map(f => f.id);
+  let r = C.analizza(mk(c25)); let dd = r.reperti.find(f => f.id === 'ddx-ste'); let st = r.reperti.find(f => f.id === 'stemi');
+  t('1.7.3 caso 25 (STE concavo in I, II, V2–V6, solo aVR sottoslivellato, formula IVA negativa) → STEMI declassato a «non conclusivo», nessuna arteria', st && st.tag === 'omiSosp' && !omiTags(r).length && !r.sintesi.arteria && /^Ripolarizzazione precoce \/ variante normale più probabile/.test(dd.conclusioneDD), JSON.stringify(omiTags(r)));
+  t('… azione: ECG precedenti, troponina, ECG seriati, ecocardiogramma (mai «rete STEMI»)', st && /troponina hs seriata/.test(st.azione) && !/rete STEMI/i.test(st.azione) && !r.reperti.some(f => /rete STEMI/i.test(f.azione || '')));
+  t('… la formula IVA (QT stampato) è negativa e compare tra gli elementi a favore', r.reperti.some(f => f.id === 'formula-iva-neg') && /formula IVA negativa/.test(dd.conclusioneDD));
+  const noForm = Object.assign({}, c25, { V4: { st: '2.5', st60: '2.3', t: '10' } });
+  r = C.analizza(mk(noForm)); st = r.reperti.find(f => f.id === 'stemi');
+  t('… anche senza formula (R di V4 non letta): STE in I e II con 3 territori e nessuna reciprocità → «non conclusivo»', st && st.tag === 'omiSosp');
+  r = C.analizza(mk(Object.assign({}, c25, { aVL: lead(6, 0, -0.8, -0.8, -1) })));
+  t('… con STD reciproco in aVL → resta STEMI «alto»', omiTags(r).includes('stemi'));
+  r = C.analizza(mk(c25, {}, ['I', 'II'], { autoSTShape: { concavo: ['I', 'II'], convesso: ['V2', 'V3'] } }));
+  t('… con ST convesso in V2–V3 → resta STEMI «alto»', omiTags(r).includes('stemi'));
+  r = C.analizza(mk(Object.assign({}, noForm, { V2: lead(7.6, 5.5, 5.5, 6, 10) })));
+  t('… con STE ≥ 5 mm → resta STEMI «alto»', omiTags(r).includes('stemi'));
+  r = C.analizza(mk(c25, { distorsioneTerminale: true }));
+  t('… con distorsione terminale del QRS → resta «alto»', r.reperti.some(f => f.tag === 'omi'));
+  // IVA «wrap-around»: STE V2–V5 + inferiore, I isoelettrica, nessun segno di pericardite/variante → resta «alto»
+  const wrap = { I: lead(6, 1, 0.2, 0.2, 2), II: lead(9, 1, 1.5, 1.6, 4), III: lead(5, 1, 1.4, 1.5, 3), aVF: lead(7, 1, 1.5, 1.5, 3), aVR: lead(0, 7, -0.8, -0.8, -2), aVL: lead(3, 2, -0.3, -0.3, 0.5),
+    V2: { r: '3', s: '6', st: '3', st60: '3.5', t: '8' }, V3: { r: '5', s: '4', st: '3.5', st60: '4', t: '9' }, V4: { st: '3', st60: '3', t: '8' }, V5: lead(10, 1, 2, 2, 6) };
+  r = C.analizza(mk(wrap, {}, ['II', 'aVF', 'V2', 'V3', 'V5']));
+  t('… IVA «wrap-around» (STE V2–V5 + II/III/aVF, I isoelettrica, formula non calcolabile) → resta STEMI «alto»', omiTags(r).includes('stemi'));
+  // QT dalla FOTO: la formula negativa vicino al cut-off diventa «al limite» (QTcB + 30 ms)
+  const dq = mk(Object.assign({}, c25, { V4: lead(12, 0.5, 2.5, 2.3, 10) }), {}, null, { fotoDaVerificare: true, lowConf: { 'intervalli.qt': 'foto' }, manual: {} });
+  dq.intervalli.qt = '405';
+  r = C.analizza(dq);
+  t('… formula con QT dalla foto e R di V4 12 mm: negativa con QTcB misurato ma ≥ 18,2 con + 30 ms → «al limite», non negativa', r.reperti.some(f => f.id === 'formula-iva-lim') && !r.reperti.some(f => f.id === 'formula-iva-neg'));
 }
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

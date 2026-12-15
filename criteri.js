@@ -137,8 +137,8 @@
         ]) +
         T(['Regola di sicurezza', 'Conclusione'], [
           ['Qualunque segno specifico di occlusione: reciprocità (fuori da aVR/V1), STD in aVL con STE inferiore, STE III > II, ST convesso, onde Q, T iperacute, distorsione terminale, formula positiva, pattern OMI', '<b>STEMI/OMI prevale</b>: la pericardite o la RP non lo declassano'],
-          ['Solo criteri di voltaggio di STEMI + pattern di pericardite (STE diffuso concavo, PR/TP alterati, nessuna reciprocità)', '«Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: OMI non escluso» (la scheda Infarto resta «alto»)'],
-          ['Solo criteri di voltaggio + onda J, formula negativa, nessuna reciprocità', '«Ripolarizzazione precoce possibile, MA OMI non escluso»'],
+          ['1.7.3 – Solo criteri di voltaggio di STEMI, nessun segno di occlusione, STE < 5 mm, ST concavo + almeno uno tra onde J, formula IVA negativa, PR alterato/Spodick con STE diffuso, STE sia in I sia in II con ≥ 3 territori', 'scheda Infarto <b>«STE senza segni di occlusione – non conclusivo»</b>: ripolarizzazione precoce / variante (o pericardite) più probabile, OMI non escluso; nessuna arteria né rete STEMI; ECG precedenti, troponina hs seriata, ECG seriati, ecocardiogramma'],
+          ['Solo criteri di voltaggio senza alcuno degli elementi sopra', 'STEMI (scheda Infarto «alto»)'],
           ['OMI non escludibile (valori incerti dalla foto)', 'pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'],
           ['Post-cardiochirurgia', 'pericardite post-pericardiotomica frequente, ma STE localizzato con reciprocità o Q nuove → escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)']
         ])
