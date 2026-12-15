@@ -1,4 +1,4 @@
-# ECGcheck 1.7.0 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.1 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,18 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.1 (15/12/2026)
+
+Caso 23 di Cimox (ELI 280 6×2, griglia rossa marcata, foglio un po' curvo; stampato: ritmo sinusale 87/min, PR 148, QRS 154, QT/QTc 407/451, assi 68/−47/110, **blocco di branca sinistra** con deviazione assiale sinistra). Sul telefono l'app 1.7.0 dava ricostruzione sbagliata, «PR corto 84 ms», asse non letto, «Ritardo di conduzione intraventricolare aspecifico», STEMI «non conclusivo».
+
+| Area | Causa | Correzione |
+|---|---|---|
+| Righe del tracciato / foto capovolta | Le linee spesse ORIZZONTALI della griglia (ogni 5 mm) entravano nella maschera e diventavano «righe» a metà strada tra le righe vere (copertura 0,6–0,97) → passo dimezzato, 6 righe sbagliate, impulsi di taratura «rovesciati» → foto ruotata di 180° per errore (a 2600 px, la risoluzione usata dal telefono) | Nuovo indice di «piattezza» della riga (punti entro ± 0,3 mm dalla mediana locale): righe vere 0,28–0,50, linee della griglia 0,67–0,97. Le righe piatte (≥ 0,62) si scartano se cadono fuori dal passo delle righe non piatte o fuori dal loro intervallo senza impulso; una derivazione piatta vera (elettrodo staccato) resta |
+| PR sovrastimato (falso BAV I) | Nei complessi rS (II nel BBS con asse sinistro, emiblocco anteriore sinistro) l'apice arrotondato della piccola r iniziale veniva preso per il segmento PR → inizio del QRS ~50 ms in ritardo (PR 202 vs 148) | Riferimento al livello isoelettrico del ciclo; l'apice di una piccola onda iniziale (≤ 30% del QRS, entro 80 ms dal picco) si salta fino al segmento PR (entro 60 ms); onda iniziale lenta sotto la soglia di pendenza riconosciuta se preceduta da un segmento PR fermo. Le finestre della linea di base (ST, R/S, TP) restano quelle della regola precedente: misure di ST invariate |
+| BBS letto come «ritardo aspecifico» | V5 a basso voltaggio e una q di 0,7 mm in V6 dalla foto lasciavano 2 derivazioni laterali tipiche invece di 3 | Criteri di Strauss: QS/rS in V1–V2, QRS ≥ 140 ms e R larghe a picco tardivo (≥ 60 ms) senza q in ≥ 2 tra I, aVL, V5, V6, nessun segno di BBDx → BBS |
+| Risultato caso 23 | — | Foto di Drive: ritmo sinusale, PR 152, QRS 146, asse −40°, **BBS completo** + deviazione assiale sinistra; copia della chat: PR 146, BBS. Nessuna rotazione a 2200/2600/2954 px |
+| Test | — | Nuovo tests/onset_test.js 9/9 (inizio del QRS con r/q iniziale, P vicina o attaccata, BBS con 2 laterali); criteria_test 77/77, lvfunc 22/22, synth_photo_test 52/52; casi reali 19–23: nessun peggioramento rispetto alla 1.7.0 |
 
 ## Novità 1.7.0 (14/12/2026)
 

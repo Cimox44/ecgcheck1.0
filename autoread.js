@@ -106,6 +106,15 @@
       out.lbbb = true; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe senza q in ' + lat.join(', '));
     } else if (!v1neg.length && latForte.length >= 3 && qrs >= 130 && noBBD) {
       out.lbbb = true; out.prove.push('R larghe a picco tardivo senza q né S in ' + latForte.join(', '), 'V1–V2 non leggibili: verifica QS/rS');
+    } else if (v1neg.length && qrs >= 140 && noBBD) {
+      // 1.7.1 (caso 23, BBS stampato «QRS 154, Q/S in V1/V2 > 80 ms, R > 85 ms in DI/aVL/V5/V6», letto «ritardo
+      // aspecifico»): V5 a basso voltaggio (R 2,6 mm) e una q di 0,7 mm in V6 dalla foto (non confermata) lasciavano
+      // solo 2 derivazioni laterali «tipiche». Criteri di Strauss (Am J Cardiol 2011;107:927): QRS ≥ 140 ms (uomo;
+      // ≥ 130 donna – qui sempre 140, prudente), QS/rS in V1–V2 e R larga/incisa in ≥ 2 tra I, aVL, V1, V2, V5, V6 →
+      // con QS/rS in V1–V2, QRS ≥ 140 ms e R larghe a picco tardivo (≥ 60 ms, AHA/ACCF/HRS 2009) senza q in ≥ 2
+      // derivazioni laterali e nessun segno di BBDx il quadro è quello del BBS
+      const lat2 = ['I', 'aVL', 'V5', 'V6'].filter(k => latR(k) && L[k].rpt != null && L[k].rpt >= 60);
+      if (lat2.length >= 2) { out.lbbb = true; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe a picco tardivo (≥ 60 ms) senza q in ' + lat2.join(', '), 'QRS ≥ 140 ms (criteri di Strauss)'); }
     }
     const v1r = ['V1', 'V2'].filter(rsr), sw = ['I', 'V6'].filter(sWide);
     if (!out.lbbb && v1r.length && sw.length) { out.rbbb = true; out.prove.push('rsR′ in ' + v1r.join(', '), 'S larga in ' + sw.join(', ')); }
