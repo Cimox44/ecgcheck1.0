@@ -323,5 +323,18 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   r = C.analizza(dq);
   t('… formula con QT dalla foto e R di V4 12 mm: negativa con QTcB misurato ma ≥ 18,2 con + 30 ms → «al limite», non negativa', r.reperti.some(f => f.id === 'formula-iva-lim') && !r.reperti.some(f => f.id === 'formula-iva-neg'));
 }
+// 1.7.4 – QRS non catturato dalla foto (T più ampia del QRS): niente falsi «bassi voltaggi» (caso 26)
+{
+  const mk = (foto, man) => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '78', rr: '766' }; d.intervalli = { pr: '172', qrs: '89', qt: '389' }; d.asse = { gradi: '46' };
+    d.leads = Object.assign(normali(), { V1: lead(1, 3, 0, 0, -1), V2: lead(2, 1, 0.3, 0.5, 4), V3: lead(3, 1, 0.2, 0.3, 4.5), V4: lead(1, 2, 0, 0, 4), V5: lead(1, 1, 0, 0, 3.5), V6: lead(6, 0, 0, 0, 2.5) });
+    if (foto) { d.fotoDaVerificare = true; d.lowConf = {}; d.manual = man || {}; } return d; };
+  let r = C.analizza(mk(true));
+  t('1.7.4 foto: QRS precordiali < 10 mm ma T più ampia del QRS in V2–V5 → nessun «bassi voltaggi», nota «QRS sottostimato»', !ids(r).includes('bassi-volt') && ids(r).includes('qrs-foto-basso') && r.ctx.qrsSosp.indexOf('V4') >= 0);
+  r = C.analizza(mk(false));
+  t('… stessi valori inseriti a mano (non dalla foto) → «bassi voltaggi (precordiali)» come prima', ids(r).includes('bassi-volt'));
+  const d3 = mk(true); d3.leads = Object.assign(normali(), { I: lead(2, 1, 0, 0, 0.5), II: lead(3, 1, 0, 0, 1), III: lead(1, 2, 0, 0, 0.3), aVR: lead(0, 3, 0, 0, -0.5), aVL: lead(1, 1, 0, 0, 0.2), aVF: lead(2, 1, 0, 0, 0.6) });
+  r = C.analizza(d3);
+  t('… bassi voltaggi periferici veri (T piccole, caso 17) dalla foto → ancora segnalati', ids(r).includes('bassi-volt'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
