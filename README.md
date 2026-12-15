@@ -1,4 +1,4 @@
-# ECGcheck 1.7.5 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.6 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,19 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.6 (15/12/2026)
+
+Richiesta di Cimox: calcolo automatico dell'asse dell'onda T.
+
+| Area | Ora |
+|---|---|
+| Asse della T | Calcolato come l'asse del QRS: vettore ai minimi quadrati sulle ampiezze della T nelle 6 periferiche; «indeterminato» se le T sono < 0,8 mm in tutte; oppure valore stampato «Assi P-R-T» (Modifica → Intervalli e asse, riquadro «Misure stampate», PDF) |
+| Angolo QRS-T frontale | \|asse QRS − asse T\| (360° − valore se > 180°) |
+| Classi | Asse T: normale +15°/+75°, ai limiti −15°/+15° e +75°/+105°, anormale oltre (Kors, Lancet 1998). Angolo QRS-T: ≤ 45° normale, 45–90° ai limiti, > 90° ampio (Chua 2016) |
+| Referto | Reperto «Asse della T e angolo QRS-T»: normale; «ai limiti» (informativo); «anormale» moderato solo con valori inseriti o da PDF (dalla foto «da verificare», informativo); con QRS largo, blocchi di branca, stimolazione, WPW o strain «atteso (secondario)» |
+| Schermata | Misure: «Asse T» e «Angolo QRS-T»; riga «Asse» con asse T e angolo QRS-T classificati; pagina Criteri con le tabelle |
+| Test | criteria_test 115/115 (+8) |
 
 ## Novità 1.7.5 (15/12/2026)
 

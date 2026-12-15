@@ -353,7 +353,7 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   const stt = r.reperti.find(f => f.id === 'st-t-aspec');
   t('… caso 27 (T piatta in I, T/R ≈ 9% in V5–V6) → «Alterazioni aspecifiche della ripolarizzazione» con I, V5, V6 e «ECG ai limiti della norma»', !!stt && /I\b/.test(stt.breve) && /V5/.test(stt.breve) && /V6/.test(stt.breve) && r.sintesi.classe === 'limiti' && r.sintesi.conclusione.indexOf('ECG ai limiti della norma') >= 0);
   t('… nessun bassi voltaggi (II 5,5 mm), nessun OMI', !ids(r).includes('bassi-volt') && !r.reperti.some(f => f.tag === 'omi' || f.tag === 'omiSosp'));
-  t('… asse della T ≈ +79° e angolo QRS-T frontale calcolati', r.ctx.stTAspec && Math.abs(r.ctx.stTAspec.tAsse - 79) <= 3 && r.ctx.stTAspec.qrsT <= 45);
+  t('… asse della T (minimi quadrati sulle periferiche) tra +55° e +100° e angolo QRS-T ≤ 45° riportati nel reperto', r.ctx.stTAspec && r.ctx.stTAspec.tAsse >= 55 && r.ctx.stTAspec.tAsse <= 100 && r.ctx.stTAspec.qrsT <= 45);
   d.intervalli.qrs = '150'; d.morfologia = { qsV1: true }; d.autoMorph = null; r = C.analizza(d);
   t('… stesse T con QRS 150 ms → nessuna «alterazione aspecifica» (ST-T secondarie al QRS largo)', !ids(r).includes('st-t-aspec'));
   d = mk(); d.leads.I = lead(4, 0, 0, 0, 0.3); r = C.analizza(d);
@@ -363,6 +363,27 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   t('… QRS periferici massimo 4,8 mm dalla foto → «ai limiti», nessun «bassi voltaggi»', !ids(r).includes('bassi-volt') && ids(r).includes('bassi-volt-lim'));
   d.fotoDaVerificare = false; r = C.analizza(d);
   t('… stessi valori inseriti a mano → «bassi voltaggi (periferici)»', ids(r).includes('bassi-volt'));
+}
+// 1.7.6 – asse dell'onda T e angolo QRS-T frontale (richiesta di Cimox)
+{
+  const mk = () => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '75', rr: '800' }; d.intervalli = { pr: '160', qrs: '90', qt: '380' }; d.leads = normali(); return d; };
+  let d = mk(); let r = C.analizza(d);
+  // normali(): T 2 mm in I, II, III, aVL, aVF e −2 in aVR → asse ≈ +46° (minimi quadrati)
+  t('1.7.6 asse della T calcolato sulle 6 periferiche (T ≈ 2 mm, aVR −2) → nel range normale +15°/+75°, «asse-t» normale', r.misure.asseT >= 15 && r.misure.asseT <= 75 && ids(r).includes('asse-t'));
+  t('… angolo QRS-T = |asse QRS − asse T| (≤ 45° → normale)', r.misure.angoloQRST !== undefined && r.misure.angoloQRST === Math.round(Math.abs(r.misure.asse - r.misure.asseT)) && r.misure.angoloQRST <= 45);
+  d = mk(); d.asse = { gradi: '53', t: '91' }; r = C.analizza(d);
+  t('… asse della T inserito 91° (stampato «Assi P-R-T» del caso 27) → angolo QRS-T 38°, «ai limiti» (T 75°–105°)', r.misure.asseT === 91 && r.misure.angoloQRST === 38 && ids(r).includes('asse-t-lim'));
+  d = mk(); d.asse = { gradi: '60', t: '-120' }; r = C.analizza(d);
+  t('… asse QRS 60° e T −120° inseriti → angolo 180°, «asse-t-anom» moderato (in conclusione)', r.misure.angoloQRST === 180 && r.reperti.some(f => f.id === 'asse-t-anom' && f.livello === 'moderato'));
+  t('… angolo QRS-T > 180° ricondotto a 0–180° (asse 170°, T −170° → 20°)', (() => { const d2 = mk(); d2.asse = { gradi: '170', t: '-170' }; return C.analizza(d2).misure.angoloQRST === 20; })());
+  d = mk(); d.fotoDaVerificare = true; d.lowConf = {}; Object.entries({ I: -1.5, II: -2.5, III: -1, aVR: 2, aVL: -0.3, aVF: -1.8 }).forEach(([l, v]) => { d.leads[l].t = String(v); }); r = C.analizza(d);
+  t('… T negative nelle periferiche lette dalla foto → asse della T anormale «da verificare», solo informativo', r.reperti.some(f => f.id === 'asse-t-anom' && f.livello === 'info'));
+  d = mk(); d.fotoDaVerificare = true; d.lowConf = {}; Object.entries({ I: 1.1, II: 1.5, III: -0.3, aVR: 1.4, aVL: 0.6, aVF: -4 }).forEach(([l, v]) => { d.leads[l].t = String(v); }); r = C.analizza(d);
+  t('… T delle periferiche dalla foto incoerenti (caso 26: aVF −4, aVR +1,4; aVR + aVL + aVF ≠ 0) → asse della T non calcolato', r.misure.asseT === undefined && ids(r).includes('asse-t-ind'));
+  d = mk(); d.intervalli.qrs = '150'; d.asse = { gradi: '-40', t: '120' }; r = C.analizza(d);
+  t('… con QRS 150 ms angolo ampio → «atteso (ripolarizzazione secondaria)», informativo', ids(r).includes('asse-t-sec') && !ids(r).includes('asse-t-anom'));
+  d = mk(); ['I', 'II', 'III', 'aVL', 'aVF'].forEach(l => { d.leads[l].t = '0.3'; }); d.leads.aVR.t = '-0.3'; r = C.analizza(d);
+  t('… T < 0,8 mm in tutte le periferiche → asse della T indeterminato (nessun valore inventato)', r.misure.asseT === undefined && ids(r).includes('asse-t-ind'));
 }
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

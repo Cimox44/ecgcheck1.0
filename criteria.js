@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.5',
-    criteriaVersion: '2026.12.15e',
+    version: '1.7.6',
+    criteriaVersion: '2026.12.15f',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [
@@ -212,6 +212,39 @@
           m.asseFonte = 'calcolato da QRS netto in I e aVF';
         }
       }
+    }
+
+    /* 1.7.6 – ASSE DELL'ONDA T e ANGOLO QRS-T FRONTALE (richiesta di Cimox, caso 27). Asse della T inserito (stampato
+       dall'elettrocardiografo «Assi P-R-T» o letto dal PDF) oppure calcolato come l'asse del QRS: vettore esassiale ai
+       minimi quadrati sulle ampiezze della T nelle 6 periferiche (guadagno √3/2 delle aumentate). Con T piccole in tutte
+       le periferiche (vettore < 0,5 mm) l'asse è indeterminato. Angolo QRS-T frontale = |asse QRS − asse T|, e
+       360° − angolo se > 180° (0–180°; Chua KC et al. J Cardiovasc Electrophysiol 2016; MESA, Walsh 2013). */
+    const at = n((d.asse || {}).t);
+    if (at !== null) { m.asseT = at > 180 ? at - 360 : at; m.asseTFonte = 'inserito'; }
+    else {
+      const ANGt = { I: 0, II: 60, III: 120, aVR: -150, aVL: -30, aVF: 90 };
+      let sxx = 0, sxy = 0, syy = 0, bx = 0, by = 0, nl = 0, maxT = 0;
+      Object.keys(ANGt).forEach(l => {
+        const v = amp(d, l, 't'); if (v === null) return;
+        const t = ANGt[l] * Math.PI / 180, k = /^aV/.test(l) ? Math.sqrt(3) / 2 : 1, cx = k * Math.cos(t), cy = k * Math.sin(t);
+        sxx += cx * cx; sxy += cx * cy; syy += cy * cy; bx += v * cx; by += v * cy; nl++; maxT = Math.max(maxT, Math.abs(v));
+      });
+      const det = sxx * syy - sxy * sxy;
+      // T lette dalla FOTO: controllo di coerenza delle periferiche (Einthoven II = I + III; Goldberger aVR + aVL + aVF = 0)
+      // – una T misurata male (traccia tagliata, battito spurio) dà un asse falso (caso 26, copia della chat: aVF −4 mm)
+      const tv = l => amp(d, l, 't'), tolT = Math.max(0.8, 0.3 * maxT);
+      const incoer = d.fotoDaVerificare && ((tv('I') !== null && tv('II') !== null && tv('III') !== null && Math.abs(tv('II') - tv('I') - tv('III')) > tolT) ||
+        (tv('aVR') !== null && tv('aVL') !== null && tv('aVF') !== null && Math.abs(tv('aVR') + tv('aVL') + tv('aVF')) > tolT));
+      if (incoer) m.asseTFonte = 'indeterminato: T delle periferiche lette dalla foto incoerenti (Einthoven/Goldberger)';
+      else if (nl >= 3 && Math.abs(det) > 1e-9) {
+        const ax = (bx * syy - by * sxy) / det, ay = (by * sxx - bx * sxy) / det, mag = Math.hypot(ax, ay);
+        if (mag >= 0.5 && maxT >= 0.8) { m.asseT = Math.round(Math.atan2(ay, ax) * 180 / Math.PI); m.asseTMag = mag; m.asseTFonte = 'calcolato (minimi quadrati sulle T di ' + nl + ' periferiche)'; }
+        else m.asseTFonte = 'indeterminato: T piccole in tutte le periferiche';
+      }
+    }
+    if (m.asseT !== undefined && m.asse !== undefined && m.asse !== null) {
+      let a = Math.abs(m.asse - m.asseT) % 360; if (a > 180) a = 360 - a;
+      m.angoloQRST = Math.round(a);
     }
 
     if (m.rrStats && rrList.length >= 3) {
@@ -1970,16 +2003,13 @@
     if (low.length) parts.push('T basse rispetto alla R in ' + low.join(', '));
     if (neg.length) parts.push('T negative isolate in ' + neg.join(', '));
     if (stm.length) parts.push('ST lievemente sottoslivellato in ' + stm.join(', '));
-    // asse della T (I e aVF) e angolo QRS-T frontale
-    const tI = amp(d, 'I', 't'), tF = amp(d, 'aVF', 't');
+    // asse della T e angolo QRS-T frontale (1.7.6: calcolati in misure() sulle 6 periferiche o inseriti)
     let axTxt = '';
-    if (tI !== null && tF !== null && Math.abs(tI) + Math.abs(tF) >= 0.5 && m.asse !== null && m.asse !== undefined) {
-      const tAx = Math.round(Math.atan2(tF, tI) * 180 / Math.PI);
-      let ang = Math.abs(m.asse - tAx); if (ang > 180) ang = 360 - ang;
-      ctx.stTAspec.tAsse = tAx; ctx.stTAspec.qrsT = ang;
-      axTxt = 'Asse della T stimato ≈ ' + tAx + '° (da T in I e aVF), asse del QRS ' + Math.round(m.asse) + '°: angolo QRS-T frontale ≈ ' + ang + '° (' + (ang <= 45 ? 'normale ≤ 45°' : ang <= 90 ? 'ai limiti, 45–90°' : 'ampio > 90°: associato a rischio cardiovascolare') + ')' +
-        (Math.abs(tAx - 90) <= 25 ? '. Un vettore della T diretto verso +90° è quasi perpendicolare a I e aVL: lì la T risulta piatta.' : '.');
-    }
+    if (m.asseT !== undefined) {
+      ctx.stTAspec.tAsse = m.asseT; ctx.stTAspec.qrsT = m.angoloQRST;
+      axTxt = 'Asse della T ' + Math.round(m.asseT) + '°' + (m.asseTFonte === 'inserito' ? '' : ' (calcolato)') + (m.angoloQRST !== undefined ? ', asse del QRS ' + Math.round(m.asse) + '°: angolo QRS-T frontale ' + m.angoloQRST + '° (' + (m.angoloQRST <= 45 ? 'normale ≤ 45°' : m.angoloQRST <= 90 ? 'ai limiti, 45–90°' : 'ampio > 90°') + ')' : '') +
+        (m.asseT >= 65 && m.asseT <= 115 ? '. Un vettore della T diretto verso +90° è quasi perpendicolare a I e aVL: lì la T risulta piatta.' : '.');
+    } else if (/indeterminato/.test(m.asseTFonte || '')) axTxt = 'Asse della T indeterminato: T piccole in tutte le periferiche.';
     const foto = !!d.fotoDaVerificare;
     F.add(CAT.RIPOL, 'st-t-aspec', 'Alterazioni aspecifiche della ripolarizzazione (ST-T)', LIV.INFO,
       [parts.join('; ') + '.'].concat(det.map(x => '• ' + x), axTxt ? [axTxt] : [], [
@@ -1990,6 +2020,57 @@
       'Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV (Circulation 2009;119:e241); Prineas RJ et al. Minnesota Code Manual 2010 (codici 4 e 5); Hanna EB, Glancy DL. Cleve Clin J Med 2011;78:404; Daviglus ML et al. JAMA 1999;281:530',
       'Confronta con ECG precedenti; elettroliti (K+, Mg2+) e farmaci; con sintomi troponina ed ECG seriati.');
     const f = F.list.find(x => x.id === 'st-t-aspec'); if (f) f.breve = parts.join('; ');
+  }
+
+  /* =====================================================================
+     7c. ASSE DELL'ONDA T E ANGOLO QRS-T FRONTALE – 1.7.6 (richiesta di Cimox)
+     ---------------------------------------------------------------------
+      • Asse della T (adulto): normale +15°/+75°; ai limiti −15°/+15° e +75°/+105°; anormale oltre (Kors JA et al.
+        Lancet 1998, Rotterdam Study: T assiale anormale → morte cardiaca HR 3,9; stesse classi in Moli-sani).
+      • Angolo QRS-T frontale: ≤ 45° normale; 45–90° ai limiti; > 90° ampio (Chua KC et al. J Cardiovasc Electrophysiol
+        2016: > 90° associato ad arresto cardiaco improvviso indipendentemente dalla FE, OR 2,2). Nei grandi studi di
+        popolazione la soglia è per percentili (MESA, ARIC): la regola dei 45° è pratica, non un limite assoluto.
+      • Con QRS ≥ 120 ms, BBS/BBDx, ritmo stimolato, WPW o IVS con strain l'angolo ampio è atteso (ripolarizzazione
+        secondaria): solo nota informativa.
+      • T dalla foto (non verificate): un asse anormale è «da verificare» (informativo), mai in conclusione da solo.
+     ===================================================================== */
+  function analizzaAsseT(d, m, F, ctx) {
+    if (m.asseT === undefined) {
+      const inc = /incoerenti/.test(m.asseTFonte || '');
+      if (/indeterminato/.test(m.asseTFonte || '')) F.add(CAT.ASSE, 'asse-t-ind', inc ? 'Asse della T non calcolato: T delle periferiche lette dalla foto incoerenti' : 'Asse della T indeterminato (T piccole in tutte le periferiche)', LIV.INFO,
+        [inc ? 'Le ampiezze della T lette dalla foto non rispettano le relazioni tra le periferiche (II = I + III; aVR + aVL + aVF = 0): almeno una è misurata male, quindi l\'asse non viene proposto.' : 'Il vettore della T nel piano frontale è troppo piccolo (T < 0,8 mm in tutte le periferiche) per calcolarne la direzione.',
+          'Se l\'elettrocardiografo stampa gli «Assi P-R-T», inserisci l\'asse della T nella scheda Modifica → Intervalli e asse (o nel riquadro «Misure stampate»).'],
+        'Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV');
+      return;
+    }
+    const tA = Math.round(m.asseT), ang = m.angoloQRST;
+    const clT = tA >= 15 && tA <= 75 ? 'n' : (tA >= -15 && tA < 15) || (tA > 75 && tA <= 105) ? 'l' : 'a';
+    const clA = ang === undefined ? 'n' : ang <= 45 ? 'n' : ang <= 90 ? 'l' : 'a';
+    const secCause = m.qrs && m.qrs >= 120 ? 'QRS ≥ 120 ms' : ctx.lbbb ? 'BBS' : ctx.rbbb ? 'BBDx' : ctx.paced ? 'ritmo stimolato' : ctx.wpw ? 'pre-eccitazione' : (ctx.strain || ctx.strainNoVolt) ? 'IVS con strain' : null;
+    const foto = d.fotoDaVerificare && m.asseTFonte !== 'inserito';
+    const lbl = { n: 'normale', l: 'ai limiti', a: 'anormale' };
+    const det = ['Asse della T ' + tA + '° (' + lbl[clT] + ': normale +15°/+75°, ai limiti −15°/+15° e +75°/+105°)' + (m.asseTFonte === 'inserito' ? ', valore inserito.' : ', ' + (m.asseTFonte || 'calcolato') + '.'),
+      ang !== undefined ? 'Angolo QRS-T frontale ' + ang + '° (asse QRS ' + Math.round(m.asse) + '°; ' + (clA === 'n' ? 'normale ≤ 45°' : clA === 'l' ? 'ai limiti 45–90°' : 'ampio > 90°') + ').' : 'Angolo QRS-T non calcolabile (asse del QRS non disponibile).',
+      'Significato: nel cuore normale ripolarizzazione e depolarizzazione hanno direzioni simili (T concordante con il QRS); una divergenza ampia indica una ripolarizzazione alterata (ischemia, ipertrofia, cardiomiopatie, farmaci, elettroliti) ed è un marcatore prognostico indipendente.'];
+    if (tA >= 65 && tA <= 115) det.push('Con l\'asse della T vicino a +90° il vettore è quasi perpendicolare a I e aVL: lì la T è piatta anche senza patologia.');
+    if (foto) det.push('Asse calcolato dalle ampiezze delle T lette dalla foto (errore ≈ ± 0,5 mm): con T piccole l\'errore sull\'asse può superare 20°. Se l\'elettrocardiografo stampa gli «Assi P-R-T», inserisci il valore nella scheda Modifica.');
+    const rif = 'Kors JA et al. Lancet 1998;352:601 (Rotterdam); Chua KC et al. J Cardiovasc Electrophysiol 2016;27:833; Walsh JA 3rd et al. Am J Cardiol 2013;112(12) (MESA); Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV';
+    if (clT === 'n' && clA === 'n') { F.add(CAT.ASSE, 'asse-t', 'Asse della T ' + tA + '° e angolo QRS-T ' + (ang !== undefined ? ang + '°' : '—') + ': nella norma', LIV.NORM, det, rif); return; }
+    if (secCause) {
+      F.add(CAT.ASSE, 'asse-t-sec', 'Angolo QRS-T ' + (ang !== undefined ? ang + '° ' : '') + (clA === 'a' ? 'ampio ' : '') + 'atteso con ' + secCause + ' (ripolarizzazione secondaria)', LIV.INFO,
+        det.concat(['Con ' + secCause + ' ST e T sono discordanti al QRS per definizione: l\'angolo QRS-T ampio non ha qui significato autonomo.']), rif);
+      return;
+    }
+    if (clT !== 'a' && clA !== 'a') {
+      F.add(CAT.ASSE, 'asse-t-lim', 'Asse della T ' + tA + '°' + (clA === 'l' ? ', angolo QRS-T ' + ang + '°' : ang !== undefined ? ' (angolo QRS-T ' + ang + '°)' : '') + ': ai limiti', LIV.INFO,
+        det.concat(['Valori ai limiti: frequenti con l\'età, l\'ipertensione, la sindrome metabolica e le variazioni posturali; da soli non sono una diagnosi.']), rif);
+      return;
+    }
+    F.add(CAT.ASSE, 'asse-t-anom', (clT === 'a' ? 'Asse della T anormale (' + tA + '°)' : 'Asse della T ' + tA + '°') + (clA === 'a' ? ' con angolo QRS-T ampio (' + ang + '°)' : ang !== undefined ? ', angolo QRS-T ' + ang + '°' : '') + (foto ? ' – da verificare' : ''),
+      foto ? LIV.INFO : LIV.MOD,
+      det.concat(['Associato a maggior rischio di eventi cardiaci e di morte improvvisa nella popolazione generale (Rotterdam: HR 3,9 per morte cardiaca con asse della T anormale; angolo > 90°: OR 2,2 per arresto cardiaco improvviso).',
+        'Cerca la causa: T negative o piatte nelle derivazioni a QRS positivo, ischemia, ipertrofia, cardiomiopatia, farmaci, K+/Mg2+; confronta con gli ECG precedenti.']), rif,
+      'Confronto con ECG precedenti; elettroliti; ecocardiogramma se non già noto.');
   }
 
   /* =====================================================================
@@ -2111,6 +2192,7 @@
     ddxSTE(d, m, F, ctx); // 1.7.0: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche
+    analizzaAsseT(d, m, F, ctx); // 1.7.6: asse della T e angolo QRS-T frontale
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
     F.list.sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]);
