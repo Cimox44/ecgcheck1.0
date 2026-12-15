@@ -336,5 +336,33 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   r = C.analizza(d3);
   t('… bassi voltaggi periferici veri (T piccole, caso 17) dalla foto → ancora segnalati', ids(r).includes('bassi-volt'));
 }
+// 1.7.5 – Daily ECG 27: niente OMI posteriore da STD isolato in V4; alterazioni aspecifiche di ST-T; ECG normale / ai limiti
+{
+  const mk = () => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '95', rr: '628' }; d.intervalli = { pr: '189', qrs: '104', qt: '386' }; d.asse = { gradi: '53' }; d.leads = normali(); return d; };
+  let d = mk(); let r = C.analizza(d);
+  t('1.7.5 ECG normale (ritmo sinusale, nessun reperto) → ultima riga della conclusione «ECG normale»', r.sintesi.classe === 'normale' && r.sintesi.conclusione[r.sintesi.conclusione.length - 1] === 'ECG normale' && !ids(r).includes('st-t-aspec'));
+  d = mk(); d.leads.V4 = lead(9, 10, -0.5, -0.5, 1.5); d.fotoDaVerificare = true; d.lowConf = {}; r = C.analizza(d);
+  t('… STD −0,5 mm SOLO in V4 dalla foto → nessun OMI posteriore (né «non escludibile»), solo nota «std-iso»', ids(r).includes('std-iso') && !r.reperti.some(f => f.tag === 'omi' || f.tag === 'omiSosp'));
+  d.fotoDaVerificare = false; r = C.analizza(d);
+  t('… STD −0,5 mm SOLO in V4 inserito a mano → nessun «STEMI-equivalente: OMI posteriore»', !ids(r).includes('stdmax-v14') && ids(r).includes('std-iso'));
+  d = mk(); d.leads.V2 = lead(9, 4, -1.5, -1.5, 3); d.leads.V3 = lead(10, 3, -1.5, -1.5, 3); r = C.analizza(d);
+  t('… STD orizzontale −1,5 mm in V2–V3 (R prominente, T positive) → OMI posteriore ancora riconosciuto', ids(r).includes('stdmax-v14'));
+  d = mk(); d.fotoDaVerificare = true; d.lowConf = {}; d.leads.V3 = lead(5, 12, -0.5, -0.2, 1); d.leads.V4 = lead(9, 10, -0.5, -0.2, 1.5); r = C.analizza(d);
+  t('… dalla foto STD del solo punto J −0,5 in V3–V4 che risale a J+60 (−0,2) → nessun OMI posteriore', !r.reperti.some(f => f.tag === 'omi' || f.tag === 'omiSosp'));
+  d = mk(); d.leads.I = lead(4, 0.3, -0.2, -0.3, 0.2); d.leads.aVL = lead(1.2, 1.5, 0, 0, 0); d.leads.V5 = lead(13, 3, 0, 0, 1.2); d.leads.V6 = lead(14.5, 0, 0, 0, 1.3); d.leads.II = lead(5.5, 0, 0, 0, 1); d.leads.aVF = lead(3.5, 0, 0, 0, 1); r = C.analizza(d);
+  const stt = r.reperti.find(f => f.id === 'st-t-aspec');
+  t('… caso 27 (T piatta in I, T/R ≈ 9% in V5–V6) → «Alterazioni aspecifiche della ripolarizzazione» con I, V5, V6 e «ECG ai limiti della norma»', !!stt && /I\b/.test(stt.breve) && /V5/.test(stt.breve) && /V6/.test(stt.breve) && r.sintesi.classe === 'limiti' && r.sintesi.conclusione.indexOf('ECG ai limiti della norma') >= 0);
+  t('… nessun bassi voltaggi (II 5,5 mm), nessun OMI', !ids(r).includes('bassi-volt') && !r.reperti.some(f => f.tag === 'omi' || f.tag === 'omiSosp'));
+  t('… asse della T ≈ +79° e angolo QRS-T frontale calcolati', r.ctx.stTAspec && Math.abs(r.ctx.stTAspec.tAsse - 79) <= 3 && r.ctx.stTAspec.qrsT <= 45);
+  d.intervalli.qrs = '150'; d.morfologia = { qsV1: true }; d.autoMorph = null; r = C.analizza(d);
+  t('… stesse T con QRS 150 ms → nessuna «alterazione aspecifica» (ST-T secondarie al QRS largo)', !ids(r).includes('st-t-aspec'));
+  d = mk(); d.leads.I = lead(4, 0, 0, 0, 0.3); r = C.analizza(d);
+  t('… T piatta in UNA sola derivazione → nessuna alterazione aspecifica (ECG normale)', !ids(r).includes('st-t-aspec') && r.sintesi.classe === 'normale');
+  d = mk(); ['I', 'II', 'III', 'aVR', 'aVL', 'aVF'].forEach((l, i) => { d.leads[l] = lead(i === 1 ? 4.8 : 3, 0, 0, 0, 1); }); d.leads.aVR = lead(0, 4, 0, 0, -1);
+  d.fotoDaVerificare = true; d.lowConf = {}; r = C.analizza(d);
+  t('… QRS periferici massimo 4,8 mm dalla foto → «ai limiti», nessun «bassi voltaggi»', !ids(r).includes('bassi-volt') && ids(r).includes('bassi-volt-lim'));
+  d.fotoDaVerificare = false; r = C.analizza(d);
+  t('… stessi valori inseriti a mano → «bassi voltaggi (periferici)»', ids(r).includes('bassi-volt'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

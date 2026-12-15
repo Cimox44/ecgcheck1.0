@@ -274,6 +274,43 @@
         ]) + '<p class="hint">Nell\'app: scheda Pattern → «BBS / ritmo stimolato dal VD: cicatrice» (caselle proposte dalla lettura automatica ed evidenziate, sempre modificabili). Con BBS o stimolazione VD il referto mostra sempre il riepilogo dei due binari e, nei pannelli «Derivazioni», ST, R/S e rapporto ST/S di ogni derivazione.</p>'
     },
     {
+      id: 'stt', titolo: 'Alterazioni aspecifiche della ripolarizzazione (ST-T) e classificazione «normale / ai limiti della norma»', data: '12/2026',
+      fonte: 'Rautaharju PM, Surawicz B, Gettes LS. AHA/ACCF/HRS 2009 Part IV (Circulation 2009;119:e241); Prineas RJ, Crow RS, Zhang ZM. The Minnesota Code Manual 2010 (codici 4, 5 e 9-1); Hanna EB, Glancy DL. Cleve Clin J Med 2011;78:404; Daviglus ML et al. JAMA 1999;281:530; Byrne RA et al. ESC 2023 SCA',
+      html: '<p>Le alterazioni della ripolarizzazione sono <b>primarie</b> (ischemia, miocardite, farmaci, tossici, elettroliti) o <b>secondarie</b> a un\'alterata depolarizzazione (blocchi di branca, pre-eccitazione, battiti ectopici e stimolati, ipertrofia). Si chiamano <b>aspecifiche</b> quando sono lievi e non hanno le caratteristiche di un quadro preciso: vanno descritte (derivazioni e tipo) e interpretate con la clinica e il confronto con gli ECG precedenti (AHA 2009).</p>' +
+        T(['Criterio (calcolato automaticamente)', 'Definizione', 'Derivazioni valutate'], [
+          ['T piatta', 'picco della T tra −1 e +1 mm (−0,1/+0,1 mV) rispetto alla linea PR/TP (AHA 2009)', 'I, II, aVL (con R > 3 mm), V4–V6'],
+          ['T bassa', 'T positiva < 10% della R della stessa derivazione (AHA 2009); Minnesota 5-4: T/R < 1/20 con R ≥ 10 mm', 'I, II, aVL, V4–V6 con R ≥ 10 mm'],
+          ['T negativa isolata', 'T tra −1 e −5 mm senza i criteri di «inversione dell\'onda T» (≥ 2 derivazioni contigue) (Minnesota 5-2)', 'I, II, V3–V6, aVL (R ≥ 5 mm), aVF (QRS prevalentemente positivo)'],
+          ['ST sottoslivellato minore', 'J e J+60 ≤ −0,5 mm, orizzontale o discendente, senza i criteri di STD ischemico (Minnesota 4-2/4-3); oppure J ≤ −1 mm con ST ascendente (Minnesota 4-4)', 'I, II, aVL, aVF, V2–V6'],
+          ['Quando si dichiarano', '≥ 2 derivazioni con T anomala, oppure ST minore + T anomala, oppure ST minore in ≥ 2 derivazioni', '—'],
+          ['Quando NON si dichiarano', 'QRS ≥ 120 ms, BBS/BBDx, ritmo stimolato, WPW, IVS con strain, STEMI/OMI/NSTEMI, inversione T, pericardite, iper/ipokaliemia, digitale, de Winter, Wellens, Brugada, ipotermia, embolia polmonare, FA/flutter: le alterazioni sono spiegate da quel quadro', '—']
+        ]) +
+        T(['Normale (adulto, AHA 2009)', 'Onda T'], [
+          ['Positiva', 'I, II, V3–V6'], ['Negativa', 'aVR'], ['Positiva o negativa', 'aVL, III, V1 (V2 variabile)']
+        ]) +
+        T(['Angolo QRS-T frontale', 'Interpretazione'], [
+          ['≤ 45°', 'normale'], ['45–90°', 'ai limiti'], ['> 90°', 'anormale: associato a eventi cardiovascolari e morte improvvisa'],
+          ['Nota', 'con l\'asse della T verso +90° il vettore è quasi perpendicolare a I e aVL: lì la T risulta piatta anche in un cuore normale']
+        ]) +
+        T(['Cause delle alterazioni aspecifiche', 'Esempi'], [
+          ['Fisiologiche/funzionali', 'frequenza elevata, iperventilazione, postura, pasto, ansia/catecolamine, acqua fredda'],
+          ['Metaboliche', 'K+ (ipokaliemia: T piatte, STD, onde U), Mg2+, Ca2+, ipoglicemia'],
+          ['Farmaci', 'digitale, antiaritmici, antipsicotici, antidepressivi triciclici'],
+          ['Cardiache', 'ischemia cronica, cardiomiopatie, miocardite, pericardite, esiti post-cardiochirurgici'],
+          ['Altre', 'patologia del SNC, ipotermia, embolia polmonare']
+        ]) +
+        T(['STD isolato in V1–V4 e OMI posteriore (1.7.5)', 'Regola'], [
+          ['OMI posteriore', 'STD orizzontale in V1–V3 (massimo V2–V3) con R prominente e T positive in V2–V3; conferma con STE ≥ 0,5 mm in V7–V9 (ESC 2023)'],
+          ['STD solo in V4', 'non è un criterio di OMI posteriore: reperto aspecifico'],
+          ['STD < 1 mm in una sola derivazione letto dalla foto', 'reperto informativo (rumore di misura frequente)'],
+          ['Dalla foto', 'lo STD in V1–V3 conta se presente anche a J+60 (orizzontale/discendente, IV UDMI)']
+        ]) +
+        T(['Classificazione nella conclusione', 'Quando'], [
+          ['ECG normale', 'ritmo sinusale senza reperti'], ['ECG ai limiti della norma', 'ritmo sinusale con soli reperti minori (alterazioni aspecifiche di ST-T, QRS ai limiti inferiori)'], ['(nessuna dicitura)', 'altri reperti: la conclusione li elenca']
+        ]) +
+        '<p class="hint">Bassi voltaggi letti dalla foto: dichiarati con un margine per l\'errore di misura (QRS < 4,5 mm in tutte le periferiche, < 9 mm in tutte le precordiali); tra 4,5 e 5 mm (9 e 10 mm) solo la nota «ai limiti inferiori». Con valori inseriti a mano valgono le soglie piene (< 5 e < 10 mm; Minnesota 9-1 usa I, II, III). Nei grandi studi le alterazioni minori di ST-T isolate si associano a un rischio cardiovascolare a lungo termine lievemente aumentato (Daviglus 1999).</p>'
+    },
+    {
       id: 'qt', titolo: 'QT, QTc ed elettroliti', data: '11/2026',
       fonte: 'Rautaharju PM et al. AHA/ACCF/HRS 2009 Part IV; Zeppenfeld K et al. 2022 ESC VA; Sagie 1992; Bogossian 2014; ERC 2025',
       html: T(['Parametro', 'Valori'], [

@@ -1,4 +1,4 @@
-# ECGcheck 1.7.4 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.5 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,19 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.5 (15/12/2026)
+
+Daily ECG 27 di Cimox (ELI 280 6×2; stampato: ritmo sinusale 95/min, «anomalie di ST e dell'onda T aspecifiche, ECG ai limiti della norma», PR 189, QRS 104, QT/QTc 386/439, assi P-R-T 76/53/91). L'app 1.7.4 sul telefono diceva «OMI posteriore non escludibile: sottoslivellamento ST isolato in V4 (−0,5 mm)» e «bassi voltaggi periferici».
+
+| Area | Prima | Ora |
+|---|---|---|
+| OMI posteriore | STD di −0,5 mm letto dalla foto solo in V4 → «OMI posteriore non escludibile» (scheda Infarto «non conclusivo») | La parete posteriore si vede in V1–V3: STD solo in V4 → mai OMI posteriore; STD < 1 mm in una sola derivazione dalla foto → nota informativa; dalla foto lo STD in V1–V3 conta se presente anche a J+60. OMI posteriori veri (casi 8, 12) invariati |
+| Alterazioni aspecifiche di ST-T (NUOVO) | Non riconosciute | Calcolo automatico per derivazione: T piatta (−1/+1 mm in I, II, aVL con R > 3 mm, V4–V6), T bassa (< 10% della R), T negativa isolata (Minnesota 5-2), ST sottoslivellato minore (Minnesota 4-2/4-3/4-4); dichiarate con ≥ 2 derivazioni e solo senza cause specifiche o secondarie; asse della T stimato e angolo QRS-T; significato e cause nel referto; tabella nella pagina Criteri |
+| Classificazione | — | Ultima riga della conclusione «ECG normale» o «ECG ai limiti della norma» (solo con ritmo sinusale e al più reperti minori) |
+| Bassi voltaggi dalla foto | Dichiarati con QRS massimo 4,6–4,9 mm | Con valori letti dalla foto: periferici < 4,5 mm, precordiali < 9 mm; tra la soglia e il margine solo la nota «ai limiti inferiori» |
+| Caso 27 | OMI posteriore, bassi voltaggi | «Ritmo sinusale · Alterazioni aspecifiche della ripolarizzazione (T piatte) · ECG ai limiti della norma» a 1800–4000 px, ELI 280 e Automatico |
+| Test | — | criteria_test 107/107 (+12); regressione su casi 1, 8, 10, 12, 13, 16–26: invariati, salvo 19 (3000 px) e 26 (Drive) che ora dicono «ECG normale» come lo stampato |
 
 ## Novità 1.7.4 (15/12/2026)
 
