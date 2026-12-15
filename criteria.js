@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.0',
-    criteriaVersion: '2026.12.14',
+    version: '1.7.1',
+    criteriaVersion: '2026.12.15',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [

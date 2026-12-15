@@ -286,12 +286,50 @@
     let pMax = -Infinity, pMin = Infinity; for (let k = Math.max(0, c - 30); k <= Math.min(n - 1, c + 30); k++) { pMax = Math.max(pMax, raw[k]); pMin = Math.min(pMin, raw[k]); }
     const b0 = median(s.slice(Math.max(0, c - 75), Math.max(1, c - 45)));
     const nearB = k => Math.abs(s[k] - b0) <= Math.max(3, 0.4 * (pMax - pMin));
-    for (let k = c - 4; k > on + 6; k--) {
+    // 1.7.1 (caso 23, BBS con deviazione assiale sinistra: rS in II → PR 202 ms letto vs 148 stampato): l'apice
+    // arrotondato di una piccola r (o q) iniziale è «fermo» e vicino alla base e veniva preso per il segmento PR → inizio
+    // del QRS ~50 ms in ritardo (PR sovrastimato: falso BAV I in tutti gli rS di II, es. emiblocco anteriore sinistro).
+    // Riferimento = LIVELLO ISOELETTRICO del ciclo (livello più frequente, istogramma a 0,05 mm su ± 340 ms: TP e PR
+    // dominano; la base media prima del QRS può cadere dentro la P). Un tratto fermo che si discosta dal livello
+    // isoelettrico più del segnale dei 12–50 ms precedenti è l'apice di un'onda: si prosegue fino al segmento PR.
+    const isoL = (() => { const h = new Map(); for (let q = Math.max(0, c - 170); q < Math.min(n, c + 170); q++) { const b = Math.round(s[q] / 0.05); h.set(b, (h.get(b) || 0) + 1); } let bb = 0, bv = -1; h.forEach((v, b) => { const w = v + 0.5 * ((h.get(b - 1) || 0) + (h.get(b + 1) || 0)); if (w > bv) { bv = w; bb = b; } }); return bb * 0.05; })();
+    const dzI = Math.max(0.25, 0.05 * (pMax - pMin)), tolI = Math.max(0.1, dzI * 0.3), dI = k => Math.abs(s[k] - isoL);
+    const hump = k => { let lo = Infinity; for (let q = k - 25; q <= k - 6; q++) if (q >= 0) lo = Math.min(lo, dI(q)); return dI(k) - lo >= dzI; };
+    // limiti prudenziali: una sola onda iniziale, entro 80 ms dal picco, piccola (≤ 30% dell'escursione del QRS); il
+    // tratto accettato dopo l'onda deve seguirla entro 60 ms ed essere più vicino al livello isoelettrico dell'apice;
+    // altrimenti vale la regola precedente (inizio all'apice dell'onda)
+    const tryAt = (k, cur) => { let big = 0; for (let q = k - 6; q > Math.max(1, k - 21); q--) big = Math.max(big, Math.abs(slope(s, q))); return big < maxSl * 0.35 ? k - 3 : cur; };
+    const tryOn = k => { on = tryAt(k, on); };
+    let humpK = null, onDone = false;
+    const on0 = on;
+    // onB = inizio del QRS secondo la regola precedente: resta il riferimento delle finestre di LINEA DI BASE (ST, R/S,
+    // TP), così le misure di ST non cambiano (caso 22: base spostata dentro la P → STE inferiore sottostimato)
+    let onB = null;
+    for (let k = c - 4; k > (humpK !== null ? Math.max(2, Math.min(on0 + 6, humpK - 31)) : on0 + 6); k--) {
       let still = nearB(k); for (let q = k; q > k - 6; q--) if (Math.abs(slope(s, q)) > thr * 1.5) { still = false; break; }
       if (!still) continue;
-      let big = 0; for (let q = k - 6; q > Math.max(1, k - 21); q--) big = Math.max(big, Math.abs(slope(s, q)));
-      if (big < maxSl * 0.35) { on = k - 3; }
+      if (humpK === null && c - k <= 40 && dI(k) <= 0.3 * (pMax - pMin) && hump(k)) { humpK = k; continue; }
+      if (humpK !== null && humpK - k <= 30 && hump(k)) continue; // ancora sull'apice arrotondato della stessa onda
+      onB = tryAt(humpK !== null ? humpK : k, on0);
+      tryOn(humpK !== null && (humpK - k > 30 || dI(k) >= dI(humpK)) ? humpK : k); onDone = true;
       break;
+    }
+    if (!onDone && humpK !== null) tryOn(humpK);
+    if (onB === null) onB = on;
+    // onda iniziale LENTA (r o q piccola con pendenza sotto la soglia del 7%: l'inizio trovato cade già sull'onda): si
+    // risale all'ultimo punto del segmento PR – tratto fermo di ≥ 20 ms (± 0,1 mm, pendenza sotto soglia) al livello
+    // isoelettrico – seguito da un'escursione MONOTONA di ≥ 0,8 × max(0,25 mm, 5% del QRS) fino all'inizio trovato,
+    // che deve essere più lontano dal livello isoelettrico (una coda di P, con il picco prima, non sposta l'inizio)
+    {
+      const prSeg = k => { if (dI(k) > dzI * 0.8) return false; for (let q = k - 10; q < k; q++) if (q < 0 || Math.abs(s[q] - s[k]) > tolI || Math.abs(slope(s, q)) > thr) return false; return true; };
+      for (let k = on - 3; k >= Math.max(12, on - 30); k--) {
+        const ex = s[on] - s[k], sg = Math.sign(ex);
+        if (Math.abs(ex) < dzI * 0.8) continue;
+        if (!prSeg(k) || dI(k) >= dI(on)) continue;
+        let mono = true, back = 0; for (let q = k; q < on; q++) { const d = sg * (s[q + 1] - s[q]); if (d < 0) { back -= d; if (back > tolI) { mono = false; break; } } }
+        if (mono) on = k;
+        break;
+      }
     }
     // tratto davvero fermo: nei 20 ms successivi il segnale non varia più di ~0,4 mm (esclude il nadir della S)
     const flat = (k, dir) => { let mx = 0; for (let q = 1; q <= 10; q++) { const j = k + dir * q; if (j < 0 || j >= n) break; mx = Math.max(mx, Math.abs(s[j] - s[k])); } return mx <= Math.max(0.4, 0.05 * (pMax - pMin)); };
@@ -320,7 +358,7 @@
         }
       }
     }
-    const blS = s.slice(Math.max(0, on - 20), Math.max(1, on - 4));
+    const blS = s.slice(Math.max(0, onB - 20), Math.max(1, onB - 4));
     const base = median(blS);
     // onda R = massimo locale seguito da una discesa >= 0,3 mm (esclude il punto J sopraslivellato)
     // nadir del QRS: un'onda R dopo il nadir è accettata solo se sporge di ≥ 0,5 mm sul punto J (R′ del BBDx)
@@ -335,7 +373,7 @@
       }
     }
     let mn = Infinity; for (let k = Math.max(0, on - 2); k <= Math.min(n - 1, off + 2); k++) mn = Math.min(mn, raw[k]);
-    const baseR = median(raw.slice(Math.max(0, on - 20), Math.max(1, on - 4)));
+    const baseR = median(raw.slice(Math.max(0, onB - 20), Math.max(1, onB - 4)));
     let R = rI >= 0 ? rV - baseR : 0, Q = 0, S = 0;
     if (R < 0.25) { R = 0; S = Math.max(0, baseR - mn); if (rI < 0) rI = on; }
     else {
@@ -366,7 +404,7 @@
     }
     // 1.3.3: livello del tratto TP (prima della P) → sottoslivellamento del PR (pericardite) = base PR − TP
     const rrB = prevC ? (c - prevC) * DT : nextC ? (nextC - c) * DT : 0;
-    const tpL = rrB >= 600 && on - 135 > 0 ? median(s.slice(on - 135, on - 115)) : null;
+    const tpL = rrB >= 600 && onB - 135 > 0 ? median(s.slice(onB - 135, onB - 115)) : null;
     const prDep = tpL !== null ? base - tpL : null;
     // 1.5.3: morfologia del QRS per il riconoscimento automatico dei blocchi di branca
     // rpt = tempo al picco R (deflessione intrinsecoide, ms); rW = durata della R sopra il 50% dell'ampiezza (R larga);
@@ -384,7 +422,7 @@
     }
     if (S >= 0.5) { let sI3 = on; for (let k = on; k <= off; k++) if (raw[k] < raw[sI3]) sI3 = k; const h = baseR - S * 0.5; let a = sI3, z = sI3; while (a > on && raw[a] < h) a--; while (z < off && raw[z] < h) z++; sW = (z - a) * DT; }
     const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut);
-    return { rpt, rW, Rp, sW, qW, on, off, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
+    return { rpt, rW, Rp, sW, qW, on, onB, off, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
       nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null };
   }
 
@@ -589,7 +627,7 @@
     const rrS = rr.length ? median(rr) : null;
     const m = measureBeat(tS, PRE, rrS ? PRE - rrS : null, rrS ? PRE + Math.min(rrS, POST) : null, tR, opts.cut || 0, { jSharp: opts.jSharp !== false });
     if (!m) return null;
-    const j = m.off - PRE, j60 = j + 30, b0 = m.on - PRE;
+    const j = m.off - PRE, j60 = j + 30, b0 = (m.onB != null ? m.onB : m.on) - PRE;
     const at = (a, k) => { const bl = median(a.slice(Math.max(0, b0 + PRE - 20), Math.max(1, b0 + PRE - 4))); return a[k + PRE] - bl; };
     const stB = sigs.map(a => at(a, j)), st60B = j60 + PRE < tS.length ? sigs.map(a => at(a, j60)) : [];
     const iqr = v => v.length >= 3 ? pct(v, 0.75) - pct(v, 0.25) : v.length === 2 ? Math.abs(v[0] - v[1]) : null;

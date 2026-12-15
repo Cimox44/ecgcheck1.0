@@ -1004,8 +1004,54 @@
     }
     return best;
   }
+  // frazione dei punti della traccia entro ±0,3 mm dalla mediana locale (±10 mm): una linea della griglia è quasi tutta «piatta»
+  function flatFrac(r, pxmm) {
+    const P = r.pts; if (!P || P.length < 20) return 0;
+    const half = pxmm * 10; let ok = 0, n = 0, j0 = 0, j1 = 0; const buf = [];
+    for (let i = 0; i < P.length; i++) {
+      const x = P[i][0];
+      while (j0 < P.length && P[j0][0] < x - half) j0++;
+      while (j1 < P.length && P[j1][0] <= x + half) j1++;
+      if (i % 3) continue;
+      buf.length = 0; for (let j = j0; j < j1; j += 2) buf.push(P[j][1]);
+      const m = median(buf); n++; if (Math.abs(P[i][1] - m) <= pxmm * 0.3) ok++;
+    }
+    return n ? ok / n : 0;
+  }
   function selectRows(rows, pxmm, nWanted, opts_dbg, noChain) {
     if (rows.length < 2) return rows;
+    // 1.7.1 (caso 23, ELI 280 6×2 con griglia rossa marcata, a 2400–2954 px): le LINEE SPESSE ORIZZONTALI della griglia
+    // (ogni 5 mm) entrano nella maschera e diventano «righe» a metà strada tra le righe vere, con copertura alta
+    // (0,6–0,97) perché la linea è continua e il tracciatore aggancia le onde che la attraversano → passo dimezzato,
+    // catena di 6 righe sbagliata, impulsi di taratura «rovesciati» → foto capovolta di 180° per errore e referto
+    // inventato (PR 84 ms, asse non letto, BBS letto come ritardo aspecifico). Una linea della griglia è quasi tutta
+    // PIATTA: ≥ 62% dei punti entro ±0,3 mm dalla mediana locale (righe ECG vere del caso: 0,28–0,50; linee: 0,67–0,97).
+    // Le righe piatte si scartano se cadono FUORI dal passo delle righe non piatte (a metà strada) o fuori dal loro
+    // intervallo senza impulso di taratura; una derivazione piatta vera (elettrodo staccato) sta sul passo e resta.
+    {
+      const ffv = new Map(rows.map(r => [r, flatFrac(r, pxmm)]));
+      const nf = rows.filter(r => ffv.get(r) < 0.62 && r.ext.cov >= 0.75).sort((a, b) => a.y - b.y);
+      if (nf.length >= 3) {
+        const gp = []; for (let i = 1; i < nf.length; i++) gp.push(nf[i].y - nf[i - 1].y);
+        const g12 = gp.filter(v => v > pxmm * 12);
+        const mn = g12.length ? Math.min.apply(null, g12) : 0;
+        const st = mn ? median(g12.filter(v => v <= mn * 1.3)) : 0;
+        if (st) {
+          const y0 = nf[0].y, y1 = nf[nf.length - 1].y;
+          const dropF = r => {
+            if (ffv.get(r) < 0.62) return false;
+            if ((r.y < y0 - st * 0.3 || r.y > y1 + st * 0.3) && !r.pulseL) return true;
+            const d = Math.min.apply(null, nf.map(o => Math.abs(r.y - o.y))); const fr = d / st - Math.floor(d / st);
+            return fr > 0.25 && fr < 0.75;
+          };
+          const dr = rows.filter(dropF);
+          if (dr.length && rows.length - dr.length >= 3) {
+            if (opts_dbg) console.log('righe piatte (linee della griglia) scartate', dr.map(r => Math.round(r.y) + ':' + ffv.get(r).toFixed(2)).join(','), 'passo', st.toFixed(1));
+            rows = rows.filter(r => !dropF(r));
+          }
+        }
+      }
+    }
     const rows0 = rows;
     // 1.5.4 (caso 16 alla risoluzione del telefono → letto come 12×1, ritmo «non classificato», asse −46°): «righe»
     // spurie a bassa copertura a metà strada tra le righe vere (bordo superiore degli impulsi di taratura, linee di
@@ -1690,7 +1736,7 @@
       const byCol = {};
       segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const key = sg.ci; const oMs = offOf(sg.name) / pxmm / speed * 1000; const ms = i => L.toX(i) / speed * 1000 - oMs, cut = 2 * 2; const allB = L.beatsEct ? L.beats.concat(L.beatsEct).sort((p, q) => p.c - q.c) : L.beats; (byCol[key] = byCol[key] || []).push(allB.map(b => ({ t: ms(b.c), on: ms(b.on) + cut, off: ms(b.off) - cut, unrel: !!L.unrel }))); });
       const allRR = [], consBeats = []; let nCols = 0;
-      Object.values(byCol).forEach(list => {
+      Object.keys(byCol).forEach(ck => { const list = byCol[ck];
         if (list.length < 2) return;
         const ev = []; list.forEach((ts, li) => ts.forEach(b => ev.push({ t: b.t, li, b })));
         ev.sort((a, b) => a.t - b.t);
@@ -1703,7 +1749,7 @@
         const bt = acc.map(a => a.t);
         // durata GLOBALE del QRS (come gli elettrocardiografi): dal 2° inizio più precoce alla 2ª fine più tardiva
         // tra le derivazioni simultanee (≥ 3 derivazioni affidabili)
-        acc.forEach(a => { const bs = a.c.bs.filter(b => !b.unrel); if (bs.length < 3) return; const on = bs.map(b => b.on).sort((p, q) => p - q), off = bs.map(b => b.off).sort((p, q) => q - p); consBeats.push({ t: a.t, qrs: off[1] - on[1], on: on[1], n: bs.length }); });
+        acc.forEach(a => { const bs = a.c.bs.filter(b => !b.unrel); if (bs.length < 3) return; const on = bs.map(b => b.on).sort((p, q) => p - q), off = bs.map(b => b.off).sort((p, q) => q - p); consBeats.push({ t: a.t, qrs: off[1] - on[1], on: on[1], n: bs.length, ci: ck }); });
         for (let i = 1; i < bt.length; i++) allRR.push(bt[i] - bt[i - 1]);
         nCols++;
       });
