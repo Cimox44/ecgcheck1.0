@@ -132,13 +132,15 @@
           <button data-lm="mm" class="active">Ampiezze mm</button><button data-lm="mV">mV</button><button data-lm="carta">mm carta</button><button data-lm="dur">Durate ms</button>
         </div>
         <div class="lead-table-wrap"><table class="lead-table" id="leadTable"></table></div>
-        <div class="actions"><button class="btn sm" id="leadSign">± cambia segno</button><button class="btn sm" data-goto="calc">🧮 Asse, ST, QTc</button></div>
+        <div class="actions"><button class="btn sm" id="leadSign">± cambia segno</button><button class="btn sm" data-goto="axis">🧭 Asse manuale</button><button class="btn sm" data-goto="calc">🧮 Asse, ST, QTc</button></div>
         <div id="leadValid" class="lead-valid"></div>
       </div>
       <div class="card"><h3>Derivazioni aggiuntive e misure OMI</h3><div class="grid2" id="formExtra"></div></div>
     </section>
 
     <!-- ======================= CALCOLATORI ======================= -->
+    <!-- 1.7.7: pagina dedicata al calcolo manuale dell'asse (QRS, T, P) con le regole di inserimento -->
+    <section id="tab-axis" class="tab"><div id="axisPage"></div></section>
     <section id="tab-calc" class="tab"><div id="calcAxis"></div><div id="calcST"></div><div id="calcDDste"></div><div id="calcQTc"></div><div id="calcTwave"></div></section>
 
     <!-- ======================= CRITERI (testo) ======================= -->
@@ -194,6 +196,7 @@
     <div class="sheet-body">
       <button data-goto="arch">🗂 Archivio referti</button>
       <button data-goto="crit">📚 Criteri ECG (testo)</button>
+      <button data-goto="axis">🧭 Asse elettrico: calcolo manuale</button>
       <button data-goto="calc">🧮 Calcolatori: asse, ST, QTc, onda T</button>
       <button data-goto="cat">✅ Diagnosi supportate</button>
       <button data-goto="info">ℹ️ Criteri, fonti e revisioni</button>
@@ -205,6 +208,7 @@
   <script src="culprit.js"></script>
   <script src="criteria.js"></script>
   <script src="tools.js"></script>
+  <script src="asse.js"></script>
   <script src="criteri.js"></script>
   <script src="minipdf.js"></script>
   <script src="ecgpdf.js"></script>

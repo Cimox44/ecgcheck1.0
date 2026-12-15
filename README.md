@@ -1,4 +1,4 @@
-# ECGcheck 1.7.6 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.7 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,21 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.7 (15/12/2026)
+
+Richiesta di Cimox: pagina a parte per il calcolo MANUALE dell'asse, in aggiunta a quello automatico, con le regole e le modalità di inserimento dei dati.
+
+| Area | Ora |
+|---|---|
+| Pagina «Asse elettrico: calcolo manuale» (nuovo asse.js) | Menu ☰ → «🧭 Asse elettrico», oppure «Calcolo manuale dell'asse» nella riga «Asse» della schermata iniziale, «🧭 Asse manuale» nella tabella delle derivazioni, link dal calcolatore della pagina Calcoli |
+| Onde | Asse QRS (R, Q, S separate oppure QRS netto ±), asse T e asse P (ampiezze con il segno) nelle 6 periferiche |
+| Metodi | Quadranti (I, aVF e II per il limite di −30°), I/aVF, derivazione isodifasica, minimi quadrati (come il referto); avviso se i metodi differiscono di > 30° |
+| Controlli | Einthoven (II = I + III) e Goldberger (aVR + aVL + aVF = 0) con tolleranza max(1 mm; 25%); I negativa con aVR positiva → asse estremo o inversione dei cavi; netti tutti < 1 mm → asse indeterminato |
+| Classi | QRS AHA/ACCF/HRS 2009 (normale −30°/+90°, deviazione sinistra moderata/marcata, destra moderata/marcata, estremo); T Kors 1998; P 0°/+75°; angolo QRS-T |
+| Referto | Il calcolo manuale resta separato: «Usa nel referto» scrive l'asse QRS o T come valore manuale ✎; «Torna al calcolo automatico» lo rimuove; confronto con il valore del referto; «Valori dalla lettura / dal referto» precompila le caselle |
+| Regole | 9 sezioni: battito e derivazioni, misura di R/Q/S (QS, rSR′, S′), T e P (bifasiche, piatte), guadagno, metodi, controlli, classificazione, quando non è affidabile, esempio guidato |
+| Test | tests/asse_test.js 18/18 (nuovo) |
 
 ## Novità 1.7.6 (15/12/2026)
 
