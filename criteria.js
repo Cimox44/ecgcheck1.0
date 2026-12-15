@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.4',
-    criteriaVersion: '2026.12.15d',
+    version: '1.7.5',
+    criteriaVersion: '2026.12.15e',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [
@@ -1057,8 +1057,23 @@
     const sospL = qrsSosp.filter(l => LIMB.indexOf(l) >= 0), sospP = qrsSosp.filter(l => PREC.indexOf(l) >= 0);
     const limb = LIMB.map(l => qrsAmp(d, l));
     const prec = PREC.map(l => qrsAmp(d, l));
-    const lowLimb = limb.every(x => x !== null) && limb.every(x => x < 5) && sospL.length < 2;
-    const lowPrec = prec.every(x => x !== null) && prec.every(x => x < 10) && sospP.length < 2;
+    /* 1.7.5 (Daily ECG 27: «bassi voltaggi periferici» con R di II ≈ 5,5 mm, non stampati dall'elettrocardiografo): dalla
+       FOTO l'ampiezza del QRS ha un errore di ± 0,5 mm (tratti ripidi chiari, punta della R) → con valori letti dalla foto e
+       non corretti a mano i bassi voltaggi si dichiarano solo con un margine (massimo < 4,5 mm nelle periferiche, < 9 mm
+       nelle precordiali); tra 4,5 e 5 mm (9–10 mm) solo una nota «ai limiti» */
+    const fotoV = (grp) => d.fotoDaVerificare && grp.some(l => !manV['leads.' + l + '.r'] && !manV['leads.' + l + '.s']);
+    const limMaxL = fotoV(LIMB) ? 4.5 : 5, limMaxP = fotoV(PREC) ? 9 : 10;
+    const lowLimb = limb.every(x => x !== null) && limb.every(x => x < limMaxL) && sospL.length < 2;
+    const lowPrec = prec.every(x => x !== null) && prec.every(x => x < limMaxP) && sospP.length < 2;
+    const borderL = !lowLimb && limb.every(x => x !== null) && limb.every(x => x < 5) && sospL.length < 2;
+    const borderP = !lowPrec && prec.every(x => x !== null) && prec.every(x => x < 10) && sospP.length < 2;
+    if (borderL || borderP) {
+      const mx = (grp, vals) => { const v = Math.max.apply(null, vals); return f1(v) + ' mm in ' + grp[vals.indexOf(v)]; };
+      F.add(CAT.QUALITA, 'bassi-volt-lim', 'QRS ' + (borderL && borderP ? 'periferici e precordiali' : borderL ? 'periferici' : 'precordiali') + ' ai limiti inferiori (bassi voltaggi non dichiarati)', LIV.INFO,
+        [(borderL ? 'Periferiche: QRS massimo ' + mx(LIMB, limb) + ' (soglia < 5 mm in tutte). ' : '') + (borderP ? 'Precordiali: QRS massimo ' + mx(PREC, prec) + ' (soglia < 10 mm in tutte).' : ''),
+          'Valori letti dalla foto entro ~0,5 mm dalla soglia: l\'errore di misura (punta della R, tratti ripidi chiari) non permette di dichiarare i bassi voltaggi. Misura il QRS più ampio con lo strumento «Onda R/S».'],
+        'AHA/ACCF/HRS 2009; Minnesota Code 9-1');
+    }
     if (qrsSosp.length >= 2) F.add(CAT.QUALITA, 'qrs-foto-basso', 'Ampiezza del QRS probabilmente sottostimata dalla foto in ' + qrsSosp.join(', '), LIV.INFO,
       ['In queste derivazioni l\'onda T letta è più ampia del QRS: i tratti ripidi del QRS (sottili, o che invadono la riga vicina) sono stati persi o tagliati nella lettura.',
         'R, S e i criteri di voltaggio (bassi voltaggi, ipertrofia) non sono valutabili in queste derivazioni: misura R e S con lo strumento «Onda R/S».']);
@@ -1404,6 +1419,23 @@
               'Sospetto ischemico se lo STD è sproporzionato, con T POSITIVA (concordante) in V1–V3, se c\'è STD anche in V4–V6 o se è nuovo rispetto all\'ECG precedente.',
               'Registrare V7–V9 (STE ≥ 0,5 mm) e confrontare con l\'ECG precedente; troponina hs seriata.'],
             'Meyers HP et al. JAHA 2021;10:e022866; Surawicz B et al. AHA/ACCF/HRS 2009 (parte III)', 'ECG seriati, V7–V9, ecocardiogramma (cinesi posteriore) se la clinica è compatibile.');
+        } else if (maxAnt <= -0.5 && antWins && !F.has('stemi') && (
+          // V1–V3 con STD ≥ 0,5 mm; dalla FOTO (non verificato) anche a J+60 (orizzontale/discendente, IV UDMI): uno STD
+          // del solo punto J di 0,5 mm che risale a J+60 è nel rumore di misura della foto
+          !['V1', 'V2', 'V3'].some(l => sD[l] !== null && sD[l] <= -0.5 && (!d.fotoDaVerificare || (d.manual || {})['leads.' + l + '.st'] || (n(L(d, l).st60) !== null && n(L(d, l).st60) <= -0.5))) ||
+          (d.fotoDaVerificare && maxAnt > -1 && ['V1', 'V2', 'V3', 'V4'].filter(l => sD[l] !== null && sD[l] <= -0.5).length < 2 && !(d.manual || {})['leads.' + leadMax + '.st']))) {
+          // 1.7.5 (Daily ECG 27, ECG «ai limiti della norma» con T appiattite: «OMI posteriore non escludibile» da uno STD di
+          // −0,5 mm letto dalla foto SOLO in V4 – segnalazione di Cimox: «anche se ci fosse non sarebbe un OMI posteriore»).
+          // La parete posteriore si proietta in specchio su V1–V3 (STD orizzontale massimo in V2–V3 con R prominente e T
+          // positive, conferma con STE ≥ 0,5 mm in V7–V9 – ESC 2023); la IV UDMI richiede ≥ 2 derivazioni contigue.
+          // → STD SOLO in V4 (nessuno in V1–V3): mai OMI posteriore; STD < 1 mm in UNA sola derivazione di V1–V4 letto dalla
+          // foto: rumore di misura frequente → reperto informativo (confluisce nelle alterazioni aspecifiche di ST-T)
+          const iso = Math.abs(maxAnt) >= 1;
+          F.add(CAT.OMI, 'std-iso', 'Sottoslivellamento ST isolato in ' + leadMax + ' (' + f1(maxAnt) + ' mm): non è un criterio di OMI posteriore', iso ? LIV.MOD : LIV.INFO,
+            ['L\'OMI posteriore si riconosce dallo STD orizzontale in V1–V3 (massimo in V2–V3, in genere in ≥ 2 derivazioni) con R prominente e T positive in V2–V3, confermato da STE ≥ 0,5 mm in V7–V9 (ESC 2023); la IV UDMI richiede ≥ 2 derivazioni contigue.',
+              leadMax === 'V4' ? 'Uno STD limitato a V4 non riflette la parete posteriore: è un reperto aspecifico (o un errore di misura della foto).' : 'Uno STD in una sola derivazione letto dalla foto è spesso un errore di misura (S profonda che tocca la riga vicina, punto J impreciso).',
+              iso ? 'STD ≥ 1 mm in una sola derivazione: con sintomi ripeti l\'ECG e misura J e J+60 con lo strumento «ST».' : 'Valutato insieme alle altre alterazioni della ripolarizzazione (vedi «Alterazioni aspecifiche di ST-T»).'],
+            'Byrne RA et al. ESC 2023 SCA; Thygesen K et al. IV UDMI 2018; Meyers HP et al. JAHA 2021');
         } else if (maxAnt <= -0.5 && antWins && !F.has('stemi') && d.fotoDaVerificare && ['V1', 'V2', 'V3', 'V4'].filter(l => sD[l] !== null && sD[l] <= -0.5).length < 2 && !(d.manual || {})['leads.' + leadMax + '.st']) {
           // 1.6.2 (caso 9b a 2600 px, ECG normale: falso «OMI posteriore» da STD −1,1 mm in V1 letto dalla foto con la S che
           // tocca la riga sottostante): STD in UNA sola derivazione di V1–V4 letto dalla foto → «non escludibile», da verificare
@@ -1880,6 +1912,87 @@
   }
 
   /* =====================================================================
+     7b. ALTERAZIONI ASPECIFICHE DELLA RIPOLARIZZAZIONE (ST-T) – 1.7.5
+     ---------------------------------------------------------------------
+     Richiesta di Cimox (Daily ECG 27, ELI 280 «ritmo sinusale, anomalie di ST e dell'onda T aspecifiche, ECG ai limiti
+     della norma»): criteri delle alterazioni aspecifiche di ST-T con calcolo automatico, derivazioni coinvolte e cause.
+     Criteri (per derivazione, valori in mm a 10 mm/mV, rispetto alla linea PR/TP):
+      • T PIATTA: −1 < T < +1 mm in I, II, aVL (con R > 3 mm), V4–V6 (Rautaharju AHA/ACCF/HRS 2009 parte IV: «flat»
+        tra +0,1 e −0,1 mV; T normalmente positiva in I, II, V3–V6);
+      • T BASSA: T positiva < 10% della R della stessa derivazione (AHA 2009 parte IV), valutata con R ≥ 10 mm
+        (Minnesota 5-4: T/R < 1/20 con R ≥ 10 mm);
+      • T NEGATIVA LIEVE/ISOLATA: T tra −1 e −5 mm in I, II, V3–V6, aVL (R ≥ 5 mm), aVF (QRS prevalentemente positivo)
+        senza i criteri di «inversione dell'onda T» (≥ 2 derivazioni contigue) (Minnesota 5-2);
+      • ST SOTTOSLIVELLATO MINORE: J e J+60 ≤ −0,5 mm orizzontale/discendente in I, II, aVL, aVF, V2–V6 senza i criteri
+        di STD ischemico (Minnesota 4-2/4-3), oppure J ≤ −1 mm con ST ascendente (Minnesota 4-4).
+     Si dichiarano «alterazioni aspecifiche» con ≥ 2 derivazioni con T anomala, oppure ST minore + T anomala, oppure ST
+     minore in ≥ 2 derivazioni – SOLO se non c'è una causa specifica o secondaria che le spiega (BBS, BBDx, QRS largo,
+     ritmo stimolato, WPW, IVS/strain, STEMI/OMI/NSTEMI, inversione T, pericardite, pattern elettrolitici/digitale, de
+     Winter, Wellens, Brugada, ipotermia, EP). Con le derivazioni a QRS non catturato dalla foto (ctx.qrsSosp) la T/R non
+     viene calcolata. Asse della T stimato da T in I e aVF e angolo QRS-T frontale (normale ≤ 45°, > 90° anormale).
+     ===================================================================== */
+  function stTAspecifiche(d, m, F, ctx) {
+    const SPEC = ['stemi', 'stemi-gap', 'stemi-nv', 'stdmax-v14', 'stdmax-v14-1', 'stdmax-v14-sec', 'std', 't-inv', 'iperk', 'ipok', 'digitale',
+      'osborn', 'ep', 'brugada1', 'brugada2', 'ripol-sec-bbs', 'ripol-sec-bbd', 'pericardite', 'tamponamento', 'wpw-st', 'ivs', 'ivs-bbs'];
+    if (ctx.lbbb || ctx.rbbb || ctx.paced || ctx.wpw || ctx.wide || (m.qrs && m.qrs >= 120)) return;
+    if (ctx.strain || ctx.strainNoVolt || ctx.steVariante) return;
+    if (['fa', 'flutter'].indexOf(ctx.ritmo) >= 0) return;
+    if (F.list.some(f => f.tag === 'omi' || f.tag === 'nstemi' || f.tag === 'omiSosp')) return;
+    if (SPEC.some(id => F.has(id))) return;
+    const p = d.pattern || {};
+    if (p.deWinter || p.wellensA || p.wellensB || p.tIperacute) return;
+    const sosp = ctx.qrsSosp || [];
+    const flat = [], low = [], neg = [], stm = [], det = [];
+    ['I', 'II', 'aVL', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].forEach(l => {
+      const t = amp(d, l, 't'), r = amp(d, l, 'r') || 0, s = amp(d, l, 's') || 0;
+      if (t !== null) {
+        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > 3);
+        const negOk = ['I', 'II', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r >= 5) || (l === 'aVF' && r >= 3 && r > s);
+        if (t <= -1 && t > -5 && negOk) { neg.push(l); det.push(l + ': T ' + f1(t) + ' mm (negativa, Minnesota 5-2)'); }
+        else if (t > -1 && t < 1 && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
+        else if (t >= 1 && r >= 10 && t < 0.1 * r && sosp.indexOf(l) < 0 && flatOk) {
+          low.push(l); det.push(l + ': T ' + f1(t) + ' mm con R ' + f1(r) + ' mm (T/R ' + Math.round(100 * t / r) + '% < 10%: bassa' + (t < r / 20 ? '; < 1/20 = Minnesota 5-4' : '') + ')');
+        }
+      }
+      if (l === 'V2' || ['I', 'II', 'aVL', 'aVF', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0) {
+        const j = st(d, l), j60 = n(L(d, l).st60);
+        if (j !== null && j60 !== null) {
+          if (j <= -0.5 && j60 <= -0.5 && j60 <= j + 0.3) { stm.push(l); det.push(l + ': ST J ' + f1(j) + ' / J+60 ' + f1(j60) + ' mm, orizzontale o discendente (' + (Math.min(j, j60) > -1 ? 'Minnesota 4-2/4-3' : 'isolato ≥ 1 mm') + ')'); }
+          else if (j <= -1 && j60 > j + 0.5) { stm.push(l); det.push(l + ': J ' + f1(j) + ' mm con ST ascendente (J+60 ' + f1(j60) + ' mm, Minnesota 4-4)'); }
+        }
+      }
+    });
+    const tAb = flat.concat(low, neg);
+    if (!(tAb.length >= 2 || (stm.length >= 1 && tAb.length >= 1) || stm.length >= 2)) return;
+    ctx.stTAspec = { flat, low, neg, st: stm };
+    const parts = [];
+    if (flat.length) parts.push('T piatte in ' + flat.join(', '));
+    if (low.length) parts.push('T basse rispetto alla R in ' + low.join(', '));
+    if (neg.length) parts.push('T negative isolate in ' + neg.join(', '));
+    if (stm.length) parts.push('ST lievemente sottoslivellato in ' + stm.join(', '));
+    // asse della T (I e aVF) e angolo QRS-T frontale
+    const tI = amp(d, 'I', 't'), tF = amp(d, 'aVF', 't');
+    let axTxt = '';
+    if (tI !== null && tF !== null && Math.abs(tI) + Math.abs(tF) >= 0.5 && m.asse !== null && m.asse !== undefined) {
+      const tAx = Math.round(Math.atan2(tF, tI) * 180 / Math.PI);
+      let ang = Math.abs(m.asse - tAx); if (ang > 180) ang = 360 - ang;
+      ctx.stTAspec.tAsse = tAx; ctx.stTAspec.qrsT = ang;
+      axTxt = 'Asse della T stimato ≈ ' + tAx + '° (da T in I e aVF), asse del QRS ' + Math.round(m.asse) + '°: angolo QRS-T frontale ≈ ' + ang + '° (' + (ang <= 45 ? 'normale ≤ 45°' : ang <= 90 ? 'ai limiti, 45–90°' : 'ampio > 90°: associato a rischio cardiovascolare') + ')' +
+        (Math.abs(tAx - 90) <= 25 ? '. Un vettore della T diretto verso +90° è quasi perpendicolare a I e aVL: lì la T risulta piatta.' : '.');
+    }
+    const foto = !!d.fotoDaVerificare;
+    F.add(CAT.RIPOL, 'st-t-aspec', 'Alterazioni aspecifiche della ripolarizzazione (ST-T)', LIV.INFO,
+      [parts.join('; ') + '.'].concat(det.map(x => '• ' + x), axTxt ? [axTxt] : [], [
+        'Significato: alterazioni «primarie» lievi della ripolarizzazione, senza le caratteristiche di un quadro specifico (ischemia acuta, pericardite, ipertrofia, disturbo di conduzione). Da sole non sono diagnostiche e non sono un criterio di infarto/OMI.',
+        'Cause possibili: frequenza cardiaca elevata, iperventilazione, postura, pasto/glicemia, catecolamine e ansia; elettroliti (K+, Mg2+, Ca2+); farmaci (digitale, antiaritmici, antipsicotici, antidepressivi triciclici); ischemia cronica, cardiomiopatie, miocardite, pericardite, patologia del SNC; nel cardiochirurgico anche esiti post-operatori e ipokaliemia.',
+        'Nei grandi studi di popolazione le alterazioni minori di ST-T isolate si associano a un rischio cardiovascolare a lungo termine lievemente aumentato (Daviglus, JAMA 1999): confrontare con gli ECG precedenti.'
+      ], foto ? ['Ampiezze lette dalla foto (errore ≈ ± 0,5 mm): verifica le T più basse con lo strumento «Onda T».'] : []),
+      'Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV (Circulation 2009;119:e241); Prineas RJ et al. Minnesota Code Manual 2010 (codici 4 e 5); Hanna EB, Glancy DL. Cleve Clin J Med 2011;78:404; Daviglus ML et al. JAMA 1999;281:530',
+      'Confronta con ECG precedenti; elettroliti (K+, Mg2+) e farmaci; con sintomi troponina ed ECG seriati.');
+    const f = F.list.find(x => x.id === 'st-t-aspec'); if (f) f.breve = parts.join('; ');
+  }
+
+  /* =====================================================================
      8. QT
      ===================================================================== */
   function analizzaQT(d, m, F, ctx) {
@@ -1997,6 +2110,7 @@
     }
     ddxSTE(d, m, F, ctx); // 1.7.0: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
+    stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
     F.list.sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]);
@@ -2049,6 +2163,14 @@
     const ritmoT = ritmoF ? ritmoF.titolo + (esF ? ' con ' + esF.titolo.charAt(0).toLowerCase() + esF.titolo.slice(1) + (d.autoEct && (d.autoEct.pvc + d.autoEct.esv) <= 3 ? ' occasionali' : '') : '') : null;
     // IVD «possibile» con un solo criterio letto dalla foto: non in conclusione (rumore di misura frequente)
     const noConcl = d.fotoDaVerificare ? ['ivd-poss'] : [];
+    // 1.7.5 (caso 27): classificazione complessiva come la lettura stampata dell'elettrocardiografo («ECG normale» /
+    // «ECG ai limiti della norma»), dichiarata solo quando la conclusione contiene il ritmo sinusale e al più reperti
+    // minori (alterazioni aspecifiche di ST-T, QRS ai limiti, ripolarizzazione precoce senza caratteristiche di rischio)
+    const MINORI = ['st-t-aspec', 'rp', 'std-iso', 'std-asc', 'bassi-volt-lim', 'scarsa-r', 'ivd-poss', 'pr-corto'];
+    const sinNorm = ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF;
+    const anom = F.list.some(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && f.id !== 'ddx-ste' && [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 && MINORI.indexOf(f.id) < 0);
+    const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
+    const classe = !sinNorm || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
     return {
       meta: META,
       misure: m,
@@ -2061,8 +2183,10 @@
         // 1.5.3: CONCLUSIONE immediata (richiesta di Cimox 27/11): diagnosi principali in una riga, in ordine di
         // gravità, come la lettura stampata dall'elettrocardiografo; l'operatore conferma o corregge
         conclusione: [ritmoT].concat(F.list.filter(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && noConcl.indexOf(f.id) < 0 &&
-          f.id !== 'ddx-ste' && ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
-          .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8),
+          f.id !== 'ddx-ste' && ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas', 'st-t-aspec'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
+          .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8)
+          .concat(classe ? [classe === 'normale' ? 'ECG normale' : 'ECG ai limiti della norma'] : []),
+        classe,
         arteria
       },
       ctx
