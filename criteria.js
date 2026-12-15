@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.3',
-    criteriaVersion: '2026.12.15c',
+    version: '1.7.4',
+    criteriaVersion: '2026.12.15d',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [
@@ -1046,10 +1046,22 @@
     ipertrofiaPannello(d, m, F, ctx);
 
     // Bassi voltaggi
+    /* 1.7.4 (casi 25–26, 6×2 con QRS precordiali di 15–35 mm): dalla FOTO i tratti ripidi e sottili del QRS che invadono
+       la riga vicina possono andare persi o essere tagliati → ampiezza del QRS SOTTOSTIMATA (caso 26: V5 «1 mm» con T
+       di 4 mm) e falsi «bassi voltaggi». Una T più ampia del QRS (|T| ≥ 2 mm e > R + S) in una derivazione letta dalla
+       foto e non corretta a mano indica un QRS non catturato: con ≥ 2 derivazioni così nel gruppo (periferiche o
+       precordiali) i bassi voltaggi di quel gruppo non vengono dichiarati (nota con le derivazioni da misurare). */
+    const manV = d.manual || {};
+    const qrsSosp = d.fotoDaVerificare ? LEADS.filter(l => { const q = qrsAmp(d, l), t = amp(d, l, 't'); return q !== null && t !== null && Math.abs(t) >= 2 && Math.abs(t) > q && !manV['leads.' + l + '.r'] && !manV['leads.' + l + '.s']; }) : [];
+    ctx.qrsSosp = qrsSosp;
+    const sospL = qrsSosp.filter(l => LIMB.indexOf(l) >= 0), sospP = qrsSosp.filter(l => PREC.indexOf(l) >= 0);
     const limb = LIMB.map(l => qrsAmp(d, l));
     const prec = PREC.map(l => qrsAmp(d, l));
-    const lowLimb = limb.every(x => x !== null) && limb.every(x => x < 5);
-    const lowPrec = prec.every(x => x !== null) && prec.every(x => x < 10);
+    const lowLimb = limb.every(x => x !== null) && limb.every(x => x < 5) && sospL.length < 2;
+    const lowPrec = prec.every(x => x !== null) && prec.every(x => x < 10) && sospP.length < 2;
+    if (qrsSosp.length >= 2) F.add(CAT.QUALITA, 'qrs-foto-basso', 'Ampiezza del QRS probabilmente sottostimata dalla foto in ' + qrsSosp.join(', '), LIV.INFO,
+      ['In queste derivazioni l\'onda T letta è più ampia del QRS: i tratti ripidi del QRS (sottili, o che invadono la riga vicina) sono stati persi o tagliati nella lettura.',
+        'R, S e i criteri di voltaggio (bassi voltaggi, ipertrofia) non sono valutabili in queste derivazioni: misura R e S con lo strumento «Onda R/S».']);
     if (lowLimb || lowPrec) {
       const p = d.pattern || {};
       F.add(CAT.CAMERE, 'bassi-volt', 'Bassi voltaggi del QRS' + (lowLimb && lowPrec ? ' (periferici e precordiali)' : lowLimb ? ' (periferici)' : ' (precordiali)'), LIV.MOD,

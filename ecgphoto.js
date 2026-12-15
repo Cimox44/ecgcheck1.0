@@ -1040,7 +1040,22 @@
           const y0 = nf[0].y, y1 = nf[nf.length - 1].y;
           const dropF = r => {
             if (ffv.get(r) < 0.62) return false;
-            if ((r.y < y0 - st * 0.3 || r.y > y1 + st * 0.3) && !r.pulseL) return true;
+            if ((r.y < y0 - st * 0.3 || r.y > y1 + st * 0.3) && !r.pulseL) {
+              // 1.7.4 (caso 26, ELI 280 6×2 con periferiche a basso voltaggio: D1 flatFrac 0,76, le altre 0,61–0,68): D1 sta un
+              // passo sopra le righe non piatte e veniva scartata come linea della griglia → 5 righe, impulsi non trovati e foto
+              // capovolta di 180° per errore (asse 146°, QT 249 ms, «bassi voltaggi», PR 100 ms). Una riga piatta che fa parte
+              // della CATENA di righe a passo costante (± 15%) che contiene le righe non piatte, o che la prolunga di un passo
+              // quando mancano righe rispetto al formato atteso, è una derivazione vera a basso voltaggio e resta
+              const all = rows.slice().sort((p, q) => p.y - q.y);
+              let ch = [];
+              for (let i = 0; i < all.length; i++) { const c = [all[i]]; for (let j = i + 1; j < all.length; j++) { const g = all[j].y - c[c.length - 1].y; if (Math.abs(g / st - 1) <= 0.15) c.push(all[j]); else if (g > st * 1.15) break; } if (c.length > ch.length && c.some(o => nf.indexOf(o) >= 0)) ch = c; }
+              if (ch.indexOf(r) >= 0 && ch.length <= (nWanted || 6)) return false;
+              const c0 = ch[0].y, c1 = ch[ch.length - 1].y;
+              const dd = r.y < c0 ? c0 - r.y : r.y > c1 ? r.y - c1 : 0;
+              const want = nWanted || (ch.length === 5 ? 6 : 0);
+              if (dd && Math.abs(dd / st - 1) <= 0.15 && ch.length < want) return false;
+              return true;
+            }
             const d = Math.min.apply(null, nf.map(o => Math.abs(r.y - o.y))); const fr = d / st - Math.floor(d / st);
             return fr > 0.25 && fr < 0.75;
           };

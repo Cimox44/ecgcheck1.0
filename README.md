@@ -1,4 +1,4 @@
-# ECGcheck 1.7.3 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.4 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,17 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.4 (15/12/2026)
+
+Daily ECG 26 di Cimox (ELI 280 6×2, luce rossa, traccia chiara e sottile; stampato: ritmo sinusale 78/min, PR 172, QRS 89, QT/QTc 389/422, assi 80/46/54, «ECG normale»; QRS precordiali molto ampi che invadono le righe vicine).
+
+| Area | Prima | Ora |
+|---|---|---|
+| Foto capovolta per errore | A 2600 px (la risoluzione usata sul telefono) D1, quasi piatta (basso voltaggio), veniva scartata come «linea della griglia» (regola 1.7.1) → 5 righe, impulsi di taratura non trovati, foto ruotata di 180° → FC, PR, QT, asse e diagnosi inventati (asse 146°, QT 249 ms, PR 100 ms, «bassi voltaggi», «inversione T») | Una riga «piatta» che sta sulla catena di righe a passo costante, o che la prolunga di un passo quando manca una riga rispetto al formato atteso, è una derivazione vera e resta. Caso 26 da 1800 a 4000 px: FC 76–79 (78), PR 163–184 (172), QRS 88–104 (89), QT 357–388 (389), asse 38–57° (46), «Ritmo sinusale» |
+| Falsi «bassi voltaggi» | QRS dei tratti persi letto come piccolo (V5 «1 mm» con T di 4 mm) | Se dalla foto la T è più ampia del QRS in ≥ 2 derivazioni del gruppo, i bassi voltaggi di quel gruppo non vengono dichiarati; nota «ampiezza del QRS probabilmente sottostimata» e pannello «QRS?» |
+| Limite noto | — | I QRS precordiali che invadono le righe vicine (caso 26: 25–35 mm; casi 23–25) non sono ancora ricostruiti per intero nella Visualizzazione: serve il nuovo tracciatore 6×2 (revisione settimanale). Un tentativo di non scambiare i tratti lunghi del QRS per linee della griglia è stato scartato perché peggiorava il caso 1 |
+| Test | — | criteria_test 95/95 (+3), onset 19/19, lvfunc 22/22, synth_photo 52/52; casi reali 1, 8, 10, 12, 13, 16, 17, 18, 19–25 invariati (profilo ELI 280 e Automatico), salvo il caso 18 (screenshot 3×4: niente più «bassi voltaggi precordiali» con T iperacute più ampie del QRS) |
 
 ## Novità 1.7.3 (15/12/2026)
 
