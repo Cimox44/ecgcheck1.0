@@ -272,5 +272,22 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   const A2 = mkA(pd, 1.5); A2.rhythm.pPresenti = false; d = run(A2);
   t('… senza onde P riconosciute → nessuna proposta', !d.pattern.prDep);
 }
+// 1.7.2 – BBS secondo AHA 2009 (caso 24): incompleto solo con QRS stampato/manuale; testo dei criteri di Strauss
+{
+  const mk = (qrs, sesso) => { const d = base(); d.paziente.sesso = sesso; d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '83' }; d.intervalli = { pr: '180', qrs: String(qrs), qt: '400' }; d.asse = { gradi: '-10' }; d.morfologia = { qsV1: true, rLargaLat: true }; d.leads = normali(); return d; };
+  const fnd = (r, id) => r.reperti.find(f => f.id === id);
+  let r = C.analizza(mk(116, 'M'));
+  t('1.7.2 QS/rS + R larghe, QRS 116 (stampato) → BBS incompleto', ids(r).includes('bbsx-inc') && !ids(r).includes('ivcd'));
+  const d2 = mk(116, 'M'); d2.fotoDaVerificare = true; d2.lowConf = { 'intervalli.qrs': 'foto' }; d2.autoMorph = { ilbbb: true, prove: ['QS/rS in V1, V2', 'picco della R ≥ 60 ms senza q in V5, V6', 'QRS 110–119 ms'] };
+  r = C.analizza(d2); const nt = fnd(r, 'qrs-limite-foto');
+  t('… QRS 116 letto dalla foto → nessun BBS incompleto, nota «con QRS stampato 110–119 ms = BBS incompleto»', !ids(r).includes('bbsx-inc') && !!nt && nt.dettagli.some(x => /incompleto/.test(x)));
+  const d3 = mk(136, ''); d3.autoMorph = { lbbb: true, transizione: ['V5', 'V6'], prove: ['QS/rS in V1, V2', 'R larghe a picco tardivo (≥ 55 ms) senza q in I, aVL'] };
+  r = C.analizza(d3); let fb = fnd(r, 'bbsx');
+  t('… QRS 136, sesso non indicato → BBS completo (AHA), Strauss «solo in una donna», transizione spostata', !!fb && fb.dettagli.some(x => /solo in una donna/.test(x)) && fb.dettagli.some(x => /transizione spostata/.test(x)) && !ids(r).includes('ivcd'));
+  r = C.analizza(mk(136, 'M')); fb = fnd(r, 'bbsx');
+  t('… uomo → Strauss non soddisfatti (QRS < 140 ms)', !!fb && fb.dettagli.some(x => /non soddisfatti \(QRS < 140/.test(x)));
+  r = C.analizza(mk(150, 'M')); fb = fnd(r, 'bbsx');
+  t('… QRS 150 senza notch indicato → Strauss «verifica il notch», mai «non soddisfatti»', !!fb && fb.dettagli.some(x => /verifica il notch/.test(x)) && !fb.dettagli.some(x => /non soddisfatti/.test(x)));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
