@@ -1,4 +1,4 @@
-# ECGcheck 1.7.1 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.2 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,19 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.2 (15/12/2026)
+
+Osservazione di Cimox sul caso 24 (ELI 280 6×2; stampato: QRS 136, PR 181, assi 61/−10/80, «blocco intraventricolare aspecifico»; QS/rS in V1–V3 con S profonde, nessuna q in I, aVL, V5, V6): secondo i criteri AHA/ACCF/HRS 2009 il blocco di branca sinistra completo richiede QRS ≥ 120 ms (incompleto 110–119 ms); la soglia di 140 ms usata nella 1.7.1 è dei criteri «stretti» di Strauss.
+
+| Area | Prima | Ora |
+|---|---|---|
+| BBS completo dalla lettura automatica | QS/rS in V1–V2 + R larghe in ≥ 3 laterali, oppure QRS ≥ 140 ms (Strauss) con 2 laterali | **AHA 2009**: QRS ≥ 120 ms, QS/rS in V1–V2, nessun segno di BBDx, nessuna q in I, V5, V6 (esclude q ≥ 1 mm o q ≥ 0,5 mm in ≥ 2 derivazioni) e R monofasiche a picco tardivo (≥ 55 ms) senza q in ≥ 2 tra I, aVL, V5, V6; in I e aVL basta R ≥ 2 mm (basso voltaggio periferico) |
+| RS in V5–V6 | Escludeva la derivazione | Ammesso dall'AHA come **transizione spostata a sinistra**: segnalato nel referto con l'indicazione di registrare V7–V8 e valutare la dilatazione del VS |
+| BBS incompleto | Solo con morfologia indicata a mano | Proposto anche dalla lettura automatica (QRS 110–119 ms, QS/rS in V1–V2, picco della R ≥ 60 ms senza q in ≥ 2 tra V4–V6, nessuna q in I, V5, V6); con il QRS letto dalla foto (tende a superare di 5–10 ms lo stampato) solo una nota: «con QRS stampato 110–119 ms = BBS incompleto» |
+| Criteri di Strauss | «Strauss non soddisfatti» anche quando mancava solo il sesso o il notch | Testo preciso: soglia 140 ms uomo / 130 ms donna, «soddisfatti solo in una donna» se il sesso non è indicato, «verifica il notch medio-QRS» se il QRS è sufficiente; rilevanti soprattutto per la CRT |
+| Risultato caso 24 | «Ritardo di conduzione intraventricolare aspecifico» | **BBS completo** (QS/rS V1–V2, R a picco tardivo senza q in I e aVL, RS senza q in V5–V6: transizione spostata) → valutazione dello ST con Sgarbossa/Smith/Barcellona |
+| Test | — | onset_test 19/19 (+10: caso 24, esclusioni per q laterali, una sola laterale, rsR′ in V1, BBS incompleto), criteria_test 82/82 (+5), lvfunc 22/22, synth_photo_test 52/52; casi reali 19–23 invariati (23 resta BBS) |
 
 ## Novità 1.7.1 (15/12/2026)
 

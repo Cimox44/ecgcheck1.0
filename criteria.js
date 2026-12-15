@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.1',
-    criteriaVersion: '2026.12.15',
+    version: '1.7.2',
+    criteriaVersion: '2026.12.15b',
     lastReview: '2026-12-14',
     nextReview: '2026-12-21',
     riferimenti: [
@@ -640,6 +640,10 @@
       return;
     }
     let rbbb = false, lbbb = false;
+    // QRS letto dalla foto e non confermato (tende a superare di 5–10 ms quello stampato): vedi 1.6.2 più sotto
+    const man = d.manual || {}, lc = d.lowConf || {};
+    const qrsFoto = !!(d.fotoDaVerificare && lc['intervalli.qrs'] && !man['intervalli.qrs']);
+    const morfMan = Object.keys(man).some(k => /^morfologia\./.test(k));
 
     if (mo.rsrV1 && qrs >= 120 && mo.sLarga) {
       rbbb = true;
@@ -658,12 +662,24 @@
 
     const strauss = mo.qsV1 && mo.notchLat && qrs >= (sesso === 'F' ? 130 : 140);
     const aha = mo.qsV1 && (mo.notchLat || mo.rLargaLat) && qrs >= 120;
+    // 1.7.2 (caso 24, QRS 136): i criteri «stretti» di Strauss (Am J Cardiol 2011;107:927) sono descritti per quello che
+    // dicono – soglia 140 ms uomo / 130 ms donna + notch/slurring medio-QRS in ≥ 2 derivazioni – senza dichiararli «non
+    // soddisfatti» quando manca solo un dato (sesso o notch non indicati); servono soprattutto per la scelta della CRT
+    const straussTxt = () => {
+      const thr = sesso === 'F' ? 130 : 140;
+      if (strauss) return 'Soddisfa anche i criteri «stretti» di Strauss (QRS ≥ ' + thr + ' ms + notch medio-QRS in ≥ 2 derivazioni): "BBS vero", predittore di risposta alla CRT.';
+      if (qrs < 130) return 'Criteri AHA/ACCF/HRS 2009; criteri «stretti» di Strauss non soddisfatti (QRS < 130 ms donna / 140 ms uomo), rilevanti soprattutto per la CRT.';
+      if (qrs < 140 && sesso !== 'F' && sesso !== 'M') return 'Criteri AHA/ACCF/HRS 2009. Criteri «stretti» di Strauss: con QRS ' + r0(qrs) + ' ms soddisfatti solo in una donna (soglia 130 ms; uomo 140 ms) con notch medio-QRS in ≥ 2 derivazioni – indica il sesso.';
+      if (qrs < thr) return 'Criteri AHA/ACCF/HRS 2009; criteri «stretti» di Strauss non soddisfatti (QRS < ' + thr + ' ms nell\'uomo), rilevanti soprattutto per la CRT.';
+      return 'Criteri AHA/ACCF/HRS 2009. Criteri «stretti» di Strauss: QRS sufficiente (≥ ' + thr + ' ms); verifica il notch/slurring medio-QRS in ≥ 2 tra I, aVL, V1, V2, V5, V6 (spunta in Morfologia).';
+    };
     if (strauss || aha) {
       lbbb = true;
       const fbb = F.add(CAT.COND, 'bbsx', 'Blocco di branca sinistra completo', LIV.ALTO,
-        ['QRS ' + r0(qrs) + ' ms, QS/rS in V1, R larghe con notch/slurring in I, aVL, V5–V6.',
-          strauss ? 'Soddisfa anche i criteri di Strauss (QRS ≥ ' + (sesso === 'F' ? 130 : 140) + ' ms + notch medio-QRS in ≥ 2 derivazioni): "BBS vero", predittore di risposta alla CRT.' : 'Criteri AHA/ACCF/HRS 2009 (Strauss non soddisfatti).',
-          'Il BBS nuovo da solo NON è più uno STEMI-equivalente (ACC 2022): applicare Sgarbossa / Smith / Barcellona.'],
+        ['QRS ' + r0(qrs) + ' ms (≥ 120, AHA/ACCF/HRS 2009), QS/rS in V1, R larghe con notch/slurring senza q in ' + (d.autoMorph && d.autoMorph.lbbb && d.autoMorph.lat ? d.autoMorph.lat.join(', ') : 'I, aVL, V5–V6') + '.',
+          straussTxt(),
+          (d.autoMorph && d.autoMorph.transizione ? 'RS senza q in ' + d.autoMorph.transizione.join(', ') + ': transizione spostata a sinistra, ammessa dai criteri AHA (il picco della R in V5–V6 può risultare < 60 ms; la firma laterale del BBS è in I e aVL). Utile registrare V7–V8 e valutare la dilatazione del VS all\'ecocardiogramma.' : ''),
+          'Il BBS nuovo da solo NON è più uno STEMI-equivalente (ACC 2022): applicare Sgarbossa / Smith / Barcellona.'].filter(Boolean),
         'AHA/ACCF/HRS 2009; Strauss 2011; ACC 2022 ECDP; ESC 2023 ACS');
       fbb.breve = 'QRS ' + r0(qrs) + ' ms, ' + (d.autoMorph && d.autoMorph.lbbb && d.autoMorph.prove ? d.autoMorph.prove.join(', ') : 'QS/rS in V1–V2, R larghe senza q in I, aVL, V5–V6') + (strauss ? ', criteri di Strauss' : '');
       // 1.5.3: referto immediato della ripolarizzazione secondaria (richiesta di Cimox: «Alterazioni della
@@ -672,22 +688,22 @@
         ['Nel BBS ST e T sono attesi DISCORDANTI rispetto al QRS: sopraslivellamento ST con T positiva in V1–V3 (QRS negativo), sottoslivellamento ST con T negativa in I, aVL, V5–V6 (QRS positivo).',
           'Sono patologici (sospetta ischemia): ST CONCORDANTE (sopra ≥ 1 mm dove il QRS è positivo; sotto ≥ 1 mm in V1–V3) oppure ST discordante sproporzionato (STE/S ≥ 25%, Smith) → vedi il modulo OMI (Sgarbossa / Smith / Barcellona).'],
         'AHA/ACCF/HRS 2009 (parte IV); Sgarbossa NEJM 1996; Smith Ann Emerg Med 2012');
-    } else if (mo.qsV1 && qrs >= 110 && qrs < 120) {
+    } else if (mo.qsV1 && qrs >= 110 && qrs < 120 && !qrsFoto) {
+      // 1.7.2: con il QRS letto dalla foto (non confermato) il BBS incompleto non viene proposto (nota più sotto)
       F.add(CAT.COND, 'bbsx-inc', 'Blocco di branca sinistra incompleto', LIV.ALTO,
-        ['QRS ' + r0(qrs) + ' ms (110–119) con morfologia BBS-simile, assenza di q settale in I, V5–V6.'], 'AHA/ACCF/HRS 2009');
+        ['QRS ' + r0(qrs) + ' ms (110–119) con morfologia BBS-simile' + (d.autoMorph && d.autoMorph.ilbbb ? ' (' + d.autoMorph.prove.join('; ') + ')' : '') + '.',
+          'Criteri AHA/ACCF/HRS 2009: QRS 110–119 ms, picco della R > 60 ms in V4, V5, V6, assenza di q in I, V5, V6 (spesso con aspetto da ipertrofia ventricolare sinistra).'], 'AHA/ACCF/HRS 2009');
     }
 
     // 1.6.2 – QRS e morfologia dalla FOTO (segnalazioni di Cimox: caso 20 BBDx + EAS letto «ritardo aspecifico»; QRS 110–115
     // dalla foto con 107 stampato → falso ritardo). (1) QRS ≥ 120 ms con morfologia NON letta dalla foto → «QRS largo:
     // morfologia da definire» (il ritardo aspecifico richiede una morfologia letta e non tipica); (2) QRS 111–119 ms letto
     // dalla foto (tende a sovrastimare di 5–10 ms) → nessun ritardo di conduzione, solo una nota
-    const man = d.manual || {}, lc = d.lowConf || {};
-    const qrsFoto = !!(d.fotoDaVerificare && lc['intervalli.qrs'] && !man['intervalli.qrs']);
-    const morfMan = Object.keys(man).some(k => /^morfologia\./.test(k));
     if (!rbbb && !lbbb && qrs > 110 && !F.has('bbdx-inc') && !F.has('bbsx-inc') && !['tcl', 'tv', 'ventricolare'].includes(ctx.ritmo)) {
       if (qrsFoto && qrs < 120) {
         F.add(CAT.QUALITA, 'qrs-limite-foto', 'QRS ' + r0(qrs) + ' ms letto dalla foto (al limite)', LIV.INFO,
-          ['La durata del QRS letta dalla foto tende a superare di 5–10 ms quella misurata dall\'elettrocardiografo (bordi della traccia, media dei battiti): con valori 111–119 ms non viene proposto un ritardo di conduzione.', 'Confronta con il QRS stampato (inseriscilo nelle «Misure stampate»): > 110 ms = ritardo di conduzione intraventricolare aspecifico (AHA/ACCF/HRS 2009).'],
+          ['La durata del QRS letta dalla foto tende a superare di 5–10 ms quella misurata dall\'elettrocardiografo (bordi della traccia, media dei battiti): con valori 111–119 ms non viene proposto un ritardo di conduzione.', 'Confronta con il QRS stampato (inseriscilo nelle «Misure stampate»): > 110 ms = ritardo di conduzione intraventricolare aspecifico (AHA/ACCF/HRS 2009).',
+            mo.qsV1 ? 'Morfologia BBS-simile ' + (d.autoMorph && d.autoMorph.ilbbb ? 'letta (' + d.autoMorph.prove.slice(0, 2).join('; ') + ')' : 'indicata') + ': con QRS stampato 110–119 ms = blocco di branca sinistra incompleto; ≥ 120 ms = completo (AHA/ACCF/HRS 2009).' : ''].filter(Boolean),
           'AHA/ACCF/HRS 2009 (parte III)');
       } else if (qrsFoto && !morfMan && !d.autoMorphLetta) {
         F.add(CAT.COND, 'qrs-largo-morf', 'QRS largo (' + r0(qrs) + ' ms): morfologia da definire (BBDx, BBS o aspecifico)', LIV.MOD,

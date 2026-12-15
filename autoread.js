@@ -85,7 +85,7 @@
      (≥ 40 ms) in I o V6. Prudenza: proposto solo se la morfologia è coerente in più derivazioni; mai con lettura
      insufficiente; sempre evidenziato «da verificare». Ritorna null se nessuna morfologia è riconosciuta. */
   function morphology(A, qrs) {
-    if (!A || !A.ok || A.leadsUnreliable || qrs == null || qrs < 120) return null;
+    if (!A || !A.ok || A.leadsUnreliable || qrs == null || qrs < 110) return null;
     const L = A.leads || {};
     const ok = k => L[k] && !L[k].unrel;
     const neg = k => ok(k) && L[k].S != null && L[k].S >= 3 && (L[k].R == null || L[k].R <= Math.max(2, 0.25 * L[k].S)) && !(L[k].Rp >= 1);
@@ -102,20 +102,42 @@
     const v1rLarga = ['V1', 'V2'].some(k => ok(k) && L[k].R != null && L[k].R >= 3 && L[k].rW != null && L[k].rW >= 40 && (L[k].S == null || L[k].R >= L[k].S));
     const latForte = lat.filter(k => L[k].rpt != null && L[k].rpt >= 55 && (L[k].S == null || L[k].S <= 0.15 * L[k].R));
     const noBBD = !['V1', 'V2'].some(rsr) && !['I', 'V6'].some(sWide) && !v1rLarga;
-    if (v1neg.length && lat.length >= 3) {
-      out.lbbb = true; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe senza q in ' + lat.join(', '));
-    } else if (!v1neg.length && latForte.length >= 3 && qrs >= 130 && noBBD) {
-      out.lbbb = true; out.prove.push('R larghe a picco tardivo senza q né S in ' + latForte.join(', '), 'V1–V2 non leggibili: verifica QS/rS');
-    } else if (v1neg.length && qrs >= 140 && noBBD) {
-      // 1.7.1 (caso 23, BBS stampato «QRS 154, Q/S in V1/V2 > 80 ms, R > 85 ms in DI/aVL/V5/V6», letto «ritardo
-      // aspecifico»): V5 a basso voltaggio (R 2,6 mm) e una q di 0,7 mm in V6 dalla foto (non confermata) lasciavano
-      // solo 2 derivazioni laterali «tipiche». Criteri di Strauss (Am J Cardiol 2011;107:927): QRS ≥ 140 ms (uomo;
-      // ≥ 130 donna – qui sempre 140, prudente), QS/rS in V1–V2 e R larga/incisa in ≥ 2 tra I, aVL, V1, V2, V5, V6 →
-      // con QS/rS in V1–V2, QRS ≥ 140 ms e R larghe a picco tardivo (≥ 60 ms, AHA/ACCF/HRS 2009) senza q in ≥ 2
-      // derivazioni laterali e nessun segno di BBDx il quadro è quello del BBS
-      const lat2 = ['I', 'aVL', 'V5', 'V6'].filter(k => latR(k) && L[k].rpt != null && L[k].rpt >= 60);
-      if (lat2.length >= 2) { out.lbbb = true; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe a picco tardivo (≥ 60 ms) senza q in ' + lat2.join(', '), 'QRS ≥ 140 ms (criteri di Strauss)'); }
+    /* 1.7.2 – CRITERI AHA/ACCF/HRS 2009 (Surawicz, Circulation 2009;119:e235) – segnalazione di Cimox sul caso 24
+       (QRS 136, QS/rS V1–V3, nessuna q laterale, letto «ritardo aspecifico» come dall'elettrocardiografo): BBS COMPLETO
+       con QRS ≥ 120 ms (non 140: la soglia di 140 ms uomo / 130 donna è dei criteri «stretti» di Strauss, valutati a
+       parte in criteria.js), BBS INCOMPLETO con QRS 110–119 ms. Dettagli:
+       • R laterale «da BBS» (latAHA): monofasica (S ≤ 30% della R), senza q, picco della R ≥ 55 ms (> 60 ms AHA, con
+         il margine di misura della foto); nelle periferiche I e aVL basta R ≥ 2 mm (basso voltaggio periferico: caso 24,
+         R di I 2,5 mm);
+       • assenza di q in I, V5, V6: esclude il BBS una q ≥ 1 mm o una q ≥ 0,5 mm in ≥ 2 di queste derivazioni (una q
+         isolata < 1 mm dalla foto non è affidabile: caso 23, q di 0,7 mm in V6 non confermata);
+       • RS in V5–V6 senza q: ammesso dall'AHA come transizione spostata a sinistra (caso 24: R/S < 1 in V5, picco della R
+         31–41 ms in V5–V6, mentre I e aVL hanno R monofasiche a picco tardivo 59–72 ms) → segnalato a parte. */
+    const limb = k => k === 'I' || k === 'aVL';
+    const latAHA = k => ok(k) && L[k].R != null && L[k].R >= (limb(k) ? 2 : 3) && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= 55;
+    const qLat = ['I', 'V5', 'V6'].filter(k => ok(k) && L[k].Q != null && L[k].Q >= 0.5);
+    const qOk = !qLat.some(k => L[k].Q >= 1) && qLat.length < 2;
+    const rsLat = ['V5', 'V6'].filter(k => ok(k) && L[k].R != null && L[k].R >= 1 && L[k].S != null && L[k].S >= 1 && L[k].S > 0.3 * L[k].R && !(L[k].Q >= 0.5));
+    if (qrs < 120) {
+      // BBS INCOMPLETO (AHA 2009): QRS 110–119 ms, picco della R > 60 ms in V4, V5, V6, nessuna q in I, V5, V6
+      // (qui: in ≥ 2 tra V4–V6, R ≥ 3 mm prevalente) con QS/rS in V1–V2 e nessun segno di BBDx. Dalla foto il QRS tende
+      // a superare di 5–10 ms quello stampato: criteria.js lo propone solo con il QRS stampato/manuale o da PDF.
+      const v46 = ['V4', 'V5', 'V6'].filter(k => ok(k) && L[k].R != null && L[k].R >= 3 && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= 60 && (L[k].S == null || L[k].S <= 0.5 * L[k].R));
+      if (v1neg.length && noBBD && !qLat.length && v46.length >= 2)
+        return { ilbbb: true, prove: ['QS/rS in ' + v1neg.join(', '), 'picco della R ≥ 60 ms senza q in ' + v46.join(', '), 'QRS 110–119 ms'] };
+      return null;
     }
+    if (v1neg.length && lat.length >= 3) {
+      out.lbbb = true; out.lat = lat; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe senza q in ' + lat.join(', '));
+    } else if (!v1neg.length && latForte.length >= 3 && qrs >= 130 && noBBD) {
+      out.lbbb = true; out.lat = latForte; out.prove.push('R larghe a picco tardivo senza q né S in ' + latForte.join(', '), 'V1–V2 non leggibili: verifica QS/rS');
+    } else if (v1neg.length && noBBD && qOk) {
+      // 1.7.2: BBS completo secondo AHA 2009 con R laterali «da BBS» in ≥ 2 tra I, aVL, V5, V6 (sostituisce la regola
+      // della 1.7.1 con QRS ≥ 140 ms, caso 23: ora basta QRS ≥ 120 ms)
+      const latA = ['I', 'aVL', 'V5', 'V6'].filter(latAHA);
+      if (latA.length >= 2) { out.lbbb = true; out.lat = latA; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe a picco tardivo (≥ 55 ms) senza q in ' + latA.join(', ')); }
+    }
+    if (out.lbbb && rsLat.length) { out.transizione = rsLat; out.prove.push('RS senza q in ' + rsLat.join(', ') + ' (transizione spostata a sinistra, ammessa dai criteri AHA)'); }
     const v1r = ['V1', 'V2'].filter(rsr), sw = ['I', 'V6'].filter(sWide);
     if (!out.lbbb && v1r.length && sw.length) { out.rbbb = true; out.prove.push('rsR′ in ' + v1r.join(', '), 'S larga in ' + sw.join(', ')); }
     // 1.6.2 (caso 20: BBDx + EAS con voltaggi alti, R′ di V1 non separabile dalla foto): con QRS ≥ 120 ms, V1 a R
@@ -297,7 +319,7 @@
       const mo = unrel ? null : morphology(A, qrsUse);
       if (mo) {
         const why = 'morfologia riconosciuta dalla lettura automatica (' + mo.prove.join('; ') + '): verifica';
-        if (mo.lbbb) { set('morfologia.qsV1', true); set('morfologia.rLargaLat', true); lowConf['morfologia.qsV1'] = why; lowConf['morfologia.rLargaLat'] = why; }
+        if (mo.lbbb || mo.ilbbb) { set('morfologia.qsV1', true); set('morfologia.rLargaLat', true); lowConf['morfologia.qsV1'] = why; lowConf['morfologia.rLargaLat'] = why; }
         if (mo.rbbb) { set('morfologia.rsrV1', true); set('morfologia.sLarga', true); lowConf['morfologia.rsrV1'] = why; lowConf['morfologia.sLarga'] = why; }
         data.autoMorph = mo;
       } else delete data.autoMorph;
