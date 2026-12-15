@@ -393,6 +393,7 @@
         if (sov.length) data.extra.sSovrapposte = sov; else delete data.extra.sSovrapposte;
       }
       if (M.assi && M.assi.qrs != null) set('asse.gradi', String(M.assi.qrs));
+      if (M.assi && M.assi.t != null) set('asse.t', String(M.assi.t)); // 1.7.6: asse della T dal PDF
       // 1.5.0: asse calcolato dalla foto sull'intero tracciato (6 periferiche, battito mediano): sulle 9 foto reali
       // scarto ≤ 4° dall'asse stampato; proposto solo con affidabilità almeno media
       else if (photo && G.asse != null && isFinite(G.asse) && !A.leadsUnreliable && conf.asse !== 'insufficiente') {

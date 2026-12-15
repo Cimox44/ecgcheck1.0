@@ -274,8 +274,8 @@
         ]) + '<p class="hint">Nell\'app: scheda Pattern → «BBS / ritmo stimolato dal VD: cicatrice» (caselle proposte dalla lettura automatica ed evidenziate, sempre modificabili). Con BBS o stimolazione VD il referto mostra sempre il riepilogo dei due binari e, nei pannelli «Derivazioni», ST, R/S e rapporto ST/S di ogni derivazione.</p>'
     },
     {
-      id: 'stt', titolo: 'Alterazioni aspecifiche della ripolarizzazione (ST-T) e classificazione «normale / ai limiti della norma»', data: '12/2026',
-      fonte: 'Rautaharju PM, Surawicz B, Gettes LS. AHA/ACCF/HRS 2009 Part IV (Circulation 2009;119:e241); Prineas RJ, Crow RS, Zhang ZM. The Minnesota Code Manual 2010 (codici 4, 5 e 9-1); Hanna EB, Glancy DL. Cleve Clin J Med 2011;78:404; Daviglus ML et al. JAMA 1999;281:530; Byrne RA et al. ESC 2023 SCA',
+      id: 'stt', titolo: 'Alterazioni aspecifiche della ripolarizzazione (ST-T), asse della T, angolo QRS-T e classificazione «normale / ai limiti della norma»', data: '12/2026',
+      fonte: 'Rautaharju PM, Surawicz B, Gettes LS. AHA/ACCF/HRS 2009 Part IV (Circulation 2009;119:e241); Prineas RJ, Crow RS, Zhang ZM. The Minnesota Code Manual 2010 (codici 4, 5 e 9-1); Hanna EB, Glancy DL. Cleve Clin J Med 2011;78:404; Daviglus ML et al. JAMA 1999;281:530; Byrne RA et al. ESC 2023 SCA; Kors JA et al. Lancet 1998;352:601; Chua KC et al. J Cardiovasc Electrophysiol 2016;27:833; Walsh JA 3rd et al. Am J Cardiol 2013 (MESA)',
       html: '<p>Le alterazioni della ripolarizzazione sono <b>primarie</b> (ischemia, miocardite, farmaci, tossici, elettroliti) o <b>secondarie</b> a un\'alterata depolarizzazione (blocchi di branca, pre-eccitazione, battiti ectopici e stimolati, ipertrofia). Si chiamano <b>aspecifiche</b> quando sono lievi e non hanno le caratteristiche di un quadro preciso: vanno descritte (derivazioni e tipo) e interpretate con la clinica e il confronto con gli ECG precedenti (AHA 2009).</p>' +
         T(['Criterio (calcolato automaticamente)', 'Definizione', 'Derivazioni valutate'], [
           ['T piatta', 'picco della T tra −1 e +1 mm (−0,1/+0,1 mV) rispetto alla linea PR/TP (AHA 2009)', 'I, II, aVL (con R > 3 mm), V4–V6'],
@@ -288,9 +288,14 @@
         T(['Normale (adulto, AHA 2009)', 'Onda T'], [
           ['Positiva', 'I, II, V3–V6'], ['Negativa', 'aVR'], ['Positiva o negativa', 'aVL, III, V1 (V2 variabile)']
         ]) +
-        T(['Angolo QRS-T frontale', 'Interpretazione'], [
-          ['≤ 45°', 'normale'], ['45–90°', 'ai limiti'], ['> 90°', 'anormale: associato a eventi cardiovascolari e morte improvvisa'],
-          ['Nota', 'con l\'asse della T verso +90° il vettore è quasi perpendicolare a I e aVL: lì la T risulta piatta anche in un cuore normale']
+        T(['Asse della T (piano frontale, adulto)', 'Interpretazione'], [
+          ['+15° / +75°', 'normale'], ['−15° / +15° e +75° / +105°', 'ai limiti (frequente con età, ipertensione, sindrome metabolica)'], ['oltre −15° o oltre +105°', 'anormale: morte cardiaca HR 3,9 nel Rotterdam Study (Kors 1998)'],
+          ['Calcolo nell\'app (1.7.6)', 'vettore ai minimi quadrati sulle ampiezze della T nelle 6 periferiche (come l\'asse del QRS); indeterminato se le T sono < 0,8 mm in tutte; oppure valore stampato «Assi P-R-T» inserito in Modifica o letto dal PDF']
+        ]) +
+        T(['Angolo QRS-T frontale = |asse QRS − asse T| (360° − valore se > 180°)', 'Interpretazione'], [
+          ['≤ 45°', 'normale (regola pratica: T concordante con il QRS)'], ['45–90°', 'ai limiti'], ['> 90°', 'ampio: arresto cardiaco improvviso OR 2,2 indipendente dalla FE (Chua 2016)'],
+          ['Con QRS ≥ 120 ms, BBS, BBDx, stimolazione, WPW, IVS con strain', 'angolo ampio atteso (ripolarizzazione secondaria): solo nota'],
+          ['Nota', 'con l\'asse della T verso +90° il vettore è quasi perpendicolare a I e aVL: lì la T risulta piatta anche in un cuore normale; nei grandi studi (MESA, ARIC) i limiti sono per percentili, la soglia dei 45° è una regola pratica']
         ]) +
         T(['Cause delle alterazioni aspecifiche', 'Esempi'], [
           ['Fisiologiche/funzionali', 'frequenza elevata, iperventilazione, postura, pasto, ansia/catecolamine, acqua fredda'],
