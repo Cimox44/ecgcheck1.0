@@ -237,7 +237,7 @@
     h += '<div class="axis-grid">' + LIMB.map(l => '<label class="field mini"><span>' + l + '</span>' + inp('asseCalc.' + l, a[l], f(netQRS(d, l), 1) === '—' ? '' : f(netQRS(d, l), 1)) + '</label>').join('') + '</div>';
     h += '<div class="axis-out" id="axisOut"></div>';
     h += '<div class="grid2"><label class="field"><span>Asse del referto (sovrascrivi)</span>' + inp('asse.gradi', (d.asse || {}).gradi, 'calcolato') + '<small>Se compilato prevale sul calcolo automatico in tutto il referto.</small></label></div>';
-    h += '<div class="actions"><button class="btn sm primary" id="axisUse">Usa l\'asse calcolato nel referto</button><button class="btn sm" id="axisClear">Azzera le sovrascritture</button></div>';
+    h += '<div class="actions"><button class="btn sm primary" id="axisUse">Usa l\'asse calcolato nel referto</button><button class="btn sm" id="axisClear">Azzera le sovrascritture</button><button class="btn sm" data-goto="axis">🧭 Pagina completa con le regole</button></div>';
     h += '<p class="ref">Metodo esassiale ai minimi quadrati (6 derivazioni, guadagno √3/2 per le aumentate); metodo I/aVF; derivazione isodifasica. Classi: AHA/ACCF/HRS 2009 (Surawicz).</p></div>';
     el.innerHTML = h;
     const upd = () => {

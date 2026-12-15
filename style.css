@@ -393,3 +393,10 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .cor-az { margin: 4px 14px 8px; padding: 7px 10px; font-size: 13px; background: var(--field); border-radius: 8px; }
 .ld-h i { display: none; }
 @media (min-width: 700px) { .ld-h i { display: inline; } }
+
+/* 1.7.7 – pagina «Asse elettrico: calcolo manuale» */
+.ax-table td.ax-net { font-weight: 800; min-width: 56px; white-space: nowrap; }
+.ax-table input { min-width: 52px; }
+.ax-h { margin: 18px 4px 6px; font-size: 17px; }
+#axOut .meas td:last-child { text-align: right; }
+#axOut .actions .btn[disabled] { opacity: .5; }
