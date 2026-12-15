@@ -1,4 +1,4 @@
-# ECGcheck 1.7.2 — Analisi ECG assistita (PWA)
+# ECGcheck 1.7.3 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -32,6 +32,20 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.7.3 (15/12/2026)
+
+Daily ECG 25 di Cimox (donna di 70 anni; ELI 280: «bradicardia sinusale, ripolarizzazione precoce, ECG ai limiti della norma»): l'app diceva «STEMI – anterolaterale esteso – IVA prossimale – attivare la rete STEMI». Regola nuova approvata da Cimox il 15/12.
+
+| Area | Prima | Ora |
+|---|---|---|
+| STE sopra la soglia di STEMI senza segni di occlusione | Scheda Infarto sempre «alto» (regola di sicurezza 1.7.0), arteria colpita e «rete STEMI» | Con i SOLI criteri di voltaggio, nessun segno di occlusione (nessuno STD fuori da aVR/V1, STD in aVL con STE inferiore, STE III > II, convessità, onde Q, T iperacute, distorsione terminale, formula IVA positiva o positiva con ampiezze incerte), STE < 5 mm, ST concavo, e almeno uno tra onde J, formula IVA negativa, PR alterato/Spodick con STE diffuso, STE sia in I sia in II con ≥ 3 territori → **«STE senza segni di occlusione – non conclusivo»**: ripolarizzazione precoce / variante (o pericardite) più probabile, OMI non escluso; nessuna arteria né rete STEMI; azioni: ECG precedenti, troponina hs seriata, ECG seriati, ecocardiogramma |
+| Formula IVA (Driver 2017, Aslanger 2018) con QT dalla foto | Calcolata con il QT letto (spesso sottostimato → formula spostata verso il negativo) | «Negativa» solo se resta negativa con QT + 30 ms; altrimenti «al limite» (inserire il QT stampato) |
+| Caso 25 | STEMI «alto», IVA prossimale | «STE senza segni di occlusione – non conclusivo», nessuna arteria |
+| Caso 1 (IVS, STE V2–V3, PR sottoslivellato) | STEMI «alto» | «Non conclusivo»: pericardite o ripolarizzazione precoce più probabile |
+| STEMI veri (casi 8, 12, 18, 22) | «alto» | invariati («alto»: reciprocità, STE III > II, distorsione terminale, STD massimo V1–V4) |
+| Limite noto | — | Onde J non ancora riconosciute sul caso 25: le R alte di V3–V6 (15–19 mm) sono ricostruite troncate (4–9 mm); serve il nuovo tracciatore 6×2 (revisione settimanale) |
+| Test | — | criteria_test 92/92 (+10), onset 19/19, lvfunc 22/22, synth_photo 52/52; casi reali 8, 10, 12, 13, 16, 18–24 invariati |
 
 ## Novità 1.7.2 (15/12/2026)
 
