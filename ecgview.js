@@ -1,5 +1,5 @@
 /* =====================================================================
-   ECGcheck 1.6.0 — VISUALIZZAZIONE del tracciato digitalizzato (stile PMcardio)
+   ECGcheck 1.6.0–1.8.0 — VISUALIZZAZIONE del tracciato digitalizzato (stile PMcardio)
    Ridisegna su griglia pulita le tracce lette dalla foto/PDF (ecgphoto.js / ecgpdf.js → waves):
    stessa disposizione del foglio originale (righe e colonne), linea di base allineata,
    impulso di taratura 1 mV a fine riga, 25 mm/s · 10 mm/mV.
@@ -33,7 +33,9 @@
     const padL = 3, padR = 9; // mm (a destra l'impulso di taratura)
     const widthMm = (Lo.maxX - Lo.minX) + padL + padR;
     const pitch = opts.pitch || (nR >= 7 ? 19 : nR >= 5 ? 21 : nR >= 4 ? 24 : 28);
-    const top = opts.top || 12, bottom = 12;
+    // 1.8.0: margini sopra la prima riga e sotto l'ultima adattati alle onde (R alte e S profonde mai tagliate)
+    const extent = row => { let u = 0, d = 0; row.forEach(o => { const q = o.w.u || 0.05, m = median(o.w.y); o.w.y.forEach(v => { const e = (v - m) * q; if (e > u) u = e; if (-e > d) d = -e; }); }); return { u, d }; };
+    const top = Math.max(opts.top || 12, Math.min(34, extent(Lo.rows[0]).u + 2)), bottom = Math.max(12, Math.min(34, extent(Lo.rows[nR - 1]).d + 5));
     const heightMm = top + pitch * (nR - 1) + bottom;
     let k = cssW / widthMm;
     let cssH = Math.round(heightMm * k);
@@ -98,7 +100,10 @@
     const D = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     const cssW = opts.width || cv.clientWidth || (cv.parentElement && cv.parentElement.clientWidth) || 170;
     const g = cv.getContext('2d');
-    const spanMm = opts.spanMm || 62.5, hMm = opts.heightMm || 24;
+    // 1.8.0: altezza e linea di base adattate all'escursione della derivazione (prima: 24 mm fissi con la base al 62% → S > 9 mm
+    // e R > 15 mm tagliate anche se lette bene); 24 mm quando bastano, fino a 60 mm con voltaggi molto alti
+    let up = 0, down = 0; if (w && w.y && w.y.length) { const q = w.u || 0.05, m0 = median(w.y); w.y.forEach(v => { const e = (v - m0) * q; if (e > up) up = e; if (-e > down) down = -e; }); }
+    const spanMm = opts.spanMm || 62.5, fits = up <= 14 && down <= 8.2, hMm = opts.heightMm || (fits ? 24 : Math.min(60, Math.max(24, Math.ceil(Math.max(up + 1.5, 6) + Math.max(down + 1.5, 6)))));
     const k = cssW / spanMm, cssH = Math.round(hMm * k);
     cv.width = Math.round(cssW * D); cv.height = Math.round(cssH * D); cv.style.height = cssH + 'px';
     g.setTransform(D, 0, 0, D, 0, 0);
@@ -123,7 +128,7 @@
     const i1 = Math.min(n, i0 + per);
     const seg = w.y.slice(i0, i1).map(v => v * u);
     const med = median(seg);
-    const base = hMm * (opts.baseFrac || 0.62);
+    const base = opts.baseFrac || opts.heightMm || fits ? hMm * (opts.baseFrac || 0.62) : Math.min(hMm - 2, Math.max(up + 1.5, 6));
     // tratto ST evidenziato
     if (opts.hi && w.b) {
       g.fillStyle = opts.hi === 'std' ? C.std : C.ste;

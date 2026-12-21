@@ -38,12 +38,12 @@
   }
 
   /* 0) DEFORMAZIONE RESIDUA DELLA GRIGLIA: dopo il raddrizzamento globale le linee restano leggermente oblique o curve
-     (prospettiva, foglio non piano). In strisce di 10 mm il profilo proiettato delle linee si confronta con quello della
+     (prospettiva, foglio non piano). In strisce di 5 mm il profilo proiettato delle linee si confronta con quello della
      striscia vicina (correlazione a finestre di 30 mm, ± 0,35 mm, sub-pixel); gli scarti cumulati dalla striscia centrale =
      polinomio di 3° grado + correzione locale lisciata: la griglia si può così sottrarre lungo linee lunghe ed esatte */
   function warpField(c, W, H, mm, vert, a0, a1, l0, l1) {
     // vert = true: spostamento orizzontale u(l = x, t = y) delle linee verticali; false: verticale delle orizzontali (l = y, t = x)
-    const L = l1 - l0, step = Math.round(mm * 10), nS = Math.max(3, Math.floor((a1 - a0) / step)), prof = [], dS = (a1 - a0) / nS;
+    const L = l1 - l0, step = Math.round(mm * 5), nS = Math.max(3, Math.floor((a1 - a0) / step)), prof = [], dS = (a1 - a0) / nS;
     const w = Math.round(mm * 2.5);
     for (let j = 0; j < nS; j++) {
       const p = new Float32Array(L), s0 = Math.round(a0 + j * dS), s1 = Math.round(a0 + (j + 1) * dS);
@@ -55,13 +55,20 @@
       prof.push(q);
     }
     const win = Math.min(L, Math.round(mm * 30)), hop = Math.round(mm * 15), nW = Math.max(2, Math.floor((L - win) / hop) + 1), M = Math.max(2, Math.round(mm * 0.35));
-    const sh = (A, B, x0) => { let best = 0, bv = -1; const cc = []; let ea = 0, eb = 0; for (let k = x0 + M; k < x0 + win - M; k++) { ea += A[k] * A[k]; eb += B[k] * B[k]; }
-      for (let l = -M; l <= M; l++) { let t = 0; for (let k = x0 + M; k < x0 + win - M; k++) t += A[k] * B[k + l]; cc.push(t); if (t > bv) { bv = t; best = l; } }
-      const i = best + M, r = bv / Math.sqrt(ea * eb + 1e-9); if (i === 0 || i === 2 * M) return null; const y0 = cc[i - 1], y1 = cc[i], y2 = cc[i + 1], den = y0 - 2 * y1 + y2; return { d: best + (den ? 0.5 * (y0 - y2) / den : 0), r }; };
-    const mid = nS >> 1, P = [];
-    for (let i = 0; i < nW; i++) {
-      const x0 = Math.min(L - win, i * hop), xc = x0 + win / 2; P.push([xc, a0 + (mid + 0.5) * dS, 0, i, mid]);
-      for (const dir of [1, -1]) { let acc = 0; for (let j = mid; j + dir >= 0 && j + dir < nS; j += dir) { const o = sh(prof[j], prof[j + dir], x0); if (!o || o.r < 0.35) break; acc += o.d; P.push([xc + acc, a0 + (j + dir + 0.5) * dS, acc, i, j + dir]); } }
+    // correlazione cercata a ± M attorno allo spostamento atteso c0 (l'inclinazione delle linee varia lentamente: strisce e
+    // finestre vicine) → si seguono anche linee inclinate di 4–6° ai bordi del foglio senza saltare di una linea
+    const sh = (A, B, x0, c0) => { const o = Math.round(c0); let best = 0, bv = -1; const cc = []; let ea = 0, eb = 0; const k0 = x0 + Math.max(M, M - o), k1 = x0 + win - Math.max(M, M + o); if (k1 - k0 < win * 0.5) return null; for (let k = k0; k < k1; k++) { ea += A[k] * A[k]; eb += B[k + o] * B[k + o]; }
+      for (let l = -M; l <= M; l++) { let t = 0; for (let k = k0; k < k1; k++) t += A[k] * B[k + l + o]; cc.push(t); if (t > bv) { bv = t; best = l; } }
+      const i = best + M, r = bv / Math.sqrt(ea * eb + 1e-9); if (i === 0 || i === 2 * M) return null; const y0 = cc[i - 1], y1 = cc[i], y2 = cc[i + 1], den = y0 - 2 * y1 + y2; return { d: o + best + (den ? 0.5 * (y0 - y2) / den : 0), r }; };
+    const mid = nS >> 1, P = [], ST = Array.from({ length: nW }, () => ({}));
+    const iC = nW >> 1, ord = Array.from({ length: nW }, (_, i) => i).sort((p, q) => Math.abs(p - iC) - Math.abs(q - iC));
+    for (const i of ord) {
+      const x0 = Math.min(L - win, i * hop), xc = x0 + win / 2, nb = i < iC ? ST[i + 1] : i > iC ? ST[i - 1] : {}; P.push([xc, a0 + (mid + 0.5) * dS, 0, i, mid]);
+      for (const dir of [1, -1]) { let acc = 0, prev = null; for (let j = mid; j + dir >= 0 && j + dir < nS; j += dir) {
+        const key = Math.min(j, j + dir), side = nb[key]; // spostamento per striscia nella finestra vicina (segno riferito a j crescente)
+        const c0 = prev != null && side != null ? (prev + side) / 2 : prev != null ? prev : side != null ? side : 0;
+        let o = sh(prof[j], prof[j + dir], x0, dir * c0); if (!o || o.r < 0.35) { o = sh(prof[j], prof[j + dir], x0, dir * (side != null ? side : 0)); if (!o || o.r < 0.35) break; }
+        acc += o.d; prev = dir * o.d; ST[i][key] = prev; P.push([xc + acc, a0 + (j + dir + 0.5) * dS, acc, i, j + dir]); } }
     }
     const tc = a0 + (mid + 0.5) * dS, ts = (a1 - a0) / 2, nK = 6, ph = new Float64Array(nK);
     const phi = (l, t) => { const a = (l - L / 2) / (L / 2), b = (t - tc) / ts; ph[0] = b; ph[1] = b * b; ph[2] = a * b; ph[3] = a * b * b; ph[4] = a * a * b; ph[5] = b * b * b; return ph; };
@@ -96,9 +103,9 @@
 
   /* 1) PREPARAZIONE: raddrizza in orizzontale le linee verticali della griglia (le righe diventano simultanee sulla stessa
      ascissa) e calcola l'INCHIOSTRO RESIDUO = contrasto della carta meno la griglia attesa (mediana mobile lungo le linee) */
-  function prepare(rect, mm, rowsY) {
+  function prepare(rect, mm, y0, y1) {
     const W = rect.width, H = rect.height, d = rect.data, N = W * H, tt = now();
-    const ya = Math.max(0, Math.round(rowsY[0] - mm * 18)), yb = Math.min(H - 1, Math.round(rowsY[rowsY.length - 1] + mm * 18));
+    const ya = Math.max(0, Math.round(y0)), yb = Math.min(H - 1, Math.round(y1));
     const ch = new Uint8Array(N), c = new Uint8Array(N), T = new Uint8Array(N);
     for (let i = 0, j = 0; i < N; i++, j += 4) ch[i] = (d[j] * 179 + d[j + 1] * 51 + d[j + 2] * 26) >> 8;
     { const bg = paperLevel(ch, W, H, mm), b = new Float32Array(W); for (let y = ya; y <= yb; y++) { bg(y, b); const o = y * W; for (let x = 0; x < W; x++) { const v = b[x] > 40 ? (b[x] - ch[o + x]) / b[x] * 255 : 0; c[o + x] = v < 0 ? 0 : v > 255 ? 255 : v; } } }
@@ -106,7 +113,7 @@
     let U = warpField(c, W, H, mm, true, ya, yb, 0, W); const E = new Float32Array(W);
     const uRow = y => { let q0 = fat(U, 0, y); for (let x = 0; x < W; x += 16) { const x1 = Math.min(W - 1, x + 16), q1 = fat(U, x1, y); for (let k = x; k <= x1; k++) E[k] = q0 + (q1 - q0) * (k - x) / Math.max(1, x1 - x); q0 = q1; } };
     const strV = () => { for (let y = ya; y <= yb; y++) { uRow(y); const o = y * W; for (let x = 0; x < W; x++) { const f = cl(x + E[x], W - 1.001), i = f | 0, a = f - i; T[o + x] = c[o + i] * (1 - a) + c[o + i + 1] * a + 0.5; } } };
-    for (let it = 0; it < 2; it++) { strV(); const B = warpField(T, W, H, mm, true, ya, yb, 0, W); if (DBG) console.log('  U', it, U.max.toFixed(1), B.max.toFixed(2), B.n + '/' + B.tot); if (B.max < 0.4) break; U = fadd(U, B); }
+    for (let it = 0; it < 4; it++) { strV(); const B = warpField(T, W, H, mm, true, ya, yb, 0, W); if (DBG) console.log('  U', it, U.max.toFixed(1), B.max.toFixed(2), B.n + '/' + B.tot); if (B.max < 0.4) break; U = fadd(U, B); }
     strV();
     // immagine raddrizzata (serve all'app per mostrare i segni sulla foto) – stesse dimensioni
     const out = new Uint8ClampedArray(d.length);
@@ -122,24 +129,91 @@
     strH();
     for (let y = ya; y <= yb; y++) runMedian(Q, O, y * W, 1, W, rh);
     for (let y = ya; y <= yb; y++) { vRow(y, 0); for (let x = 0; x < W; x++) { const f = Math.min(yb - 1.001, Math.max(ya, y - vf[x])), i = f | 0, a = f - i, s = i * W + x; hh[y * W + x] = O[s] * (1 - a) + O[s + W] * a + 0.5; } }
+    const Q0 = { W, H, ya, yb, T, hh, vv, mm, R: new Uint8Array(N), G: new Uint8Array(N), U, rect: { width: W, height: H, data: out }, toU: (x, y) => { let u = x - fat(U, x, y); for (let i = 0; i < 4; i++) u = x - fat(U, u, y); return u; } };
+    setRows(Q0, null);
+    if (DBG) console.log('  griglia sottratta ms', now() - tt, 'linee', Q0.hCap.toFixed(0), Q0.vCap.toFixed(0), Q0.hThin, Q0.vThin);
+    return Q0;
+  }
+  // inchiostro residuo e livello della traccia; rowsY = linee di base (null = non ancora note)
+  function setRows(Q, rowsY) {
+    const { W, H, ya, yb, T, hh, vv, mm, R, G } = Q;
     // livelli delle linee (lontano dalle linee di base): spesse = 97,5° percentile, sottili = 80°
     const sh = [], sv = [];
-    for (let y = Math.max(ya, Math.round(rowsY[0] - mm * 8)); y < Math.min(yb, rowsY[rowsY.length - 1] + mm * 8); y++) {
-      const far = rowsY.every(b => Math.abs(b - y) > mm * 2.5);
+    for (let y = Math.max(ya, rowsY ? Math.round(rowsY[0] - mm * 8) : ya); y < Math.min(yb, rowsY ? rowsY[rowsY.length - 1] + mm * 8 : yb); y++) {
+      const far = !rowsY || rowsY.every(b => Math.abs(b - y) > mm * 2.5);
       for (let x = Math.round(W * 0.1) + (y % 5); x < W * 0.9; x += 5) { sv.push(vv[y * W + x]); if (far) sh.push(hh[y * W + x]); }
     }
-    const hCap = pct(sh, 0.975) * 1.1, vCap = pct(sv, 0.975) * 1.1, hThin = Math.max(4, pct(sh, 0.8)), vThin = Math.max(4, pct(sv, 0.8));
-    const R = new Uint8Array(N), G = new Uint8Array(N);
+    const hCap = pct(sh, rowsY ? 0.975 : 0.955) * 1.1, vCap = pct(sv, 0.975) * 1.1, hThin = Math.max(4, pct(sh, 0.8)), vThin = Math.max(4, pct(sv, 0.8));
     for (let i = ya * W; i < (yb + 1) * W; i++) {
       const h = hh[i] < hCap ? hh[i] : hCap, v = vv[i] < vCap ? vv[i] : vCap;
       const e = h > v ? h + 0.2 * v : v + 0.2 * h, q = T[i] - e; R[i] = q > 0 ? q : 0;
       G[i] = (h >= hThin * 0.6 ? 1 : 0) | (v >= vThin * 0.6 ? 2 : 0);
     }
-    if (DBG) console.log('  griglia sottratta ms', now() - tt, 'linee', hCap.toFixed(0), vCap.toFixed(0), hThin, vThin);
-    // livello d'inchiostro della traccia (mediana del massimo per colonna attorno alle linee di base)
-    const bl = []; rowsY.forEach(y => { for (let x = Math.round(W * 0.12); x < W * 0.88; x += 4) { let m = 0; for (let k = -Math.round(mm * 1.5); k <= mm * 1.5; k++) { const yy = Math.round(y + k); if (yy > 0 && yy < H) m = Math.max(m, R[yy * W + x]); } bl.push(m); } });
-    const dark = Math.max(20, pct(bl, 0.5));
-    return { W, H, ya, yb, R, G, dark, hCap, vCap, hThin, vThin, U, rect: { width: W, height: H, data: out }, toU: (x, y) => x - fat(U, x, y) };
+    // livello d'inchiostro della traccia: mediana del massimo per colonna attorno alle linee di base (o 99° percentile)
+    const bl = []; if (rowsY) rowsY.forEach(y => { for (let x = Math.round(W * 0.12); x < W * 0.88; x += 4) { let m = 0; for (let k = -Math.round(mm * 1.5); k <= mm * 1.5; k++) { const yy = Math.round(y + k); if (yy > 0 && yy < H) m = Math.max(m, R[yy * W + x]); } bl.push(m); } });
+    else for (let y = ya; y <= yb; y += 3) for (let x = Math.round(W * 0.08); x < W * 0.92; x += 3) bl.push(R[y * W + x]);
+    Object.assign(Q, { hCap, vCap, hThin, vThin, dark: Math.max(20, pct(bl, rowsY ? 0.5 : 0.988)) });
+    return Q;
+  }
+  // maschera binaria della sola traccia (senza griglia): per la ricerca delle righe e degli impulsi di taratura
+  function inkMask(Q, f) { const { W, H, R, dark } = Q, m = new Uint8Array(W * H), t = dark * (f || 0.38); for (let i = Q.ya * W; i < (Q.yb + 1) * W; i++) if (R[i] >= t) m[i] = 1; return m; }
+
+  /* RIGHE DEL 6×2 sull'inchiostro senza griglia: candidati = picchi della proiezione orizzontale con traccia continua; si sceglie la
+     catena di 6 righe a passo costante (15–35 mm, ± 10%) con la copertura maggiore. null se manca una riga o se esistono righe
+     intermedie (12×1) */
+  function rows6(Q, m) {
+    const { W, H, mm, ya, yb } = Q, x0 = Math.round(W * 0.08), x1 = Math.round(W * 0.84), pr = new Float32Array(H), r = Math.max(1, Math.round(mm * 0.35));
+    for (let y = ya; y <= yb; y++) { let c = 0; const o = y * W; for (let x = x0; x < x1; x++) c += m[o + x]; pr[y] = c; }
+    const S = new Float32Array(H); let a = 0; for (let y = ya; y <= yb; y++) { a = 0; for (let k = -r; k <= r; k++) if (y + k >= ya && y + k <= yb) a += pr[y + k]; S[y] = a; }
+    const cov = y => { const hb = Math.round(mm * 2); let n = 0, c = 0; for (let x = x0; x < x1; x += 2) { n++; let hit = false; for (let k = -hb; k <= hb && !hit; k++) { const yy = y + k; if (yy >= ya && yy <= yb && m[yy * W + x]) hit = true; } if (hit) c++; } return c / n; };
+    let cd = []; for (let y = ya + 1; y < yb; y++) if (S[y] >= S[y - 1] && S[y] > S[y + 1] && S[y] > (x1 - x0) * 0.12) cd.push({ y, v: S[y] });
+    cd.sort((p, q) => q.v - p.v); const sel = []; cd.forEach(c => { if (sel.length < 40 && sel.every(q => Math.abs(q.y - c.y) > mm * 3)) sel.push(c); });
+    sel.forEach(c => { c.cov = cov(c.y); c.f = c.v / (x1 - x0); }); cd = sel.filter(c => c.cov >= 0.7).sort((p, q) => p.y - q.y);
+    let best = null;
+    for (let i = 0; i < cd.length; i++) for (let j = i + 1; j < cd.length; j++) for (let k = 1; k <= 5; k++) {
+      const s = (cd[j].y - cd[i].y) / k; if (s < mm * 15 || s > mm * 35) continue;
+      const ch = [cd[i]]; let last = cd[i].y, st = s;
+      while (ch.length < 6) { const ex = last + st, c = cd.filter(q => Math.abs(q.y - ex) < s * 0.1).sort((p, q) => q.cov + q.f * 0.3 - Math.abs(q.y - ex) / s - (p.cov + p.f * 0.3 - Math.abs(p.y - ex) / s))[0]; if (!c) break; st = 0.6 * st + 0.4 * (c.y - last); last = c.y; ch.push(c); }
+      if (ch.length < 6) continue;
+      const g = []; for (let q = 1; q < 6; q++) g.push(ch[q].y - ch[q - 1].y); const mg = pct(g, 0.5), dev = g.reduce((t, v) => t + Math.abs(v - mg) / mg, 0), sc = ch.reduce((t, c) => t + c.cov + 0.3 * Math.min(1, c.f), 0) - 3 * dev;
+      if (!best || sc > best.sc) best = { sc, ch, mg };
+    }
+    if (DBG) console.log('  righe candidate', cd.map(c => c.y + ':' + c.cov.toFixed(2) + '/' + c.f.toFixed(2)).join(' '), best ? '→ ' + best.ch.map(c => c.y).join(',') : '→ nessuna catena');
+    if (!best) return null;
+    let mid = 0; for (let q = 1; q < 6; q++) { const y = (best.ch[q].y + best.ch[q - 1].y) / 2; if (cd.some(c => Math.abs(c.y - y) < best.mg * 0.1 && c.cov >= 0.85 && c.f > 0.3)) mid++; }
+    return mid >= 4 ? null : best.ch.map(c => c.y);
+  }
+
+  /* IMPULSO DI TARATURA per confronto con la sua forma (gradino di 5 × 10 mm: plateau, due lati verticali, interno vuoto)
+     sull'inchiostro senza griglia: a sinistra diritto (foto dritta) o a destra rovesciato (foto capovolta di 180°) */
+  function pulses6(Q, ys) {
+    const { W, H, R, mm, dark, ya, yb } = Q, nrm = v => v >= dark * 0.6 ? 1 : v / (dark * 0.6);
+    const at = (x, y) => x >= 0 && x < W && y >= ya && y <= yb ? nrm(R[Math.round(y) * W + Math.round(x)]) : 0; void H;
+    const one = (yB, right) => {
+      const dir = right ? -1 : 1, xa = right ? W - mm * 42 : 0, xb = right ? W : mm * 42; let best = null; const st = Math.max(1, mm / 6);
+      for (const h of [10, 5, 20]) {
+        for (let dy = -2.4; dy <= 2.4; dy += 0.4) {
+          const y0 = yB + dy * mm, yT = y0 - dir * h * mm; if (yT < ya || yT > yb) continue;
+          for (let x = xa; x + mm * 5 < xb; x += st) {
+            let P = 0, n = 0; for (let k = 0.4; k <= 4.6; k += 0.3) { P += Math.max(at(x + k * mm, yT), at(x + k * mm, yT - 1), at(x + k * mm, yT + 1)); n++; } P /= n; if (P < 0.55) continue;
+            const side = xs => { let s = 0, m = 0; for (let t = 0.8; t <= h - 0.8; t += 0.4) { const y = y0 - dir * t * mm; let v = 0; for (let e = -0.45; e <= 0.45; e += 0.15) v = Math.max(v, at(xs + e * mm, y)); s += v; m++; } return s / m; };
+            const V1 = side(x), V2 = side(x + mm * 5); if (V1 < 0.2 || V2 < 0.2) continue;
+            let E = 0, m = 0; for (let t = 1.2; t <= h - 1.2; t += 0.7) for (let k = 1.2; k <= 3.8; k += 0.5) { E += at(x + k * mm, y0 - dir * t * mm); m++; } E /= m;
+            // il segnale comincia (o finisce, se capovolta) dopo l'impulso: linea di base subito oltre il lato interno
+            const sx = right ? -1 : 1, x2 = right ? x : x + mm * 5; let B = 0, q = 0; for (let k = 0.6; k <= 2.4; k += 0.3) { let v = 0; for (let e = -1.2; e <= 1.2; e += 0.2) v = Math.max(v, at(x2 + sx * k * mm, y0 + e * mm)); B += v; q++; } B /= q;
+            const sc = P + 0.8 * Math.min(V1, V2) + 0.3 * Math.max(V1, V2) - 2.5 * E + 0.3 * B - 0.04 * Math.abs(dy) - (h === 10 ? 0 : 0.25);
+            if (sc > 1.15 && (!best || sc > best.score)) best = { score: sc, xStart: x, xEnd: x + mm * 5, h: h * mm, base: y0, len: mm * 5, P, V1, V2, E, ok: true };
+          }
+        }
+      }
+      return best;
+    };
+    const L = ys.map(y => one(y, false)), Rr = ys.map(y => one(y, true));
+    // coerenza: impulsi allineati (retta x = a + b·y) entro 3 mm
+    const coh = a => { const v = a.map((p, i) => p && [ys[i], p.xStart, i]).filter(Boolean); if (v.length < 3) return { n: 0, s: 0 }; let bi = null; for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) { const b = (v[j][1] - v[i][1]) / (v[j][0] - v[i][0]); if (Math.abs(b) > 0.12) continue; const ok = v.filter(q => Math.abs(q[1] - v[i][1] - b * (q[0] - v[i][0])) < mm * 2.5); const s = ok.reduce((t, q) => t + a[q[2]].score, 0); if (!bi || s > bi.s) bi = { s, n: ok.length, ok: new Set(ok.map(q => q[2])) }; } if (!bi) return { n: 0, s: 0 }; a.forEach((p, i) => { if (p && !bi.ok.has(i)) a[i] = null; }); return bi; };
+    const cL = coh(L), cR = coh(Rr); if (cL.n < 3) L.fill(null); if (cR.n < 3) Rr.fill(null);
+    if (DBG) console.log('  impulsi (forma): diritti a sinistra', cL.n, cL.s.toFixed(1), L.map(p => p ? Math.round(p.xStart) + '/' + p.score.toFixed(2) : '-').join(' '), '· rovesciati a destra', cR.n, cR.s.toFixed(1));
+    return { L, R: Rr, nL: cL.n, nR: cR.n, sL: cL.s, sR: cR.s };
   }
 
   /* 2) TRATTI RIPIDI: integrale lungo segmenti quasi verticali (lunghezza 1,3 o 3,6 mm) dell'inchiostro residuo; le righe della
@@ -182,11 +256,14 @@
     // codici: bit 0–2 = ingresso dalla colonna precedente (0,1,2 = dy −1,0,+1; 7 = inizio); 8 = tratto verticale; 16 = verticale con cambio di direzione
     const bU = new Uint8Array(n * m), bD = new Uint8Array(n * m);
     const s0 = Math.round(y0) - ya, sr = Math.round(mm * 4), sx = Math.round(mm * 15);
+    // distanza dalla linea di base: ogni onda ci ritorna in fretta; un residuo della griglia a molti mm dalla base non deve
+    // sostituire la traccia vera (costo per colonna 0,06 per mm oltre 2 mm: ininfluente sui QRS, piccolo sulle T)
+    const db = new Float32Array(n); for (let j = 0; j < n; j++) db[j] = 0.06 * Math.max(0, Math.abs(j - s0) / mm - 2);
     let bestV = INF, bestX = 0, bestY = 0, bestS = 0;
     for (let k = 0; k < m; k++) {
       const x = xS + k, o = k * n; let mn = INF, my = 0, ms = 0;
       for (let j = 0; j < n; j++) {
-        const c = cH[(ya + j) * W + x];
+        const c = cH[(ya + j) * W + x] + db[j];
         let u = pU[j], cu = 1; if (j > 0 && pU[j - 1] + DG < u) { u = pU[j - 1] + DG; cu = 0; } if (j < n - 1 && pU[j + 1] + DG < u) { u = pU[j + 1] + DG; cu = 2; }
         let d = pD[j], cd = 1; if (j > 0 && pD[j - 1] + DG < d) { d = pD[j - 1] + DG; cd = 0; } if (j < n - 1 && pD[j + 1] + DG < d) { d = pD[j + 1] + DG; cd = 2; }
         if (fix) { if (k === 0) { u = d = Math.abs(j - fix[0] + ya) * 1.5; cu = cd = 7; } } else if (k < sx) { const a = Math.abs(j - s0); if (a <= sr) { const v = a * 0.3; if (v < u) { u = v; cu = 7; } if (v < d) { d = v; cd = 7; } } }
@@ -349,13 +426,13 @@
     best.tots = tots; return best;
   }
 
-  /* TRACCIAMENTO COMPLETO: rows = [{ y, xS, xE }] (ascisse sulla foto raddrizzata), colX = inizio delle colonne */
-  function trace(rect, mm, rows, colX, opts) {
-    opts = opts || {}; const t0 = now(), ys = rows.map(r => r.y), Q = prepare(rect, mm, ys), { W, H, ya, yb } = Q;
+  /* TRACCIAMENTO COMPLETO: Q = prepare(…); rows = [{ y, xS, xE }] e colX (inizio delle colonne) già sull'immagine raddrizzata */
+  function trace(Q, rows, colX, opts) {
+    opts = opts || {}; const t0 = now(), mm = Q.mm, ys = rows.map(r => r.y), { W, H, ya, yb } = Q; setRows(Q, ys);
     const D0 = steep(Q, mm), L0 = steep(Q, mm, true), t1 = now(), N = W * H, nR = rows.length;
     const P = levels(Q, D0, L0, mm, ys);
-    const RU = rows.map(r => ({ y: Math.round(r.y), xS: Math.max(2, Math.round(Q.toU(r.xS, r.y))), xE: Math.min(W - 3, Math.round(Q.toU(r.xE, r.y))) }));
-    const midY = (ys[0] + ys[nR - 1]) / 2, cU = colX.map(x => Q.toU(x, midY));
+    const RU = rows.map(r => ({ y: Math.round(r.y), xS: Math.max(2, Math.round(r.xS)), xE: Math.min(W - 3, Math.round(r.xE)) }));
+    const cU = colX.slice();
     const lz = labelZones(Q, RU, mm, cU, P);
     const F = { W, H, ya, yb, R: Q.R, D: D0, D2: L0, G: Q.G, C: new Uint8Array(N), Z: lz.Z, P, cH: new Float32Array(N).fill(P.PH), cV: new Float32Array(N).fill(P.PV) };
     fillCosts(F, 0, W - 1, ya, yb);
@@ -412,7 +489,20 @@
       });
       info.push({ n: bts.length, tpl: nT });
     });
-    if (DBG) console.log('  tempi: preparazione', t1 - t0, 'righe', t2 - t1, 'QRS', now() - t2);
+    // PUNTE SPURIE fuori dai QRS (residui di una linea della griglia, scritte): escursioni più strette di 1,2 mm (< 48 ms) che
+    // si allontanano di > 0,5 mm dalla mediana locale non sono onde dell'ECG (P ≥ 2 mm, T ≥ 4 mm) → interpolate
+    let nSp = 0;
+    paths.forEach((p, i) => {
+      const inQ = new Uint8Array(W); beatsU.forEach(b => b.forEach(c => { for (let x = Math.max(0, Math.round(c - mm * 2.7)); x <= Math.min(W - 1, c + mm * 2.7); x++) inQ[x] = 1; }));
+      const y = new Float32Array(W).fill(NaN), r = Math.max(2, Math.round(mm * 1.2)); for (let x = p.x0; x <= p.x1; x++) if (p.yo[x] >= 0) y[x] = (p.yi[x] + p.yo[x]) / 2;
+      const bad = new Uint8Array(W);
+      for (let x = p.x0; x <= p.x1; x++) { if (inQ[x] || isNaN(y[x])) continue; const v = []; for (let k = -r; k <= r; k++) if (x + k >= p.x0 && x + k <= p.x1 && !isNaN(y[x + k])) v.push(y[x + k]); v.sort((a, b) => a - b); const m = v[v.length >> 1]; if (Math.max(Math.abs(p.yi[x] - m), Math.abs(p.yo[x] - m)) > mm * 0.5 && Math.abs(y[x] - m) > mm * 0.25) bad[x] = 1; }
+      for (let x = p.x0; x <= p.x1; x++) { if (!bad[x]) continue; let e = x; while (e < p.x1 && (bad[e + 1] || (e + 2 <= p.x1 && bad[e + 2]))) e++; let jump = 0; for (let k = Math.max(p.x0, x - 2); k <= Math.min(p.x1, e + 2); k++) jump = Math.max(jump, Math.abs(p.yo[k] - p.yi[k])); if (jump < mm * 1.3) { x = e; continue; } // apice di una T alta: nessun salto verticale
+        const a = x > p.x0 ? p.yo[x - 1] : p.yi[Math.min(p.x1, e + 1)], z = e < p.x1 ? p.yi[e + 1] : p.yo[Math.max(p.x0, x - 1)]; for (let k = x; k <= e; k++) { const v = Math.round(a + (z - a) * (k - x + 1) / (e - x + 2)); p.yi[k] = p.yo[k] = v; } nSp++; x = e; }
+      void i;
+    });
+    info.punte = nSp;
+    if (DBG) console.log('  tempi: preparazione', t1 - t0, 'righe', t2 - t1, 'QRS', now() - t2, 'punte tolte', nSp);
     return { Q, D: D0, paths, rows: RU, colU: cU, beats: beatsU, zones: lz.zones, info, P, ms: now() - t0 };
   }
   /* 10) DAL PERCORSO AI PUNTI del segnale (px): tratti piani = baricentro dell'inchiostro (sub-pixel); tratti ripidi = ingresso e
@@ -439,5 +529,5 @@
     }
     return { cols, pts, th: thick, x0: p.x0, x1: p.x1 };
   }
-  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
+  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, setRows, inkMask, rows6, pulses6, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
 })(typeof window !== 'undefined' ? window : this);

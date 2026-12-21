@@ -336,6 +336,9 @@
     for (let k = c + 4; k < off - 6; k++) {
       let still = nearB(k) && flat(k, 1); for (let q = k; q < k + 6; q++) if (Math.abs(slope(s, q)) > thr * 1.5) { still = false; break; }
       if (!still) continue;
+      // 1.8.0 (caso 4, S larghe a fondo piatto in V5–V6): il nadir arrotondato di una S profonda è «fermo» ma non è il punto J:
+      // se nei 60 ms seguenti il segnale torna verso la linea di base di ≥ 1 mm e ≥ 35% della sua distanza, si prosegue
+      { const dv = s[k] - b0; if (dv < -1.2) { let back = 0; for (let q = k; q <= Math.min(n - 1, k + 30); q++) back = Math.max(back, s[q] - s[k]); if (back >= 1 && back >= 0.35 * -dv) continue; } }
       let big = 0; for (let q = k + 6; q < Math.min(n - 1, k + 21); q++) big = Math.max(big, Math.abs(slope(s, q)));
       if (big < maxSl * 0.35) { off = k + 3; }
       break;
@@ -380,8 +383,24 @@
       let mq = Infinity; for (let k = on; k <= rI; k++) mq = Math.min(mq, raw[k]); Q = Math.max(0, baseR - mq);
       let ms = Infinity; for (let k = rI; k <= off; k++) ms = Math.min(ms, raw[k]); S = Math.max(0, baseR - ms);
     }
-    const st = s[off] - base;
-    const st60 = off + 30 < n ? s[off + 30] - base : null;
+    // 1.8.0 (caso 19, ECG normale con notch/slurring terminale in V5–V6, visibile solo ora che le R sono ricostruite per intero):
+    // con un'ONDA J (Macfarlane 2015) la fine del QRS letta cade sul notch o sullo slurring e lo ST risultava «sopraslivellato»
+    // di 1,5 mm. Lo ST comincia dove l'onda J finisce (Jt): se dopo la fine del QRS il segnale scende ancora di ≥ 0,35 mm entro
+    // 60 ms e poi resta piatto o risale (ST concavo), J e J+60 si misurano da quel punto. Non si applica al QRS largo né
+    // quando il segnale continua a scendere (Brugada, ST discendente)
+    let jt = off;
+    if (mo && mo.jSharp && (off - on - 2 * cut) * DT < 120 && R >= 3 && off + 50 < n) {
+      // Jt = primo punto entro 80 ms in cui la discesa si ferma (pendenza media su 20 ms < 0,02 mm/campione, ≈ 1 mm in 100 ms):
+      // dopo il notch (ST piatto o ascendente) o alla fine dello slurring (ST lentamente discendente, caso 7)
+      for (let k = off + 2; k <= Math.min(n - 25, off + 40); k++) {
+        if (s[k - 1] - s[k + 9] >= 0.2) continue;
+        let mn = s[k]; for (let q = k; q <= k + 10; q++) mn = Math.min(mn, s[q]);
+        if (s[off] - s[k] >= 0.35 && s[k] - mn < 0.2 && s[k] >= base - 0.3) jt = k;
+        break;
+      }
+    }
+    const st = s[jt] - base;
+    const st60 = jt + 30 < n ? s[jt + 30] - base : null;
     const tEndLim = Math.min(n - 2, off + 230, nextC ? nextC - 60 : n - 2);
     // picco della T cercato entro un limite fisiologico legato all'RR (evita di scambiare la P successiva
     // per la T a frequenze elevate): onset + 560·√RR − 40 ms
@@ -422,7 +441,7 @@
     }
     if (S >= 0.5) { let sI3 = on; for (let k = on; k <= off; k++) if (raw[k] < raw[sI3]) sI3 = k; const h = baseR - S * 0.5; let a = sI3, z = sI3; while (a > on && raw[a] < h) a--; while (z < off && raw[z] < h) z++; sW = (z - a) * DT; }
     const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut);
-    return { rpt, rW, Rp, sW, qW, on, onB, off, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
+    return { rpt, rW, Rp, sW, qW, on, onB, off, jt, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
       nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null };
   }
 
@@ -603,7 +622,7 @@
       notch: (() => { const agg = key => { const v = use.filter(b => b[key]); return { n: v.length, of: use.length, dur: v.length ? median(v.map(b => b[key].dur)) : null, lvl: v.length ? median(v.map(b => b[key].lvl)) : null }; }; return { s: agg('nS'), r: agg('nR') }; })(),
       jw: (() => { const v = use.filter(b => b.jw > 0); return v.length >= 2 && v.length >= use.length * 0.6 ? median(v.map(b => b.jw)) : 0; })(),
       stShape: (() => { const c = {}; use.forEach(b => { if (b.stShape) c[b.stShape] = (c[b.stShape] || 0) + 1; }); const k = Object.keys(c).sort((p, q) => c[q] - c[p])[0]; return k && c[k] >= 2 && c[k] >= use.length * 0.6 ? k : null; })(),
-      marks: use.map(b => ({ j: toX(b.off), on: toX(b.on), r: toX(b.rI), base: b.base, jy: sig[b.off], ry: sig[b.rI] })),
+      marks: use.map(b => ({ j: toX(b.jt != null ? b.jt : b.off), on: toX(b.on), r: toX(b.rI), base: b.base, jy: sig[b.jt != null ? b.jt : b.off], ry: sig[b.rI] })),
       toX
     };
   }
@@ -627,7 +646,7 @@
     const rrS = rr.length ? median(rr) : null;
     const m = measureBeat(tS, PRE, rrS ? PRE - rrS : null, rrS ? PRE + Math.min(rrS, POST) : null, tR, opts.cut || 0, { jSharp: opts.jSharp !== false });
     if (!m) return null;
-    const j = m.off - PRE, j60 = j + 30, b0 = (m.onB != null ? m.onB : m.on) - PRE;
+    const j = (m.jt != null ? m.jt : m.off) - PRE, j60 = j + 30, b0 = (m.onB != null ? m.onB : m.on) - PRE;
     const at = (a, k) => { const bl = median(a.slice(Math.max(0, b0 + PRE - 20), Math.max(1, b0 + PRE - 4))); return a[k + PRE] - bl; };
     const stB = sigs.map(a => at(a, j)), st60B = j60 + PRE < tS.length ? sigs.map(a => at(a, j60)) : [];
     const iqr = v => v.length >= 3 ? pct(v, 0.75) - pct(v, 0.25) : v.length === 2 ? Math.abs(v[0] - v[1]) : null;
@@ -646,7 +665,7 @@
     // 1.6.3: battiti per i pannelli delle derivazioni (inizio QRS, punto J, completo) in campioni della forma d'onda:
     // servono a evidenziare il tratto ST (J → J+80 ms) nelle derivazioni con la lesione
     const b = (L.beats || []).filter(bt => bt && bt.on != null && bt.off != null && bt.off > bt.on)
-      .map(bt => [Math.round(bt.on / step), Math.round(bt.off / step), bt.complete ? 1 : 0]);
+      .map(bt => [Math.round(bt.on / step), Math.round((bt.jt != null ? bt.jt : bt.off) / step), bt.complete ? 1 : 0]);
     return { x0: Math.round(L.toX(0) * 100) / 100, dx: Math.round(L.dxmm * step * 10000) / 10000, u: 0.05, y, ms: step * DT, b };
   }
 
@@ -667,8 +686,11 @@
     const rr = []; for (let i = 1; i < beats.length; i++) rr.push((beats[i].c - beats[i - 1].c) * DT);
     const ps = [];
     beats.forEach(b => {
-      const lo = Math.max(0, b.on - 140), hi = b.on - 15; // 1.5.2: fino a 30 ms prima del QRS (PR corto ~100 ms: il picco della P cadeva fuori dalla finestra)
+      let lo = Math.max(0, b.on - 140); const hi = b.on - 15; // 1.5.2: fino a 30 ms prima del QRS (PR corto ~100 ms: il picco della P cadeva fuori dalla finestra)
       if (lo >= hi) return;
+      // 1.8.0 (caso 21, FC 95: PR «330 ms» invece di 121): a FC elevate la finestra comincia sulla branca discendente della T,
+      // che all'inizio della finestra supera la P → la ricerca parte dalla fine della T (minimo nei primi 160 ms)
+      { let m = lo; for (let k = lo; k <= Math.min(hi - 25, lo + 80); k++) if (sig[k] < sig[m]) m = k; let up = false; for (let k = lo; k < m; k++) if (sig[k] > sig[lo] + 0.15) { up = true; break; } if (!up && sig[lo] - sig[m] > 0.3) lo = m; }
       // 1.3.1: linea di base anche dal tratto TP (prima della P): la base "PR" subito prima del QRS può
       // cadere sulla coda della P e ridurne l'ampiezza (P piccole negli screenshot a bassa risoluzione)
       const tp = b.on - 125 > 5 ? median(sig.slice(Math.max(0, b.on - 135), b.on - 115)) : null;

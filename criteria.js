@@ -32,7 +32,11 @@
       'Hyperacute T wave in the early diagnosis of AMI. Ann Emerg Med 2023;82:194-202, doi:10.1016/j.annemergmed.2022.12.003 (la sola ampiezza della T non è diagnostica)',
       'Rautaharju PM et al. AHA/ACCF/HRS Recommendations Part IV: ST segment, T and U waves, QT. Circulation 2009;119:e241-e250',
       'Mills NL, Newby LK, Zaman S et al. Fifth Universal Definition of Myocardial Infarction (2026). ESC/ACC/AHA/WHF. Eur Heart J 2026;47:5911-5958 (online 28/08/2026), doi:10.1093/eurheartj/ehag101',
-      'Thygesen K et al. Fourth Universal Definition of Myocardial Infarction (2018). Eur Heart J 2019;40:237-269 (soglie ECG di STE utilizzate dal motore)',
+      'Thygesen K et al. Fourth Universal Definition of Myocardial Infarction (2018). Eur Heart J 2019;40:237-269 (soglie ECG di STE, invariate nella V UDMI 2026)',
+      'Argula RG et al. Correlation between 12-lead ECG QRS voltage abnormalities and pericardial tamponade in malignant effusion. Clin Cardiol 2015;38:139-144, doi:10.1002/clc.22370 (bassi voltaggi: sens. 56%, spec. 74%)',
+      'Ellenbroek DFJ et al. Diagnostic accuracy of echocardiography for tamponade after cardiac surgery. Eur J Cardiothorac Surg 2022;62:ezab468 (prime 24 h: sens. 37%, spec. 92%)',
+      'Tavares CAM et al. Usefulness of ECG criteria to rule out LVH in older individuals with true LBBB. BMC Cardiovasc Disord 2021, doi:10.1186/s12872-021-02332-8 (nessun criterio con VPN > 80%: con BBS l\'IVS si valuta con l\'ecocardiogramma)',
+      'Stenhede E et al. Digitizing Paper ECGs at Scale. arXiv 2510.19590; Karbasi R et al. Deep Learning-Based Digitization of Overlapping ECG Images. arXiv 2506.10617 (tracce sovrapposte: percorso di costo minimo per colonna, criterio usato in ecgtrace.js)',
       'Byrne RA et al. 2023 ESC Guidelines for the management of acute coronary syndromes. Eur Heart J 2023;44:3720-3826',
       '2025 ACC/AHA/ACEP/NAEMSP/SCAI Guideline for the Management of Acute Coronary Syndromes',
       'Kontos MC et al. 2022 ACC Expert Consensus Decision Pathway on Acute Chest Pain in the ED (STEMI-equivalenti). JACC 2022',
@@ -636,7 +640,13 @@
     }
 
     if (m.pr !== null && ['sinusale', 'atriale', undefined].includes(ctx.ritmo) && !ctx.pacingAtriale) {
-      if (m.pr > 200) {
+      // 1.8.0: errore medio del PR letto dalla foto ≈ 12 ms (21 tracciati con PR stampato): entro 15 ms sopra 200 ms (casi 14 e 15:
+      // 184 e 192 stampati, letti 201–211) o entro 8 ms sotto 120 ms (caso 21: 121 stampato, letto 114) solo una nota
+      const prF = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
+      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= 215) || (m.pr < 120 && m.pr >= 112))) {
+        F.add(CAT.QUALITA, 'pr-lim', 'PR ai limiti ' + (m.pr > 200 ? 'superiori' : 'inferiori') + ' della norma (' + r0(m.pr) + ' ms letti dalla foto)', LIV.INFO,
+          ['Soglie: < 120 ms PR corto, > 200 ms BAV di I grado. Il valore cade entro l\'errore di lettura della foto (± 10–15 ms): nessuna diagnosi. Per decidere usa il PR stampato o misuralo con lo strumento «PR».'], 'AHA/ACCF/HRS 2009');
+      } else if (m.pr > 200) {
         // 1.5.4: PR dalla foto (non verificato) appena sopra 200 ms: l'errore di lettura è ~±20 ms → «al limite, verifica»
         const prFoto = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
         const limite = prFoto && m.pr <= 225;
@@ -854,6 +864,7 @@
       (daFoto ? ['DA VERIFICARE: Q/QS letti automaticamente dalla foto (una piccola r iniziale può non essere vista). Controlla in ' + leadsAll.join(', ') + ' con lo strumento «Onda Q» (profondità e durata).'] : []).concat([
         'Misure: ' + leadsAll.map(desc).join('; ') + '.',
         'Criteri IV UDMI: Q > 20 ms o QS in V2–V3; Q ≥ 30 ms e ≥ 1 mm (o QS) in ≥ 2 derivazioni contigue (I–aVL; V1–V6; II–III–aVF).',
+        (() => { const cl = leadsAll.filter(l => { const x = qual[l]; return x.qs || (x.qd !== null && x.qd >= 40) || (x.r !== null && x.r > 0 && x.q !== null && x.q >= 0.25 * x.r); }); return 'Criterio classico ripreso dalla V UDMI 2026 (Q ≥ 40 ms e/o profondità ≥ 25% della R in 2 derivazioni contigue; correla meglio con la necrosi transmurale alla RM): ' + (cl.length >= 2 ? 'soddisfatto in ' + cl.join(', ') : 'NON soddisfatto in ≥ 2 derivazioni' + (cl.length ? ' (solo ' + cl[0] + ')' : '') + ' → Q meno specifiche') + '.'; })(),
         'Diagnosi differenziale (pseudo-infarto): IVS / cardiomiopatia ipertrofica (Q settali profonde e strette), BBS e pre-eccitazione (esclusi qui), cardiomiopatia dilatativa/infiltrativa, BPCO e posizione verticale (QS V1–V3), errato posizionamento degli elettrodi precordiali (troppo alti), pneumotorace sinistro, embolia polmonare acuta (QIII isolata). Nel post-cardiochirurgia: nuova Q dopo CABG/valvola = possibile IM perioperatorio (V UDMI: IM correlato a procedura) → confronto con l\'ECG preoperatorio, troponina, eco (nuova acinesia).',
         'Se le Q sono NUOVE rispetto agli ECG precedenti con sintomi o troponina elevata: infarto recente/in evoluzione → valutazione cardiologica urgente.'
       ]), 'Thygesen K et al. IV Definizione Universale di IMA, Eur Heart J 2019;40:237 (Circulation 2018); V Definizione Universale 2026',
@@ -1065,6 +1076,9 @@
       if ((SV5 !== null && SV5 >= 7) || (SV6 !== null && SV6 >= 7)) c.push('S in V5 o V6 ≥ 7 mm');
       if (RV1 !== null && (SV5 !== null || SV6 !== null) && RV1 + Math.max(SV5 || 0, SV6 || 0) > 10.5) c.push('RV1 + SV5/V6 > 10,5 mm');
       if (m.asse !== undefined && m.asse !== null && m.asse >= 110 && m.asse <= 180) c.push('asse ≥ +110°');
+      // 1.8.0 (caso 11: S di V5 10 mm letta per intero, R di V1 0,7 mm, asse −5°): «S in V5/V6» e «RV1 + SV5/V6» con una r di V1 piccola
+      // sono la STESSA misura contata due volte (transizione spostata a sinistra): senza asse ≥ +90° valgono un solo criterio
+      if (c.length === 2 && RV1 !== null && RV1 < 4 && /^S in V5/.test(c[0]) && /^RV1/.test(c[1]) && !(m.asse >= 90)) c.pop();
       if (c.length >= 2 && ctx.lvh) {
         F.add(CAT.CAMERE, 'ivd-poss', 'Possibile ipertrofia biventricolare (criteri di IVD in presenza di IVS)', LIV.INFO,
           ['Criteri di IVD: ' + c.join('; ') + '.', 'Con IVS i criteri di IVD hanno bassa sensibilità e specificità: confermare con ecocardiogramma; verificare che le S in V5–V6 non siano misure errate (tracce sovrapposte).'],
@@ -1114,7 +1128,7 @@
       const p = d.pattern || {};
       F.add(CAT.CAMERE, 'bassi-volt', 'Bassi voltaggi del QRS' + (lowLimb && lowPrec ? ' (periferici e precordiali)' : lowLimb ? ' (periferici)' : ' (precordiali)'), LIV.MOD,
         ['QRS < 5 mm in tutte le periferiche' + (lowPrec ? ' e/o < 10 mm in tutte le precordiali' : '') + '.',
-          'Cause: versamento pericardico, obesità, BPCO/enfisema, amiloidosi, mixedema, edema anasarcatico.'].concat((d.contesto || {}).postCCH ? ['Post-cardiochirurgia: confrontare con l\'ECG preoperatorio — una riduzione NUOVA dei voltaggi orienta verso versamento pericardico (anche localizzato, con tamponamento regionale), versamento pleurico, pneumotorace o edema; valutare ecocardiogramma, drenaggi ed emodinamica (PVC, PA, diuresi, lattati).'] : []), 'AHA/ACCF/HRS 2009; ESC 2025 Miocarditi e Pericarditi',
+          'Cause: versamento pericardico, obesità, BPCO/enfisema, amiloidosi, mixedema, edema anasarcatico.'].concat((d.contesto || {}).postCCH ? ['Post-cardiochirurgia: confrontare con l\'ECG preoperatorio — una riduzione NUOVA dei voltaggi orienta verso versamento pericardico (anche localizzato, con tamponamento regionale), versamento pleurico, pneumotorace o edema; valutare ecocardiogramma, drenaggi ed emodinamica (PVC, PA, diuresi, lattati).', 'Accuratezza: per il tamponamento i bassi voltaggi hanno sensibilità 56% e specificità 74% (Argula 2015, versamento neoplastico): la loro assenza non lo esclude. Nelle prime 24 h dopo cardiochirurgia anche l\'ecocardiogramma è poco sensibile (37%, Ellenbroek 2022): un esame negativo non esclude il tamponamento se il sospetto clinico resta.'] : []), 'AHA/ACCF/HRS 2009; ESC 2025 Miocarditi e Pericarditi',
         (d.contesto || {}).postCCH ? 'Se nuovi rispetto al preoperatorio: ecocardiogramma e valutazione emodinamica.' : undefined);
       if (p.alternanza && m.fc && m.fc > 100) {
         F.add(CAT.CAMERE, 'tamponamento', 'Sospetto tamponamento cardiaco', LIV.CRIT,
@@ -1360,7 +1374,7 @@
         const det = ['Sopraslivellamento ST al punto J in derivazioni contigue: ' + leadsStemi.map(l => l + ' ' + f1(stv[l]) + ' mm').join(', ') + '.',
           'Soglie: ≥ 1 mm in tutte le derivazioni; in V2–V3 ≥ 2 mm (uomini ≥ 40 a), ≥ 2,5 mm (uomini < 40 a), ≥ 1,5 mm (donne).' + (!sesso ? ' Sesso non indicato: applicata soglia maschile ≥ 40 a.' : ''),
           'Territorio: ' + terr.join(', ') + '.',
-          'V Definizione Universale (2026): l\'IM è ora classificato come primario, secondario o correlato a procedura; le soglie di STE applicate sono quelle della IV UDMI (verifica del capitolo ECG della V UDMI sul testo integrale in corso).'];
+          'V Definizione Universale (2026, capitolo 13 e tabella 5): soglie di STE INVARIATE rispetto alla IV (V2–V3: ≥ 2,5 mm uomini < 40 a, ≥ 2 mm uomini ≥ 40 a, ≥ 1,5 mm donne; ≥ 1 mm nelle altre). L\'IM è ora classificato come primario, secondario o correlato a procedura.'];
         if (stdLeads.length) det.push('Sottoslivellamento reciproco in ' + stdLeads.join(', ') + ' (aumenta la specificità per IMA vs mimics).');
         if (lvhSte && lvhSte.ok) det.push('IVS presente: rapporto STE/S ' + lvhSte.txt + ' (≥ 25% → sproporzionato, Armstrong 2012).');
         else if (ctx.lvh) det.push('IVS presente: parte dello STE può essere secondario; valutare il rapporto STE/S (≥ 25% in V1–V3) e il confronto con ECG precedenti.');
@@ -1375,7 +1389,7 @@
         if (terr.includes('anteriore') && stv.aVL !== null && stv.aVL >= 1 && ['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] <= -0.5)) {
           det.push('STE in aVL con sottoslivellamento inferiore: occlusione prossimale della IVA (prima di D1).');
         }
-        F.add(CAT.OMI, 'stemi', 'STEMI (criteri della IV Definizione Universale di IMA)', LIV.CRIT, det,
+        F.add(CAT.OMI, 'stemi', 'STEMI (criteri della Definizione Universale di IMA)', LIV.CRIT, det,
           'IV UDMI 2018; V UDMI 2026; ESC 2023 ACS; ACC/AHA 2025 ACS', 'Attivare la rete STEMI: angioplastica primaria (obiettivo diagnosi→filo ≤ 90 min ESC 2023).', 'omi');
       }
       // 1.6.1 – SICUREZZA (falso NEGATIVO trovato provando i voltaggi precordiali alti: STE 2,5 mm in V2 e V4 con V3 non
@@ -1446,7 +1460,10 @@
           // 1.6.2 (caso 20): con BBDx uno STD < 1 mm con T negativa in V1–V3 è la ripolarizzazione secondaria attesa → solo
           // informativo (non in conclusione); resta «da confermare» se ≥ 1 mm o con T positiva (concordante)
           const tMax = amp(d, leadMax, 't');
-          const atteso = ctx.rbbb && maxAnt > -1 && tMax !== null && tMax <= 0;
+          // 1.8.0 (caso 20 con le R lette per intero: V2 R 19 mm, STD 1,2 mm, T −4 mm): atteso anche ≥ 1 mm se la derivazione ha R/R'
+          // dominante, la T è negativa (≤ −1 mm) e lo STD è proporzionato (≤ 10% della R)
+          const rMx = amp(d, leadMax, 'r') || 0;
+          const atteso = ctx.rbbb && tMax !== null && ((maxAnt > -1 && tMax <= 0) || (tMax <= -1 && rMx > (amp(d, leadMax, 's') || 0) && rMx >= 5 && -maxAnt <= 0.1 * rMx));
           F.add(CAT.OMI, 'stdmax-v14-sec', atteso ? 'Sottoslivellamento ST lieve in ' + leadMax + ' con T negativa: secondario al BBDx' : 'Sottoslivellamento ST in ' + leadMax + ' con QRS largo/BBDx: OMI posteriore DA CONFERMARE', atteso ? LIV.INFO : LIV.ALTO,
             ['STD ' + f1(maxAnt) + ' mm in ' + leadMax + ' con ' + (ctx.rbbb ? 'BBDx' : 'QRS ≥ 120 ms') + ': nel BBDx ST e T in V1–V3 sono attesi discordanti all\'R\' terminale (secondari).',
               'Sospetto ischemico se lo STD è sproporzionato, con T POSITIVA (concordante) in V1–V3, se c\'è STD anche in V4–V6 o se è nuovo rispetto all\'ECG precedente.',
@@ -1563,7 +1580,8 @@
       const anteriorSTE = ['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= 1);
       if (anteriorSTE && ste60 !== null && rv4 !== null && qrsv2 !== null && !ctx.lvh && !ctx.rbbb) {
         const det = [];
-        let pos = false, qtLim = false;
+        let pos = false, qtLim = false, v4F = null, simF = null;
+        const recipSTD = ['II', 'III', 'aVF'].filter(l => stv[l] !== null && stv[l] <= -0.5).length > 0;
         // 1.7.3 (caso 25): il QT letto dalla FOTO tende a essere sottostimato (20–45 ms nei casi 23–25) e un QTcB più
         // basso sposta la formula verso il NEGATIVO → con QT dalla foto non confermato la formula è «negativa» solo se lo
         // resta anche con QTcB + 30 ms (margine prudente); altrimenti è al limite (né positiva né negativa)
@@ -1571,14 +1589,14 @@
         const qtFoto = !!(d.fotoDaVerificare && lcQ['intervalli.qt'] && !manQ['intervalli.qt']);
         if (m.qtcBazett) {
           const v4 = 0.052 * m.qtcBazett - 0.151 * qrsv2 - 0.268 * rv4 + 1.062 * ste60;
-          det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
+          v4F = v4; det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
           if (v4 >= 18.2) pos = true;
           else if (qtFoto && v4 + 0.052 * 30 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (spesso sottostimato): con QTcB + 30 ms la formula sarebbe ' + f2(v4 + 0.052 * 30) + ' → risultato al limite, inserisci il QT stampato.'); }
           if (Math.abs(v4 - 18.2) < 0.5) det.push('Valore vicino al cut-off: accuratezza ridotta.');
         }
         if (m.qtMm) {
           const sim = (rv4 + qrsv2) - (m.qtMm + ste60);
-          det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
+          simF = sim; det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
           else if (qtFoto && sim - 30 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 30 ms la formula di Aslanger sarebbe ' + f1(sim - 0.75) + ' → al limite.'); }
         }
@@ -1588,7 +1606,22 @@
         // spostata verso il positivo → positivo solo come «OMI IVA non escludibile» (non conclusivo), da misurare a mano
         const lcF = d.lowConf || {}, manF = d.manual || {};
         const ampInc = d.fotoDaVerificare && ['leads.V2.r', 'leads.V2.s', 'leads.V4.r', 'leads.V4.s'].some(p => lcF[p] && !manF[p]);
-        if (det.length && pos && ampInc) {
+        // 1.8.0 (caso 1: STE V2–V3 con R di V4 25 mm e di V5 27 mm, PR sottoslivellato, QTcB > 500 ms; formula calcolabile solo ora
+        // che le R sono lette per intero): la formula distingue l'occlusione SUBDOLA della IVA dalla variante normale e non è
+        // validata con voltaggi da ipertrofia (R V5 o V6 ≥ 26 mm, AHA 2009) né con PR sottoslivellato e STE anche in II
+        // (pericardite): in questi casi un risultato positivo è dichiarato come non applicabile, non come segno di occlusione
+        const rv56 = Math.max(amp(d, 'V5', 'r') || 0, amp(d, 'V6', 'r') || 0), pPer = !!((d.pattern || {}).prDep) && stv.II !== null && stv.II >= 1;
+        const fuori = rv56 >= 26 ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' : null;
+        if (det.length && pos && fuori) {
+          F.add(CAT.QUALITA, 'formula-iva-fuori', 'Formula IVA positiva ma non applicabile: ' + fuori, LIV.INFO,
+            det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.']), 'Driver 2017; Aslanger 2018; Smith SW');
+        } else if (det.length && pos && d.fotoDaVerificare && !ampInc && !F.has('stemi') && !F.has('stemi-gap') && !['deWinter', 'distorsioneTerminale', 'tIperAnt'].some(k => (d.pattern || {})[k]) && !recipSTD && v4F !== null && v4F < 20 && !(simF !== null && simF < 10)) {
+          // 1.8.0 (caso 13: IM inferiore pregresso, V2 STE 1,1 mm sotto soglia, formula 19,2 letta dalla foto e 19,5 con il QT
+          // stampato): valori tra 18,2 e 20 sono entro l'errore di lettura (QT ± 20 ms ≈ ± 1 punto, R/ST ± 1 mm ≈ ± 0,5) e la
+          // specificità della formula è 88%: come unico elemento, senza criteri di STEMI né reciprocità → non conclusivo
+          F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva di poco (' + f1(v4F) + ', soglia 18,2) come unico elemento', LIV.ALTO,
+            det.concat(['Unico elemento a favore: nessun criterio di STEMI, nessuna reciprocità. Il valore è entro l\'errore di lettura dalla foto (QT ± 20 ms, ampiezze ± 1 mm): inserisci QT stampato, R/S di V2 e V4 e ST a 60 ms in V3.']), 'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
+        } else if (det.length && pos && ampInc) {
           F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva con ampiezze di V2/V4 incerte dalla foto', LIV.ALTO,
             det.concat(['R/S di V2 o V4 lette come valori minimi o non proposte (tracce sovrapposte o variabili): il QRS è sottostimato e la formula tende al positivo. Misura R e S di V2 e V4 con lo strumento «Onda R/S» e lo ST a 60 ms in V3: il referto si ricalcola.']),
             'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
@@ -1890,7 +1923,7 @@
           F.add(CAT.RIPOL, 'pericardite', 'Pattern ECG di pericardite acuta', LIV.ALTO,
             ['Criteri: ' + pericSegni.join('; ') + '; assenza di reciprocità (eccetto aVR/V1).', ginz,
               'ESC 2025: l\'ECG (STE diffuso concavo + PR depresso) è uno dei criteri diagnostici; le alterazioni indicano coinvolgimento del miocardio subepicardico → escludere miocardite (troponina, RMN).',
-              ctx.postCCH ? 'Nel post-cardiochirurgia: sindrome post-pericardiotomica frequente; escludere tamponamento e IM tipo 5.' : ''].filter(Boolean),
+              ctx.postCCH ? 'Nel post-cardiochirurgia: sindrome post-pericardiotomica frequente; escludere tamponamento e IM correlato a procedura.' : ''].filter(Boolean),
             'ESC 2025 Miocarditi e Pericarditi (Schulz-Menger, Imazio)', 'Diagnosi clinica: ≥ 2 criteri tra dolore pleuritico, sfregamento, versamento, ECG tipico (+ PCR / imaging).');
           const sf = F.list.find(f => f.id === 'stemi');
           if (sf) sf.dettagli.push('ATTENZIONE DD: STE diffuso multi-territorio, senza reciprocità e con alterazioni del PR → possibile pericardite (mimic). I criteri STEMI restano soddisfatti: confrontare con clinica, ECG precedenti, ecocardiogramma e troponina prima di escludere l\'occlusione.');
@@ -2132,7 +2165,8 @@
 
     if (c.postCCH) {
       F.add(CAT.CONTESTO, 'post-cch', 'Contesto post-cardiochirurgico', LIV.INFO, [
-        'STE diffuso: frequente pericardite post-pericardiotomica, ma l\'IM tipo 5 (IV UDMI 2018) richiede troponina > 10 × URL più nuove onde Q/nuovo BBS, occlusione di graft/nativa o nuova perdita di miocardio vitale. La V UDMI (2026) lo riclassifica come «IM correlato a procedura»: verificare i criteri biochimici aggiornati sul testo integrale prima di applicarli.',
+        'STE diffuso: frequente pericardite post-pericardiotomica; deviazioni di ST e T negative sono comuni dopo cardiochirurgia anche senza ischemia (V UDMI 2026).',
+        'IM CORRELATO A PROCEDURA (V UDMI 2026, sostituisce il tipo 5; entro 30 giorni): probabile se la troponina continua a salire a 24 h (es. > 35 × URL dopo chirurgia; soglia dichiarata arbitraria e non diagnostica da sola: il 97,5% degli operati supera 10 × URL); da confermare con complicanza coronarica/di graft alla coronarografia e nuova acinesia o perdita di miocardio vitale. Le Q subito dopo CABG possono essere transitorie. (IV UDMI 2018: troponina > 10 × URL entro 48 h più nuove Q, occlusione di graft/nativa o nuova perdita di miocardio.)',
         'STE localizzato in un territorio coronarico, reciprocità o nuova acinesia → sospetta occlusione/spasmo di graft: discutere subito con il cardiochirurgo.',
         'Dopo chirurgia valvolare (soprattutto aortica/mitralica) attenzione a nuovi BAV e BBS.',
         'FA post-operatoria: picco 2°–4° giorno.',

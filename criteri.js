@@ -28,7 +28,7 @@
     },
     {
       id: 'omi', titolo: 'STEMI, OMI e STEMI-equivalenti', data: '11/2026',
-      fonte: 'IV UDMI (Thygesen 2018, Eur Heart J 2019;40:237) – soglie confermate nella V UDMI (Mills et al., Eur Heart J 2026;47:5911, capitolo ECG da verificare sul testo integrale); ESC 2023 SCA; ACC 2022 ECDP (Kontos); ACC/AHA 2025 SCA; Meyers JAHA 2021; Smith Ann Emerg Med 2012; Di Marco JAHA 2020; Driver J Electrocardiol 2017',
+      fonte: 'IV UDMI (Thygesen 2018, Eur Heart J 2019;40:237) – soglie di STE invariate nella V UDMI (Mills et al., Eur Heart J 2026;47:5911, capitolo 13 e tabella 5); ESC 2023 SCA; ACC 2022 ECDP (Kontos); ACC/AHA 2025 SCA; Meyers JAHA 2021; Smith Ann Emerg Med 2012; Di Marco JAHA 2020; Driver J Electrocardiol 2017',
       html: '<p>Il paradigma <b>OMI/NOMI</b> (occlusione coronarica acuta vs non occlusione) supera la dicotomia STEMI/NSTEMI: circa il 25–30% delle occlusioni non soddisfa i criteri di STE. In presenza di sintomi i pattern seguenti vanno trattati come STEMI.</p>' +
         T(['Derivazioni', 'Soglia STE al punto J (2 contigue)'], [
           ['V2–V3 uomo ≥ 40 anni', '≥ 2 mm'], ['V2–V3 uomo < 40 anni', '≥ 2,5 mm'], ['V2–V3 donna (ogni età)', '≥ 1,5 mm'], ['Altre derivazioni', '≥ 1 mm'],

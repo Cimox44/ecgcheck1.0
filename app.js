@@ -103,7 +103,7 @@
     { p: 'fevs', t: 'num', l: 'FEVS da eco (facoltativa)', u: '%' },
     { p: 'contesto.dolore', t: 'chk', l: 'Dolore toracico / sintomi da SCA in atto' },
     { p: 'contesto.instabile', t: 'chk', l: 'Instabilità emodinamica / shock' },
-    { p: 'contesto.postCCH', t: 'chk', l: 'Post-cardiochirurgia', s: 'Attiva note su pericardite post-pericardiotomica, IM tipo 5, POAF, tamponamento.' },
+    { p: 'contesto.postCCH', t: 'chk', l: 'Post-cardiochirurgia', s: 'Attiva note su pericardite post-pericardiotomica, IM correlato a procedura, POAF, tamponamento.' },
     { p: 'contesto.imaPregresso', t: 'chk', l: 'IMA pregresso', s: 'Criterio clinico dell\'algoritmo di Basilea.' },
     { p: 'contesto.scompenso', t: 'chk', l: 'Scompenso / FE < 35%', s: 'Criterio clinico dell\'algoritmo di Basilea.' },
     { p: 'contesto.device', t: 'chk', l: 'Portatore di ICD / CRT', s: 'Criterio clinico dell\'algoritmo di Basilea.' },

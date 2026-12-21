@@ -35,7 +35,10 @@
     // bigeminismo (corto-lungo alternati regolari) = extrasistoli, non FA
     let alt = 0; for (let i = 1; i < d.length; i++) if (d[i] * d[i - 1] < 0 && Math.abs(Math.abs(d[i]) - Math.abs(d[i - 1])) < 0.3 * Math.max(Math.abs(d[i]), Math.abs(d[i - 1]))) alt++;
     const bigem = d.length >= 4 && alt / (d.length - 1) >= 0.8;
-    const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && inl < 0.7 && !spiegati && !bigem;
+    // 1.8.0 (caso 17: FA con 14 RR letti, 11 entro ± 12% della mediana ma 3 cicli lunghi 1,2–1,5 × non spiegabili con battiti persi o
+    // pause compensatorie): con ≥ 10 RR bastano ≥ 3 cicli «inspiegati» e variabilità alta
+    let insp = 0; for (let i = 0; i < n; i++) { const x = rr[i], nx = i + 1 < n ? rr[i + 1] : null, pv = i ? rr[i - 1] : null; if (Math.abs(x - md) > md * 0.18 && Math.abs(x - 2 * md) > md * 0.15 && !(nx !== null && Math.abs(x + nx - 2 * md) <= md * 0.12) && !(pv !== null && Math.abs(x + pv - 2 * md) <= md * 0.12) && !(nx !== null && Math.abs(x + nx - md) <= md * 0.15) && !(pv !== null && Math.abs(x + pv - md) <= md * 0.15)) insp++; }
+    const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && (inl < 0.7 || (n >= 10 && insp >= 3 && nrmssd >= 0.15)) && !spiegati && !bigem;
     return ok ? { nrmssd: Math.round(nrmssd * 100) / 100, pnn50: Math.round(pnn50 * 100), min: v[0], max: v[n - 1], n } : null;
   }
   function isIrregular(R) {

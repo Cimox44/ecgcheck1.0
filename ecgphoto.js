@@ -1232,7 +1232,7 @@
      6. PIPELINE
      ===================================================================== */
   function analyzePhotoOnce(img, opts) {
-    opts = opts || {};
+    opts = opts || {}; const img0 = img;
     const S = (root.ECGPdf && root.ECGPdf.signal) || opts.signal;
     const t0 = Date.now();
     const warnings = [];
@@ -1347,14 +1347,17 @@
     const prefRows = profKey !== 'auto' ? PROFILES[profKey].righe : null;
     let flip = false; // (dichiarato prima di analyseRows, che lo legge)
     let gridDark = 0; // 1.6.2: n. di linee verticali della griglia entrate nella maschera (griglia scura)
-    const analyseRows = (dmask, forceYs) => {
+    const analyseRows = (dmask, forceYs, keepAll, noPulse) => {
       const ys = forceYs || findRows(dmask, outW, outH, pxmm);
       const cc = components(dmask, outW, outH);
       const gl = ys.length ? gridLineCols(dmask, outW, outH, pxmm, ys[0] - pxmm * 10, ys[ys.length - 1] + pxmm * 10) : null;
       if (gl) gridDark = Math.max(gridDark, gl.n);
       const sl = gl && ch.lum.length === outW * outH ? strictLineMask(dmask, ch.lum, outW, outH, gl.cols, pxmm) : null;
       if (opts.debug && gl) console.log('linee verticali della griglia nella maschera', gl.n, gl.md.toFixed(3), gl.thr.toFixed(3), sl ? 'stretta ' + sl.trL.toFixed(0) + '/' + sl.lineL.toFixed(0) + ' soglia ' + sl.thr.toFixed(0) : 'nessuna maschera stretta');
-      const pls = ys.map(y => ({ L: pulseFromMask(dmask, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), 1), R: pulseFromMask(dmask, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, -1), RU: pulseFromMask(dmask, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, 1, true), LI: pulseFromMask(dmask, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), -1, 'after') }));
+      const plsOf = M => ys.map(y => ({ L: pulseFromMask(M, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), 1), R: pulseFromMask(M, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, -1), RU: pulseFromMask(M, outW, outH, y, pxmm, Math.max(0, outW - pxmm * 45), outW, 1, true), LI: pulseFromMask(M, outW, outH, y, pxmm, 0, Math.min(outW, pxmm * 45), -1, 'after') }));
+      let pls;
+      if (noPulse) pls = ys.map(() => ({ L: null, R: null, RU: null, LI: null })); // 1.8.0: impulsi cercati a parte (ecgtrace.js, pulses6)
+      else pls = plsOf(dmask);
       // 1.3.1: lo stesso impulso fisico può essere visto come impulso ROVESCIATO della riga sopra e come
       // impulso DIRITTO della riga sotto (o viceversa): vale quello con altezza più vicina a 5/10/20 mm
       if (opts.debug && forceYs) console.log('pls0', JSON.stringify(pls.map(o => ({ L: o.L && [Math.round(o.L.xStart), +(o.L.h / pxmm).toFixed(1)], LI: o.LI && [Math.round(o.LI.xStart), +(o.LI.h / pxmm).toFixed(1)] }))));
@@ -1417,6 +1420,7 @@
       // scritte formano "righe" dense ma fuori dalla carta millimetrata e senza traccia continua → escluse
       rows.forEach(r => { r.gridF = gridPresence(ch, r.y, pxmm, r.ext.x0, r.ext.x1); r.textF = textLike(r, pxmm); });
       if (opts.debug) console.log('righe', JSON.stringify(rows.map(r => ({ y: Math.round(r.y), g: +r.gridF.toFixed(2), t: +r.textF.toFixed(2), x0: Math.round(r.ext.x0), x1: Math.round(r.ext.x1), cov: +r.ext.cov.toFixed(2) }))));
+      if (keepAll) return rows;
       // (filtro per presenza di griglia provato e scartato: l'ombra al centro della foto 3 abbassa la griglia
       // visibile della riga aVR; resta solo l'esclusione delle righe "di testo")
       if (rows.length > 3) rows = rows.filter(r => !(r.textF > 0.5));
@@ -1431,7 +1435,31 @@
       }
       return selR;
     };
-    let rows = analyseRows(dm);
+    /* 1.8.0 – RIGHE CERCATE SULL'INCHIOSTRO SENZA GRIGLIA (ecgtrace.js): le linee spesse orizzontali non diventano più «righe»
+       (caso 17 a 2600 px: 6 righe scelte a metà strada tra le vere → 5 derivazioni senza battiti) e gli impulsi di taratura si
+       leggono puliti (caso 23 a 2954 px: foto capovolta per errore). Se le righe trovate sono 6 a passo regolare con impulsi
+       diritti, guidano il capovolgimento e il nuovo tracciatore; altrimenti restano quelle del percorso precedente */
+    const TR = root.ECGTrace; let clean = null;
+    const regular6 = a => { if (a.length !== 6) return false; const g = []; for (let i = 1; i < 6; i++) g.push(a[i].y - a[i - 1].y); const mg = median(g); return mg > pxmm * 14 && g.every(v => Math.abs(v - mg) <= mg * 0.15); };
+    const cleanRows = () => {
+      if (opts.debug && TR) TR.dbg(true);
+      clean = null; if (!TR || opts.trace === false || GRID !== 'rosa' || (prefRows && prefRows !== 6)) return;
+      try {
+        const bb = pm.bbox, Q = TR.prepare(rect, pxmm, Math.max(0, bb.y0 - pxmm), Math.min(outH - 1, bb.y1 + pxmm));
+        const m = TR.inkMask(Q), ys6 = TR.rows6(Q, m); let rw = [], pl = null;
+        if (ys6) {
+          TR.setRows(Q, ys6); pl = TR.pulses6(Q, ys6); rw = analyseRows(TR.inkMask(Q), ys6, true, true);
+          rw.forEach(r => { const i = ys6.indexOf(r.y); r.pulseL = i >= 0 ? pl.L[i] : null; r.pulseR = i >= 0 ? pl.R[i] : null; r.pulseRU = r.pulseLI = null; });
+        }
+        clean = { Q, rows: rw, ok: regular6(rw), nL: pl ? pl.nL : 0, nR: pl ? pl.nR : 0 };
+        if (opts.debug) console.log('righe sull\'inchiostro pulito', rw.map(r => Math.round(r.y)).join(','), clean.ok, 'impulsi', clean.nL, clean.nR);
+      } catch (e) { clean = null; if (opts.debug) console.log('ecgtrace.prepare', e && e.stack); }
+    };
+    cleanRows();
+    // percorso rapido: righe e impulsi leggibili sull'inchiostro pulito → si usa solo il nuovo tracciatore; il percorso della
+    // 1.7.x si esegue (dall'inizio, con _noQuick) solo se la lettura risultante non è coerente
+    const quick = !opts._noQuick && !!clean && clean.ok && clean.nL >= 3 && clean.nL > clean.nR && opts.flip !== true;
+    let rows = quick ? clean.rows : analyseRows(dm);
     let ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI }));
     const pulsesL = ps.filter(o => o.L).length, pulsesR = ps.filter(o => o.R).length, pulsesRU = ps.filter(o => o.RU).length, pulsesLI = ps.filter(o => o.LI).length;
     flip = false;
@@ -1439,7 +1467,8 @@
     // (taratura a fine riga, es. screenshot di visualizzatori ruotati); impulsi diritti = orientamento corretto
     const upEv = pulsesL + pulsesRU, downEv = pulsesR + pulsesLI;
     if (opts.debug) console.log("impulsi", JSON.stringify({ pulsesL, pulsesR, pulsesRU, pulsesLI, rows: rows.map(r => Math.round(r.y)), L: ps.map(o => o.L && [Math.round(o.L.xStart), +(o.L.h / pxmm).toFixed(1)]), R: ps.map(o => o.R && [Math.round(o.R.xStart), +(o.R.h / pxmm).toFixed(1)]), LI: ps.map(o => o.LI && [Math.round(o.LI.xStart), +(o.LI.h / pxmm).toFixed(1)]) }));
-    const wantFlip = opts.flip === true || (opts.flip !== false && downEv > upEv);
+    // 1.8.0: gli impulsi letti sull'inchiostro pulito (≥ 3 diritti o ≥ 3 rovesciati, senza dubbi) decidono il verso
+    const wantFlip = opts.flip === true || (opts.flip !== false && (clean && clean.ok && clean.nL >= 3 && clean.nL > clean.nR ? false : clean && clean.ok && clean.nR >= 3 && clean.nR > clean.nL ? true : downEv > upEv));
     // 1.3.1: immagini digitali o taratura a fine riga: il capovolgimento si fa ruotando di 180° l'immagine di
     // partenza e ripetendo l'intera lettura (più robusto del ribaltamento della sola finestra raddrizzata)
     if (wantFlip && !opts._flipped && (GRID !== 'rosa' || pulsesLI > pulsesR)) {
@@ -1455,10 +1484,11 @@
       outW = Math.round(u1 - u0);
       rect = render(img, map, outW, outH);
       ch = channels(rect); pm = paperMask(ch); dk = darkThreshold(ch, pm); prep();
-      rows = analyseRows(dm);
+      rows = analyseRows(dm); cleanRows();
       ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI }));
     }
     const pulseRight = !flip && ps.filter(o => o.RU).length > ps.filter(o => o.L).length;
+    if (!rows.length && clean && clean.ok) { rows = clean.rows; ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI })); }
     if (!rows.length) return fail('Tracciato non trovato nella foto.');
     // 1.6.2: consiglio (non blocca la lettura) quando le linee spesse della griglia sono così scure da entrare nella traccia
     if (gridDark >= 8) warnings.push('Griglia molto scura o marcata nella foto (luce fredda o scarsa?): le linee spesse vengono separate dalla traccia in automatico; se le misure non convincono rifai la foto con luce bianca diffusa, senza ombre.');
@@ -1482,8 +1512,9 @@
     // 1.8.0: la parte finale (derivazioni, misure, qualità) si esegue sulla traccia della 1.7.x e su quella del nuovo tracciatore
     // consapevole della griglia (ecgtrace.js); resta la lettura più coerente (readScore)
     const warn0 = warnings.slice();
-    const finish = (rows, pulses, rect, traceInfo) => {
-    const warnings = warn0.slice();
+    const gain0 = gain, pulse0 = pulseMm;
+    const finish = (rows, pulses, rect, traceInfo, gain, pulseMm) => {
+    const warnings = gain === gain0 ? warn0.slice() : warn0.filter(w => !/mpulso di taratura/.test(w));
     // 8) profilo e derivazioni
     let prof = PROFILES[profKey];
     if (profKey === 'auto') {
@@ -1959,6 +1990,25 @@
     // durata globale del QRS dalle derivazioni simultanee: calcolata (cons.beats) ma non ancora applicata
     // (dispersione elevata sulle foto reali: in valutazione per la 1.4.1)
     const glob = { qrs: qrsAll.length ? S.pct(qrsAll, 0.75) : null, qt: qtAll.length ? median(qtAll) : null, pr: rhythm ? rhythm.pr : null, p: rhythm ? rhythm.pDur : null };
+    /* 1.8.0 – INTERVALLI GLOBALI (come negli elettrocardiografi: dall'inizio più precoce alla fine più tardiva tra le derivazioni
+       simultanee; Kligfield 2007). Applicati solo alla traccia del nuovo tracciatore (derivazioni allineate): per ogni battito dei
+       QRS sincroni inizio = 2° più precoce, fine della T = 2ª più tardiva (derivazioni con |T| ≥ 1 mm); QRS = media tra il valore
+       per derivazione (75° percentile) e la durata massima globale. Taratura su 21 tracciati con le misure stampate: QRS da
+       −8 a 0 ms di errore medio, QT da −20 a −4 ms. Con QRS largo il PR si misura fino all'inizio globale del QRS (nel BBS
+       l'inizio in II è tardivo: PR sovrastimato, falsi BAV I) */
+    if (traceInfo) {
+      const ev = []; segs.forEach(sg => { const L = leads[sg.name]; if (!L || L.unrel) return; const o = offOf(sg.name) / pxmm / speed * 1000, ms = i => L.toX(i) / speed * 1000 - o; L.beats.forEach(b => { if (b.complete && (b.R || 0) + (b.S || 0) >= 1.5) ev.push({ n: sg.name, t: ms(b.c), on: ms(b.on) + 4, off: ms(b.off) - 4, te: b.tEnd != null && Math.abs(b.T) >= 1 ? ms(b.tEnd) : null }); }); });
+      ev.sort((p, q) => p.t - q.t); const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c[0].t <= 110 && !c.some(x => x.n === e.n)) c.push(e); else cl.push([e]); });
+      const g = cl.filter(c => c.length >= 4), q1 = [], tq = [], dP = [], rN = pInfo && pInfo.src ? pInfo.src : 'II';
+      g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), off = c.map(e => e.off).sort((p, q) => q - p); q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) tq.push(te[1] - on[1]); const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
+      if (g.length >= 4) {
+        const q0 = glob.qrs, t0g = glob.qt;
+        if (q0 != null) glob.qrs = Math.round((q0 + median(q1)) / 2);
+        if (tq.length >= 3) glob.qt = Math.round(median(tq));
+        if (glob.pr != null && glob.qrs >= 120 && dP.length >= 3) { const d = median(dP); if (d > 0 && d <= 40) { glob.pr = Math.round(glob.pr - d); if (rhythm) rhythm.pr = glob.pr; } }
+        if (opts.debug) console.log('intervalli globali: QRS', q0, '→', glob.qrs, 'QT', t0g, '→', glob.qt, 'PR', glob.pr);
+      }
+    }
     if (limLeads.length) warnings.push('Tracce sovrapposte alla riga vicina in ' + limLeads.join(', ') + ': ampiezza misurata fino al punto di contatto (di norma un valore minimo, «≥», da verificare). Trascina il punto dell\'apice sul tracciato o misura con lo strumento «Onda R».');
     if (rhythm && rhythm.hr > 120 && glob.qt) warnings.push('FC > 120/min: la P successiva può sovrapporsi alla fine della T e far sovrastimare il QT (fino a ~30 ms): verifica il QT manualmente.');
     // asse: minimi quadrati sulle 6 periferiche (sistema esassiale)
@@ -1981,6 +2031,15 @@
       const ids = [[['II', 'I', 'III'], () => v.II - v.I - v.III], [['aVR', 'aVL', 'aVF'], () => v.aVR + v.aVL + v.aVF], [['aVR', 'I', 'II'], () => v.aVR + (v.I + v.II) / 2], [['aVL', 'I', 'III'], () => v.aVL - (v.I - v.III) / 2], [['aVF', 'II', 'III'], () => v.aVF - (v.II + v.III) / 2]];
       let nEv = 0, nKo = 0;
       ids.forEach(([ks, fn]) => { if (ks.some(k => v[k] === null)) return; nEv++; const tol = Math.max(1.5, 0.3 * Math.max.apply(null, ks.map(k => Math.abs(v[k])))); if (Math.abs(fn()) > tol) nKo++; });
+      // 1.8.0 (caso 15, BBS): con QRS largo i picchi di R e S delle derivazioni cadono in momenti diversi e R − S non rispetta
+      // esattamente Einthoven; l'AREA netta del QRS sì (è lineare) → derivazioni scartate solo se falliscono entrambi i controlli
+      if (nEv >= 2 && nKo * 2 > nEv) {
+        const ar = k => { const L = leads[k]; if (!L || L.unrel) return null; const a = L.beats.filter(b => b.complete).map(b => { let t = 0; for (let q = b.on; q <= b.off; q++) t += L.sig[q] - b.base; return t * 2 / 40; }); return a.length ? median(a) : null; };
+        ['I', 'II', 'III', 'aVR', 'aVL', 'aVF'].forEach(k => { v[k] = v[k] === null ? null : ar(k); });
+        let e2 = 0, k2 = 0; ids.forEach(([ks, fn]) => { if (ks.some(k => v[k] === null)) return; e2++; const tol = Math.max(1.5, 0.3 * Math.max.apply(null, ks.map(k => Math.abs(v[k])))); if (Math.abs(fn()) > tol) k2++; });
+        if (opts.debug) console.log('Einthoven: ampiezze', nKo + '/' + nEv, 'aree', k2 + '/' + e2, JSON.stringify(v));
+        if (e2 >= 2 && k2 * 2 <= e2) nKo = 0;
+      }
       if (nEv >= 2 && nKo * 2 > nEv) leadsUnreliable = 'le derivazioni periferiche non rispettano la legge di Einthoven (' + nKo + ' controlli su ' + nEv + '): righe probabilmente slittate o scambiate';
     }
     if (leadsUnreliable) warnings.unshift('DERIVAZIONI NON AFFIDABILI: ' + leadsUnreliable + '. Ampiezze, ST e asse dalla foto NON vengono proposti (solo FC e ritmo): rifai la foto con il foglio ben piatto (senza fogli sovrapposti) oppure misura con gli strumenti.');
@@ -2044,27 +2103,42 @@
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
       leads, rhythm, glob, overlay, warnings, leadsUnreliable, trace: traceInfo, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
       decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
-      debug: opts.debug ? { dc: dc && dc.tracks, dm: opts.debug === 2 ? dm : undefined, W: outW, H: outH, rows: rows.map(r => ({ y: r.y, th: r.th, pts: r.pts.filter((p, i) => i % 2 === 0) })), pulses: pulses.map(o => o.p), segs, dkThr: dk.thr, pulsesL, pulsesR, ori } : undefined
+      debug: opts.debug ? { dc: dc && dc.tracks, dm: opts.debug === 2 ? dm : undefined, W: outW, H: outH, rows: rows.map(r => ({ y: r.y, th: r.th, pts: opts.debug === 3 ? r.pts : r.pts.filter((p, i) => i % 2 === 0) })), pulses: pulses.map(o => o.p), segs, dkThr: dk.thr, pulsesL, pulsesR, ori } : undefined
     };
 
     };
-    const resA = finish(rows, pulses, rect, null);
-    const TR = root.ECGTrace;
-    if (!TR || opts.trace === false || GRID !== 'rosa' || rows.length !== 6 || !resA.ok || !/6×2/.test(resA.profile) || pulseRight) return resA;
+    const resA = quick ? null : finish(rows, pulses, rect, null, gain0, pulse0);
+    const useClean = clean && (clean.ok || rows.length === 6);
+    if (opts.debug && TR) TR.dbg(false);
+    if (!quick && (!useClean || (profKey === 'auto' && !clean.ok && !/6×2/.test(resA.profile || '')) || (pulseRight && !(clean.ok && clean.nL >= 3)))) return resA;
     let resB = null;
     try {
-      const pE = pulses.filter(o => o.p).map(o => o.p.xEnd), sx = pE.length ? median(pE) + pxmm * 1.2 : median(rows.map(r => Math.max(r.xStart, r.ext.x0))) + pxmm * 0.5;
-      const xsOf = i => { const p = pulses[i] && pulses[i].p; return p && Math.abs(p.xEnd + pxmm * 1.2 - sx) < pxmm * 8 ? p.xEnd + pxmm * 1.2 : sx; };
-      const half = 5 * speed * pxmm;
-      const T = TR.trace(rect, pxmm, rows.map((r, i) => ({ y: r.y, xS: xsOf(i) - pxmm * 0.8, xE: Math.min(outW - 4, Math.max(r.ext.x1 + pxmm, xsOf(i) + 2 * half)) })), [sx, sx + half]);
-      const nr = rows.map((r, i) => { const q = TR.toPoints(T, i); return Object.assign({}, r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(outW), xStart: T.Q.toU(r.xStart, r.y) }); });
-      const np = pulses.map((o, i) => ({ r: nr[i], p: o.p ? Object.assign({}, o.p, { xStart: T.Q.toU(o.p.xStart, rows[i].y), xEnd: T.Q.toU(o.p.xEnd, rows[i].y) }) : o.p }));
-      resB = finish(nr, np, T.Q.rect, { metodo: 'griglia', ms: T.ms, battiti: T.info.map(q => q.n + '/' + q.tpl) });
+      // righe e impulsi dal percorso sull'inchiostro pulito (già nelle coordinate raddrizzate) o, se non regolari, dal precedente
+      const Q = clean.Q, own = clean.ok, src = own ? clean.rows.map(r => ({ r, y: r.y, p: r.pulseL ? Object.assign({}, r.pulseL) : null })) : rows.map((r, i) => { const p = pulses[i] && pulses[i].p; return { r, y: r.y, p: p ? Object.assign({}, p, { xStart: Q.toU(p.xStart, r.y), xEnd: Q.toU(p.xEnd, r.y) }) : null }; });
+      const pE = src.filter(o => o.p).map(o => o.p.xEnd), sx = pE.length ? median(pE) + pxmm * 1.2 : median(src.map(o => Math.max(o.r.xStart, o.r.ext.x0))) + pxmm * 0.5;
+      // impulsi incoerenti con gli altri (> 4 mm dalla mediana): si usa l'inizio comune
+      src.forEach(o => { if (o.p && Math.abs(o.p.xEnd + pxmm * 1.2 - sx) > pxmm * 4) o.p = null; });
+      const xsOf = o => o.p ? o.p.xEnd + pxmm * 1.2 : sx, half = 5 * speed * pxmm;
+      let g2 = gain0, p2 = pulse0;
+      { const cp = src.map(o => o.p).filter(Boolean);
+        // guadagno dagli impulsi letti senza griglia (caso 24 a 3272 px: linea spessa presa per il plateau → «4,9 mm», 5 mm/mV)
+        if (cp.length >= 3) { const m = median(cp.map(o => o.h)) / pxmm, coh = cp.filter(o => Math.abs(o.h / pxmm - m) < m * 0.08).length, g = [5, 10, 20].reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a); if (coh >= 3 && Math.abs(m - g) / g < 0.12) { g2 = g; p2 = m; } if (opts.debug) console.log('impulsi sull\'inchiostro pulito', cp.length, m.toFixed(1), 'coerenti', coh, 'guadagno', g2); } }
+      const T = TR.trace(Q, src.map(o => ({ y: o.y, xS: xsOf(o) - pxmm * 0.8, xE: Math.min(outW - 4, xsOf(o) + 2 * half + pxmm) })), [sx, sx + half]);
+      const nr = src.map((o, i) => { const q = TR.toPoints(T, i); return Object.assign({}, o.r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(outW), xStart: xsOf(o) - pxmm }); });
+      const np = src.map((o, i) => ({ r: nr[i], p: o.p }));
+      resB = finish(nr, np, Q.rect, { metodo: 'griglia', ms: T.ms, battiti: T.info.map(q => q.n + '/' + q.tpl), righe: own ? 'pulite' : 'precedenti' }, g2, p2);
     } catch (e) { if (opts.debug) console.log('ecgtrace', e && e.stack); }
+    if (quick) {
+      const sq = resB && resB.ok ? readScore(resB) : null;
+      if (opts.debug) console.log('percorso rapido', JSON.stringify(sq));
+      if (sq && sq.v >= 20 && !sq.ko) { resB.traceInfo = Object.assign({ usata: 'nuova', punti: [null, sq.v] }, resB.trace); resB.ms = Date.now() - t0; return resB; }
+      return analyzePhotoOnce(img0, Object.assign({}, opts, { _noQuick: true }));
+    }
     if (!resB || !resB.ok) return resA;
+    if (!resA.ok) return resB;
     const sA = readScore(resA), sB = readScore(resB);
     if (opts.debug) console.log('confronto tracce', JSON.stringify(sA), JSON.stringify(sB));
-    const out = (opts.trace === 'force' || sB.v >= sA.v) ? resB : resA;
+    const out = (opts.trace === 'force' || sB.v >= sA.v || resB.gain !== resA.gain) ? resB : resA;
     out.traceInfo = Object.assign({ usata: out === resB ? 'nuova' : 'precedente', punti: [sA.v, sB.v] }, resB.trace);
     out.ms = Date.now() - t0;
     return out;
