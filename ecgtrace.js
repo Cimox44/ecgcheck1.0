@@ -509,7 +509,7 @@
     edges.forEach(([ea, eb], ci) => {
       const bts = findBeats(paths, Math.max(3, ea), Math.min(W - 4, eb), mm).filter(b => b - hw >= 2 && b + hw <= W - 3);
       const fD = fuse(Q, D0, bts, mm, ya, yb, hw);
-      beatsU.push(bts);
+      bts.xa = ea; bts.xb = eb; beatsU.push(bts);
       // gruppo di battiti simili al battito più rappresentativo
       let tplP = null, grp = [], ref = -1, sh = null;
       if (fD) {
@@ -790,6 +790,29 @@
       const aj = B0.map(b => paths.filter(p => { for (let x = Math.max(p.x0, b - w0); x <= Math.min(p.x1, b + w0); x++) if (p.yo[x] >= 0 && Math.abs(p.yo[x] - p.yi[x]) >= mm) return true; return false; }).length), mxJ = Math.max.apply(null, aj);
       B0.fals = B0.filter((b, i) => B.indexOf(b) < 0 && aj[i] < mxJ - 1);
       if (DBG) console.log('  battiti', B0.join(' '), 'veri', B.join(' '), 'righe', ac.join(' '), 'salti', aj.join(' '), 'falsi', B0.fals.join(' '));
+      // RITMO REGOLARE: un battito fuori passo (posizione letta sulla P o su una linea verticale) o mancante si cerca dove cade secondo gli
+      // altri, sull'inchiostro di tutte le righe (caso 23 nel browser: 2 battiti delle periferiche persi sul foglio deformato)
+      { const d0 = []; for (let i = 1; i < B.length; i++) d0.push(B[i] - B[i - 1]); const R0 = pct(d0, 0.5), reg = d0.filter(v => Math.abs(v - R0) <= R0 * 0.05).length >= Math.max(3, d0.length * 0.6);
+        if (reg) {
+          const Lq = Math.round(mm * 1.5), Rq = Math.round(Math.min(R0 * 0.45, mm * 9)), Nq = Lq + Rq + 1, md0 = a => { const v = a.filter(z => z === z); return v.length >= 3 ? pct(v, 0.5) : NaN; };
+          const yo = (p, x) => x >= p.x0 && x <= p.x1 && p.yo[x] >= 0 ? p.yo[x] : NaN, yi = (p, x) => x >= p.x0 && x <= p.x1 && p.yo[x] >= 0 ? p.yi[x] : NaN;
+          const base = (p, c) => { const v = []; for (let x = c - Math.round(mm * 5); x <= c - Math.round(mm * 2); x++) { const y = yo(p, x); if (y === y) v.push(y); } return v.length >= mm ? pct(v, 0.5) : NaN; };
+          const TQ = paths.map(p => { const bb = B.map(c => base(p, c)), T = new Float32Array(Nq), I = new Float32Array(Nq); for (let j = 0; j < Nq; j++) { T[j] = md0(B.map((c, k) => yo(p, c - Lq + j) - bb[k])); I[j] = md0(B.map((c, k) => yi(p, c - Lq + j) - bb[k])); } return { T, I, bb }; });
+          // accordo dell'inchiostro con il battito tipico centrato in c (media delle righe, quota ± 1,5 mm)
+          const score = (c, near) => { let s = 0, n = 0; paths.forEach((p, r) => { const q = TQ[r]; let b = base(p, c); const bn = q.bb[near]; if (!(b === b) || (bn === bn && Math.abs(b - bn) > mm * 2)) b = bn; if (!(b === b)) return; let m = 0; for (let dy = -Math.round(mm * 1.5); dy <= mm * 1.5; dy += 3) { let u = 0, t = 0; for (let j = 0; j < Nq; j += 2) { const x = c - Lq + j; if (x < Math.max(2, p.x0) || x > Math.min(W - 3, p.x1) || q.T[j] !== q.T[j] || q.I[j] !== q.I[j]) continue; const [a, z] = seg(Math.round(b + q.I[j] + dy), Math.round(b + q.T[j] + dy), x); u += a; t += z; } if (t > Nq * 0.3 && u / t > m) m = u / t; } s += m; n++; }); return n >= 4 ? s / n : 0; };
+          const find = (c0, near) => { let bs = [0, 0]; const w = Math.round(R0 * 0.12); for (let c = Math.round(c0 - w); c <= c0 + w; c += 2) { const v = score(c, near); if (v > bs[0]) bs = [v, c]; } return bs; };
+          const xa = Math.min.apply(null, paths.map(p => p.x0)) + mm * 2, xb = Math.max.apply(null, paths.map(p => p.x1)) - mm * 3, lo = B0.xa != null ? Math.max(xa, B0.xa + mm * 2) : xa, hi = B0.xb != null ? Math.min(xb, B0.xb - mm * 2) : xb, B1 = B.slice();
+          let nw = 0; const near = c => { let k = 0; B.forEach((b, i) => { if (Math.abs(b - c) < Math.abs(B[k] - c)) k = i; }); return k; };
+          for (let i = 0; i < B1.length; i++) { // fuori passo
+            const a = i ? B1[i] - B1[i - 1] : null, z = i < B1.length - 1 ? B1[i + 1] - B1[i] : null, off = v => v !== null && Math.abs(v - R0) > R0 * 0.1; if (!((a === null || off(a)) && (z === null || off(z)))) continue;
+            const c0 = z !== null && (a === null || Math.abs(z - R0) < Math.abs(a - R0) || a > R0 * 1.4) ? B1[i + 1] - R0 : B1[i - 1] + R0, k = near(c0 === c0 ? B1[Math.min(B1.length - 1, i + 1)] : c0), v = find(c0, k), cur = score(B1[i], k); if (v[0] >= 0.6 && v[0] > cur + 0.25) { B1[i] = v[1]; nw++; }
+          }
+          const add = (c0, k) => { const v = find(c0, k); if (v[0] >= 0.62 && B1.every(b => Math.abs(b - v[1]) > R0 * 0.6)) { B1.push(v[1]); B1.sort((a, b) => a - b); nw++; return true; } return false; };
+          for (let i = 1; i < B1.length; i++) if (B1[i] - B1[i - 1] > R0 * 1.7 && B1[i] - B1[i - 1] < R0 * 2.3) add(B1[i - 1] + R0, near(B1[i - 1])); // mancante
+          for (let g = 0; g < 4 && B1[0] - R0 > lo && add(B1[0] - R0, near(B1[0])); g++); for (let g = 0; g < 4 && B1[B1.length - 1] + R0 < hi && add(B1[B1.length - 1] + R0, near(B1[B1.length - 1])); g++);
+          if (nw) { if (DBG) console.log('  battiti riallineati', B.join(' '), '→', B1.join(' ')); B.length = 0; B1.forEach(b => { B.push(b); if (B0.indexOf(b) < 0) B0.push(b); }); }
+        }
+      }
       const rr = []; for (let i = 1; i < B.length; i++) rr.push(B[i] - B[i - 1]); const RR = pct(rr, 0.5), L = Math.round(Math.min(RR * 0.38, mm * 9)), Rg = Math.round(Math.min(RR * 0.66, mm * 17)), N = L + Rg + 1;
       paths.forEach((p, r) => {
         const xi = (k, j) => B[k] - L + j, okx = x => x >= p.x0 && x <= p.x1 && p.yo[x] >= 0;
@@ -804,7 +827,7 @@
         B.forEach((_, k) => {
           let b0 = bl[k]; if (b0 !== b0) return;
           // linea di base fuori posto anch'essa: si usa quella dei battiti vicini
-          const nb = [bl[k - 1], bl[k + 1]].filter(v => v === v); if (nb.length && Math.min.apply(null, nb.map(v => Math.abs(v - b0))) > mm * 2) b0 = nb.reduce((a, v) => a + v, 0) / nb.length;
+          const nb = [bl[k - 1], bl[k + 1]].filter(v => v != null && v === v); if (nb.length && Math.min.apply(null, nb.map(v => Math.abs(v - b0))) > mm * 2) b0 = nb.reduce((a, v) => a + v, 0) / nb.length;
           let bad = 0, mx = 0; for (let j = 0; j < N; j++) { const v = at(k, j) - b0; if (v !== v || lo[j] !== lo[j]) continue; const d = v < lo[j] ? lo[j] - v : v > hi[j] ? v - hi[j] : 0; if (d > mm * 1.2) bad++; if (d > mx) mx = d; }
           if (bad < 3 || mx < mm * 1.5) return;
           const inkOf = (dx, dy) => { let c = 0, n = 0; for (let j = 1; j < N; j++) { const x = xi(k, j) + dx; if (!okx(x) || T[j] !== T[j] || Ti[j] !== Ti[j]) continue; const [u, m] = seg(Math.round(b0 + Ti[j] + dy), Math.round(b0 + T[j] + dy), x); c += u; n += m; } return n ? c / n : 0; };

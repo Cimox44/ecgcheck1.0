@@ -40,8 +40,9 @@ Revisione settimanale: ricostruzione fedele del tracciato nelle foto 6×2 ad alt
 
 | Area | Prima (1.7.7) | Ora |
 |---|---|---|
-| Traccia (nuovo `ecgtrace.js`) | S profonde e R alte tagliate al contatto con la riga vicina; linee della griglia agganciate | Griglia raddrizzata e sottratta; percorso di ogni riga sull'inchiostro (programmazione dinamica); QRS simultanei risolti insieme, con un modello del battito medio e un secondo risolutore scelto per ripetibilità; battiti anomali riletti sul battito tipico; fine comune delle righe. La lettura della 1.7.x resta come riserva e si usa se è più coerente |
+| Traccia (nuovo `ecgtrace.js`) | S profonde e R alte tagliate al contatto con la riga vicina; linee della griglia agganciate | Griglia raddrizzata e sottratta; percorso di ogni riga sull'inchiostro (programmazione dinamica); QRS simultanei risolti insieme, con un modello del battito medio e un secondo risolutore scelto per ripetibilità; battiti anomali, fuori passo o mancanti riletti sul battito tipico (solo se c'è l'inchiostro); fine comune delle righe. La lettura della 1.7.x resta come riserva e si usa se è più coerente |
 | Pannelli | Altezza fissa: S > 9 mm e R > 15 mm tagliate nel disegno | Altezza e linea di base adattate all'escursione |
+| Scala dei tempi | Passo medio della griglia (fino al 12% di differenza tra i due lati del foglio) | Passo locale della griglia: RR uguali a sinistra e a destra, colonne di 5 s al punto giusto |
 | Intervalli | QRS e QT dalla singola derivazione | Globali tra derivazioni simultanee; PR fino all'inizio globale del QRS se il QRS è largo; derivazioni con onda J escluse dalla durata del QRS |
 | Punto J | Sull'incisura dell'onda J: falso STE | Dopo l'onda J (Jt, Macfarlane 2015); periferiche controllate con la legge di Einthoven |
 | Variante normale | «Alto» con formula IVA o STE da onda J | «Non conclusivo» (regola 1.7.3); con onde J in ≥ 2 inferolaterali basta una derivazione a ST concavo se STE < 3 mm |
@@ -50,7 +51,7 @@ Revisione settimanale: ricostruzione fedele del tracciato nelle foto 6×2 ad alt
 | QT | Tangente sul segmento PR | Tangente sulla linea TP se il PR è sottoslivellato ≥ 0,4 mm; QTc 480–499 ms da una sola foto = «prolungato» (ESC 2022: ≥ 480 ms su ECG ripetuti) |
 | «ECG normale» | Anche con derivazioni non lette | Mai se mancano due derivazioni contigue o più di 2 derivazioni |
 | V UDMI 2026 | «da verificare» | Soglie di STE invariate (tabella 5), Q ≥ 40 ms o ≥ 25% della R, IM correlato a procedura (> 35 × URL a 24 h dopo chirurgia) |
-| Test | 5 file | `tests/trace_test.js` (nuovo): ampiezze lette contro ampiezze disegnate su foto sintetiche |
+| Test | 5 file | `tests/trace_test.js` (nuovo, 14/14): ampiezze lette contro ampiezze disegnate su foto sintetiche; criteria 116/116, lvfunc 22/22, onset 19/19, asse 18/18, synth_photo 52/52 |
 
 Limiti dichiarati: foto con lato lungo ≤ 1800 px (≈ 6 px/mm) → STE e rapporti ST/S meno affidabili; QRS largo sovrastimato di ≈ 5–15 ms; ampiezze ± 1 mm.
 
