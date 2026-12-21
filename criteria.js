@@ -643,9 +643,12 @@
       // 1.8.0: errore medio del PR letto dalla foto ≈ 12 ms (21 tracciati con PR stampato): entro 15 ms sopra 200 ms (casi 14 e 15:
       // 184 e 192 stampati, letti 201–211) o entro 15 ms sotto 120 ms (caso 21: 121 stampato, letto 108–114) solo una nota
       const prF = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
-      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= 215) || (m.pr < 120 && m.pr >= 105))) {
+      // caso 11 (PR 190 stampato, 223 letto con durata P 146 ms scartata): se l'inizio della P è letto troppo presto anche il PR è
+      // sovrastimato della stessa quota → nota fino a 230 ms, nessun BAV
+      const pLungaF = prF && /non usata per i criteri/.test((d.lowConf || {})['intervalli.p'] || '');
+      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= (pLungaF ? 230 : 215)) || (m.pr < 120 && m.pr >= 105))) {
         F.add(CAT.QUALITA, 'pr-lim', 'PR ai limiti ' + (m.pr > 200 ? 'superiori' : 'inferiori') + ' della norma (' + r0(m.pr) + ' ms letti dalla foto)', LIV.INFO,
-          ['Soglie: < 120 ms PR corto, > 200 ms BAV di I grado. Il valore cade entro l\'errore di lettura della foto (± 10–15 ms): nessuna diagnosi. Per decidere usa il PR stampato o misuralo con lo strumento «PR».'], 'AHA/ACCF/HRS 2009');
+          ['Soglie: < 120 ms PR corto, > 200 ms BAV di I grado. Il valore cade entro l\'errore di lettura della foto (± 10–15 ms' + (pLungaF && m.pr > 215 ? '; qui l\'inizio della P è letto troppo presto: durata P non attendibile' : '') + '): nessuna diagnosi. Per decidere usa il PR stampato o misuralo con lo strumento «PR».'], 'AHA/ACCF/HRS 2009');
       } else if (m.pr > 200) {
         // 1.5.4: PR dalla foto (non verificato) appena sopra 200 ms: l'errore di lettura è ~±20 ms → «al limite, verifica»
         const prFoto = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
