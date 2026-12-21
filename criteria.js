@@ -2331,7 +2331,10 @@
     const sinNorm = ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF;
     const anom = F.list.some(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && f.id !== 'ddx-ste' && [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 && MINORI.indexOf(f.id) < 0);
     const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
-    const classe = !sinNorm || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
+    // 1.8.0 (caso 11, screenshot: III, aVF e V6 non lette → «ECG normale» con Q inferiori non valutate): nessuna classificazione
+    // complessiva se dalla foto mancano due derivazioni contigue o più di 2 derivazioni
+    const nlT = d.fotoDaVerificare ? nonLette : [], territ = nlT.length > 2 || CONTIG.some(c => nlT.indexOf(c[0]) >= 0 && nlT.indexOf(c[1]) >= 0);
+    const classe = !sinNorm || territ || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
     return {
       meta: META,
       misure: m,
@@ -2371,7 +2374,7 @@
       ['Complessi prematuri sopraventricolari / ventricolari', 'moderato'], ['TV non sostenuta', 'alto']
     ]],
     ['Infarto miocardico / OMI (modello "Queen of Hearts"-like, a regole)', [
-      ['STEMI (IV Definizione Universale, soglie per sesso/età; V UDMI 2026 in verifica)', 'critico'], ['STEMI posteriore V7–V9', 'critico'],
+      ['STEMI (IV Definizione Universale, soglie per sesso/età; soglie invariate nella V UDMI 2026, tabella 5)', 'critico'], ['STEMI posteriore V7–V9', 'critico'],
       ['STEMI-equivalente: OMI posteriore (STDmax V1–V4)', 'critico'], ['STEMI-equivalente: de Winter', 'critico'],
       ['STEMI-equivalente: T iperacute', 'critico'], ['STEMI-equivalente: Smith-modified Sgarbossa (BBS / stimolato)', 'critico'],
       ['Algoritmo di Barcellona (BBS)', 'critico'], ['Pattern di Aslanger', 'critico'], ['OMI inferiore con reciprocità aVL', 'critico'],

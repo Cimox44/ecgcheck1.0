@@ -446,7 +446,7 @@
       if (sI2 > rI) { let mx = -Infinity; for (let k = sI2; k <= off; k++) mx = Math.max(mx, raw[k]); if (mx - raw[sI2] >= 1 && mx - baseR >= 0.5 && mx - raw[off] >= 1) Rp = mx - baseR; } // R′ = vero picco (non la risalita verso un punto J sopraslivellato)
     }
     if (S >= 0.5) { let sI3 = on; for (let k = on; k <= off; k++) if (raw[k] < raw[sI3]) sI3 = k; const h = baseR - S * 0.5; let a = sI3, z = sI3; while (a > on && raw[a] < h) a--; while (z < off && raw[z] < h) z++; sW = (z - a) * DT; }
-    const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut);
+    const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut, mo && mo.ink);
     return { rpt, rW, Rp, sW, qW, on, onB, off, jt, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
       nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null };
   }
@@ -466,7 +466,7 @@
      • FORMA DELLO ST (con ST ≥ 0,8 mm e T più alta del punto J): scostamento medio del tratto J → picco della T dalla
        retta che li unisce: concavo (sotto la retta: ripolarizzazione precoce, pericardite), rettilineo, convesso
        (sopra la retta, «a cupola»: STEMI). */
-  function limbNotch(y, i0, i1, cut) {
+  function limbNotch(y, i0, i1, cut, ink) {
     const n = i1 - i0; if (n < 12) return null;
     const rise = y[i1] - y[i0]; if (!(rise >= 2)) return null;
     const sAvg = rise / n;
@@ -484,8 +484,8 @@
         const sPre = m1 - i0 >= 4 ? Math.max(0.3 * sAvg, (y[m1] - y[i0]) / (m1 - i0)) : sAvg;
         let rj = null; for (let q = kMin + 1; q <= i1; q++) if (y[q] >= y[m1] + sPre * (q - m1) - 0.05) { rj = q; break; }
         // durata del plateau: il tratto con pendenza < 30% è accorciato dalla finestra della pendenza (±4 ms) e, nelle foto,
-        // dalla media mobile (10 ms) → +16 ms nelle foto, +6 ms nei PDF (calibrato su incisure sintetiche di 30, 40, 50 ms)
-        const depth = y[m1] - y[kMin], rev = mn < 0 && depth >= 0.3, platDur = (b - a) * DT + (cut ? 16 : 6), plat = mn < 0.15 * sAvg && platDur >= 30;
+        // dalla media mobile (10 ms) → +16 ms nelle foto (+12 con il tracciatore sull'inchiostro), +6 ms nei PDF (calibrato su incisure sintetiche di 30, 40, 50 ms)
+        const depth = y[m1] - y[kMin], rev = mn < 0 && depth >= 0.3, platDur = (b - a) * DT + (ink ? 12 : cut ? 16 : 6), plat = mn < 0.15 * sAvg && platDur >= 30;
         if ((rev || plat) && before >= 0.8 && after >= 0.8) {
           const dur = Math.max(rev && rj !== null ? (rj - m1) * DT : 0, platDur), lvl = before / rise;
           if (!best || dur > best.dur) best = { dur, lvl: Math.round(lvl * 100) / 100, rev, depth: Math.round(depth * 10) / 10, t: (m1 + (rj || b)) / 2 };
@@ -494,27 +494,30 @@
     }
     return best;
   }
-  function morfQRS(s, on, off, rI, base, R, S, tI, qrsMs, cut) {
+  function morfQRS(s, on, off, rI, base, R, S, tI, qrsMs, cut, ink) {
     const n = s.length; if (on == null || off == null || off <= on + 5) return null;
     const out = { nS: null, nR: null, jw: 0, stShape: null, sI: null };
     // nadir della S (dopo la R, o dall'inizio del QRS nei complessi QS)
     let sI = rI != null && rI >= on && R >= 0.25 ? rI : on; for (let k = sI; k <= off; k++) if (s[k] < s[sI]) sI = k;
-    if (S >= 2 && base - s[sI] >= 2 && off - sI >= 12) { out.sI = sI; out.nS = limbNotch(s, sI, Math.min(n - 1, off), cut); }
-    if (R >= 2 && rI != null && rI - on >= 12) out.nR = limbNotch(s, on, rI, cut);
+    if (S >= 2 && base - s[sI] >= 2 && off - sI >= 12) { out.sI = sI; out.nS = limbNotch(s, sI, Math.min(n - 1, off), cut, ink); }
+    if (R >= 2 && rI != null && rI - on >= 12) out.nR = limbNotch(s, on, rI, cut, ink);
     // onda J (QRS stretto)
     // onda J = INTERRUZIONE della branca discendente della R (notch o «spalla»): dopo una discesa ≥ 3 mm dal picco, un
     // tratto piatto o in risalita (pendenza ≥ −0,01 mm/campione per ≥ 8 ms) ancora ≥ 1 mm sopra la linea di base e mai
     // sotto di essa (non una S), seguito da una nuova discesa ≥ 0,4 mm entro 50 ms; Jp = livello massimo della spalla.
     // Posizione: tra 30 ms prima e 30 ms dopo la fine del QRS. Lo «slurring» puro (solo rallentamento) non è valutato
-    if (qrsMs < 120 && R >= 3 && rI != null) {
+    // 1.8.0: con la fine del QRS letta DOPO l'onda J la durata può superare 120 ms (ripolarizzazione precoce: QRS 90 + J 35 ms):
+    // si cerca fino a 140 ms, purché la R salga in fretta (picco ≤ 56 ms) e la spalla inizi entro 100 ms dall'inizio del QRS
+    if (R >= 3 && rI != null && (qrsMs < 120 || (qrsMs < 140 && (rI - on) * DT <= 56))) {
       const z = Math.min(n - 30, off + 15);
       for (let k = rI + 2; k < z; k++) {
         if (s[k] - base < -0.2) break;
         // 1.8.0: la fine del QRS comprende ora tutta l'onda J → il notch si cerca nella seconda parte della branca discendente
         if (k < Math.min(off - 15, rI + Math.round((off - rI) * 0.35))) continue;
-        const sl = (s[k + 2] - s[k - 2]) / 4;
-        if (sl < -0.01 || s[rI] - s[k] < 3 || s[k] - base < 1) continue;
-        let e = k; while (e < z + 10 && (s[e + 2] - s[e - 2]) / 4 >= -0.01) e++;
+        const sl = (s[k + 2] - s[k - 2]) / 4, sMin = ink ? -Math.max(0.01, 0.05 * (s[rI] - s[k]) / Math.max(1, k - rI)) : -0.01;
+        if (sl < sMin || s[rI] - s[k] < 3 || s[k] - base < 1) continue;
+        if (qrsMs >= 120 && (k - on) * DT > 100) break;
+        let e = k; while (e < z + 10 && (s[e + 2] - s[e - 2]) / 4 >= sMin) e++;
         if ((e - k) * DT < 8) continue;
         let mx = k; for (let q = k; q <= e; q++) if (s[q] > s[mx]) mx = q;
         let after = Infinity; for (let q = e; q <= Math.min(n - 1, e + 25); q++) after = Math.min(after, s[q]);
@@ -578,7 +581,9 @@
     // la derivazione viene riletta con gli spike cancellati (spike reali < 0,5 ms: Kligfield 2007; nella foto/PDF una
     // linea verticale sottile, oppure invisibili per filtri o uscite bipolari)
     if (!opts._spikes && opts.spikes !== false && beats.length >= 2) {
-      const rs = s.slice(start), found = [];
+      // 1.8.0: il tracciatore consapevole della griglia (opts.ink) misura l'inchiostro vero e allarga lo spike di ≈ 1–2 px per
+      // lato: finestre di salita/discesa di 12–16 ms (≈ 2 px; una R vera sale in ≥ 20 ms), larghezza a metà ampiezza ≤ 16–20 ms
+      const rs = s.slice(start), found = [], pMs = opts.pxMs || 5, nU = opts.ink ? Math.max(6, Math.min(8, Math.ceil(1.2 * pMs))) : 3, wMx = Math.max(8, Math.min(10, Math.ceil(1.6 * pMs))), bk = opts.ink ? 0.45 : 0.35;
       beats.forEach(bt => {
         let got = false;
         for (let k = Math.max(13, bt.on - 40); k <= Math.min(rs.length - 7, bt.on + 14); k++) {
@@ -590,12 +595,13 @@
           if (sg * (rs[k] - rs[k - 1]) < 0 || sg * (rs[k] - rs[k + 1]) < 0) continue;
           // salita ≥ 70% dell'escursione in ≤ 6 ms e discesa ≥ 50% in ≤ 6 ms dopo il picco: nessuna onda del QRS (anche una
           // R sottile della foto) è così ripida su entrambi i lati
-          if (sg * (rs[k] - rs[k - 3]) < 0.7 * A) continue;
+          if (sg * (rs[k] - rs[k - nU]) < (opts.ink ? 0.85 : 0.7) * A) continue;
           // ritorno vicino alla linea di base (≤ 35% dell'escursione) entro 6 ms: un «dente di sega» su una branca ripida del
           // QRS non torna alla linea di base
-          let mnA = Infinity, jR = 1; for (let j = 1; j <= 3; j++) { const v = sg * (rs[k + j] - pre); if (v < mnA) { mnA = v; jR = j; } }
-          if (mnA > 0.35 * A) continue;
-          let a = k; while (a > k - 4 && sg * (rs[a - 1] - pre) > A / 2) a--;
+          let mnA = Infinity, jR = 1; for (let j = 1; j <= nU; j++) { const v = sg * (rs[k + j] - pre); if (v < mnA) { mnA = v; jR = j; } }
+          if (mnA > bk * A) continue;
+          if (opts.ink) { let wd = 1; for (let j = 1; j <= 9 && sg * (rs[k - j] - pre) > A / 2; j++) wd++; for (let j = 1; j <= 9 && sg * (rs[k + j] - pre) > A / 2; j++) wd++; if (wd > wMx) continue; }
+          let a = k; while (a > k - (opts.ink ? nU + 2 : 4) && sg * (rs[a - 1] - pre) > A * (opts.ink ? 0.1 : 0.5)) a--;
           const z = k + jR; // punto di ritorno alla linea di base
           found.push({ k, a, z, amp: Math.round(ex * 10) / 10, first: !got }); got = true;
           { const a2 = Math.max(0, a - 2), z2 = Math.min(rs.length - 1, z), ya = rs[a2], yz = rs[z2]; for (let q = a2 + 1; q < z2; q++) rs[q] = ya + (yz - ya) * (q - a2) / (z2 - a2); }

@@ -4,10 +4,10 @@
    (luce fredda, caso 19); testo stampato sopra la griglia in alto e in basso + foglio bianco su un angolo (caso 21);
    voltaggi alti con tracce che si toccano; STEMI inferiore (sicurezza: nessun falso negativo).
    Esecuzione: node tests/synth_photo_test.js   (≈ 1–2 minuti) */
-const path = require('path'), vm = require('vm'), fs = require('fs');
-const ctx = { console, Math, Date, JSON, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array, Uint16Array, Int16Array, Uint32Array, Array, Object, Set, Map, Number, String, isFinite, isNaN, parseFloat, parseInt, Infinity, NaN, RegExp, Error, Promise };
-ctx.window = ctx; vm.createContext(ctx);
-['ecgpdf.js', 'ecgtrace.js', 'ecgphoto.js', 'autoread.js', 'culprit.js', 'criteria.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }));
+const path = require('path'), fs = require('fs');
+// caricamento con new Function (non con vm.createContext): stesso codice, lettura delle foto molto più veloce
+const ctx = {}; ctx.window = ctx;
+['ecgpdf.js', 'ecgtrace.js', 'ecgphoto.js', 'autoread.js', 'culprit.js', 'criteria.js'].forEach(f => new Function('window', 'module', 'require', fs.readFileSync(path.join(__dirname, '..', f), 'utf8') + '\n//# sourceURL=' + f).call(ctx, ctx, undefined, undefined));
 const P = ctx.ECGPhoto, AU = ctx.ECGAuto, C = ctx.ECGCriteria;
 
 const PX = 8; // px/mm

@@ -92,8 +92,11 @@
     const L = A.leads || {};
     const ok = k => L[k] && !L[k].unrel;
     const neg = k => ok(k) && L[k].S != null && L[k].S >= 3 && (L[k].R == null || L[k].R <= Math.max(2, 0.25 * L[k].S)) && !(L[k].Rp >= 1);
+    // 1.8.0: con onda J (notch terminale) in ≥ 2 derivazioni inferolaterali il QRS sembra largo per la J: la R «da BBS» deve
+    // avere il picco tardivo (≥ 50 ms), non solo la base larga (ripolarizzazione precoce sintetica letta come BBS)
+    const erJ = ['I', 'II', 'III', 'aVF', 'aVL', 'V4', 'V5', 'V6'].filter(k => ok(k) && L[k].jw >= 1).length >= 2;
     const latR = k => ok(k) && L[k].R != null && L[k].R >= 3 && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) &&
-      ((L[k].rpt != null && L[k].rpt >= 50) || (L[k].rW != null && L[k].rW >= 40));
+      ((L[k].rpt != null && L[k].rpt >= 50) || (!erJ && L[k].rW != null && L[k].rW >= 40));
     const rsr = k => ok(k) && L[k].Rp != null && L[k].Rp >= 1 && L[k].S != null && L[k].S >= 0.5;
     const sWide = k => ok(k) && L[k].sW != null && L[k].sW >= 40 && L[k].S >= 1;
     const lat = ['I', 'aVL', 'V5', 'V6'].filter(latR);
