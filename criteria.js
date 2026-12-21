@@ -641,9 +641,9 @@
 
     if (m.pr !== null && ['sinusale', 'atriale', undefined].includes(ctx.ritmo) && !ctx.pacingAtriale) {
       // 1.8.0: errore medio del PR letto dalla foto ≈ 12 ms (21 tracciati con PR stampato): entro 15 ms sopra 200 ms (casi 14 e 15:
-      // 184 e 192 stampati, letti 201–211) o entro 8 ms sotto 120 ms (caso 21: 121 stampato, letto 114) solo una nota
+      // 184 e 192 stampati, letti 201–211) o entro 15 ms sotto 120 ms (caso 21: 121 stampato, letto 108–114) solo una nota
       const prF = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
-      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= 215) || (m.pr < 120 && m.pr >= 112))) {
+      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= 215) || (m.pr < 120 && m.pr >= 105))) {
         F.add(CAT.QUALITA, 'pr-lim', 'PR ai limiti ' + (m.pr > 200 ? 'superiori' : 'inferiori') + ' della norma (' + r0(m.pr) + ' ms letti dalla foto)', LIV.INFO,
           ['Soglie: < 120 ms PR corto, > 200 ms BAV di I grado. Il valore cade entro l\'errore di lettura della foto (± 10–15 ms): nessuna diagnosi. Per decidere usa il PR stampato o misuralo con lo strumento «PR».'], 'AHA/ACCF/HRS 2009');
       } else if (m.pr > 200) {
@@ -1937,6 +1937,10 @@
       if (p.stOrizzontale) alto.push('ST orizzontale/discendente dopo J');
       if (['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] >= 1)) alto.push('localizzazione inferiore');
       if (LEADS.some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
+      // 1.8.0 (caso 25, onde J lette automaticamente in V4–V5 con ST concavo): con ST ascendente dopo l'onda J (concavo in ≥ 2
+      // derivazioni, mai orizzontale) il pattern è benigno anche con J ≥ 2 mm o sede inferiore (Tikkanen 2011; ESC 2022 VA)
+      const asc = ((d.autoSTShape || {}).concavo || []).length >= 2 && !((d.autoSTShape || {}).convesso || []).length && !p.stOrizzontale;
+      if (asc) alto.length = 0;
       F.add(CAT.RIPOL, 'rp', 'Pattern di ripolarizzazione precoce' + (alto.length ? ' con caratteristiche ad alto rischio' : ''), alto.length ? LIV.MOD : LIV.NORM,
         (F.list.some(f => f.tag === 'omi') ? ['Criteri di STEMI/OMI presenti: la ripolarizzazione precoce NON spiega lo STE e non declassa l\'occlusione (vedi scheda Infarto).'] : []).concat(d.autoER ? ['Onda J riconosciuta dalla lettura automatica in ' + d.autoER.join(', ') + '.'] : []).concat(['Elevazione del punto J ≥ 1 mm con notch o slurring terminale del QRS in ≥ 2 derivazioni inferiori e/o laterali contigue (esclude V1–V3).',
           alto.length ? 'Caratteristiche associate a maggior rischio aritmico: ' + alto.join(', ') + '.' : 'ST ascendente: variante comune, generalmente benigna.',

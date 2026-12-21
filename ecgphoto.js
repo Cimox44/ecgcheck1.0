@@ -1298,6 +1298,7 @@
     const rx = resolveGrid(gxx, hint), ry = resolveGrid(gyy, rx ? rx.mm : hint);
     if (!rx || !ry) return fail('Passo della griglia non misurabile: avvicinati o migliora la messa a fuoco.');
     let pxmmX = refinePeriod(gxx, rx.mm), pxmmY = refinePeriod(gyy, ry.mm);
+    if (opts._pxX) pxmmX = opts._pxX; // 1.8.0: passo orizzontale rimisurato sulle linee raddrizzate (vedi gridStepX)
     // 1.7.0 – SCREENSHOT con griglia azzurra/grigia/verde (caso 22): pixel quadrati (nessuna prospettiva) → un solo
     // passo per i due assi, scelto con il «pettine a contrasto» su entrambe le autocorrelazioni. Prima il passo
     // verticale veniva letto 10,7 px/mm invece di 8,5 (impulso di taratura «7,5 mm», ampiezze e ST ridotti del 20%) e
@@ -1451,11 +1452,16 @@
           TR.setRows(Q, ys6); pl = TR.pulses6(Q, ys6); rw = analyseRows(TR.inkMask(Q), ys6, true, true);
           rw.forEach(r => { const i = ys6.indexOf(r.y); r.pulseL = i >= 0 ? pl.L[i] : null; r.pulseR = i >= 0 ? pl.R[i] : null; r.pulseRU = r.pulseLI = null; });
         }
-        clean = { Q, rows: rw, ok: regular6(rw), nL: pl ? pl.nL : 0, nR: pl ? pl.nR : 0 };
+        const sx = TR.gridStepX(Q);
+        clean = { Q, sx, rows: rw, ok: regular6(rw), nL: pl ? pl.nL : 0, nR: pl ? pl.nR : 0 };
         if (opts.debug) console.log('righe sull\'inchiostro pulito', rw.map(r => Math.round(r.y)).join(','), clean.ok, 'impulsi', clean.nL, clean.nR);
       } catch (e) { clean = null; if (opts.debug) console.log('ecgtrace.prepare', e && e.stack); }
     };
     cleanRows();
+    // 1.8.0 (caso 14 a 2215 px: linee verticali oblique per la prospettiva → passo orizzontale letto 6,67 px/mm invece di 7,4: FC 64
+    // invece di 72, PR e QRS lunghi): se il passo misurato sulle linee raddrizzate differisce di > 2% si rilegge con quello
+    if (opts.debug && clean && clean.sx) console.log('passo orizzontale sulla griglia raddrizzata', clean.sx.m.toFixed(3), 'invece di', pxmm.toFixed(3), 'forza', clean.sx.v.toFixed(2));
+    if (!opts._pxX && clean && clean.ok && clean.sx && clean.sx.v > 0.8 && Math.abs(clean.sx.m / pxmm - 1) > 0.02) return analyzePhotoOnce(img0, Object.assign({}, opts, { _pxX: clean.sx.m }));
     // percorso rapido: righe e impulsi leggibili sull'inchiostro pulito → si usa solo il nuovo tracciatore; il percorso della
     // 1.7.x si esegue (dall'inizio, con _noQuick) solo se la lettura risultante non è coerente
     const quick = !opts._noQuick && !!clean && clean.ok && clean.nL >= 3 && clean.nL > clean.nR && opts.flip !== true;
@@ -1503,7 +1509,7 @@
       // 1.4.1 (sicurezza): il guadagno si cambia rispetto a quello impostato solo con un impulso riconosciuto in
       // ≥ 2 righe e altezza entro ±10% di 5/20 mm; un falso «impulso» su uno screenshot senza taratura
       // (4,6 mm) portava il guadagno a 5 mm/mV → ampiezze raddoppiate, falsa IVS (segnalazione 17/11)
-      const sure = g === gainSet || (hs.length >= 2 && Math.abs(pulseMm - g) / g < 0.10);
+      const sure = g === gainSet || (!(clean && clean.ok && clean.nL < 3) && hs.length >= 2 && Math.abs(pulseMm - g) / g < 0.10);
       if (Math.abs(pulseMm - g) / g < 0.18 && sure) { if (g !== gainSet) warnings.push('Impulso di taratura di ' + pulseMm.toFixed(1) + ' mm: guadagno impostato a ' + g + ' mm/mV.'); gain = g; }
       else if (Math.abs(pulseMm - g) / g < 0.18) warnings.push('Possibile impulso di taratura di ' + pulseMm.toFixed(1) + ' mm (' + g + ' mm/mV?) non confermato: mantenuto il guadagno impostato di ' + gainSet + ' mm/mV. Se il tracciato è registrato a ' + g + ' mm/mV impostalo nella scheda ECG.');
       else warnings.push('Impulso di taratura di ' + pulseMm.toFixed(1) + ' mm (atteso 10 mm): calibrazione o foto non frontale da verificare.');

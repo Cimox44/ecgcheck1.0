@@ -234,6 +234,11 @@
     // proposto solo come elemento della diagnosi differenziale di uno STE (≥ 1 mm in ≥ 2 derivazioni): senza STE il PR
     // sottoslivellato letto dalla foto (−0,5…−0,7 mm) non è distinguibile dal rumore di misura (caso 5: IVS senza STE)
     const steN = LEADS.filter(k => k !== 'aVR' && A.leads[k] && !A.leads[k].unrel && stEsclusi.indexOf(k) < 0 && A.leads[k].st != null && A.leads[k].st >= 1).length;
+    // 1.8.0 (caso 1 a 2324 px: PR −0,4…−0,6 mm in 6 derivazioni e +0,44 in aVR, escluso perché II e aVF erano a −0,42 e −0,48): il
+    // PR sottoslivellato vero è un VETTORE coerente → bastano −0,4 mm in ≥ 5 derivazioni (≥ 1 periferica, ≥ 3 precordiali) se
+    // aVR è specularmente ≥ +0,4 mm
+    const dep4 = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => prd[k] != null && prd[k] <= -0.4 && prd[k] >= -2.5 && !(A.leads[k] && A.leads[k].unrel));
+    if (dep4.length >= 5 && dep4.some(k => /^(I|II|aVF)$/.test(k)) && dep4.filter(k => /^V/.test(k)).length >= 3 && prd.aVR != null && prd.aVR >= 0.4) dep4.forEach(k => { if (dep.indexOf(k) < 0) dep.push(k); });
     if (prOkDep && steN >= 2 && dep.length >= 3 && dep.some(k => /^(I|II|aVF)$/.test(k)) && dep.some(k => /^V/.test(k))) {
       set('pattern.prDep', true); data.autoPRDep = dep; lowConf['pattern.prDep'] = 'proposto dalla lettura automatica: PR sottoslivellato rispetto al TP in ' + dep.map(k => k + ' ' + r1(prd[k])).join(', ') + ' mm – verifica';
       if (prd.aVR != null && prd.aVR >= 0.5 && prd.aVR <= 2.5) { set('pattern.prAVR', true); lowConf['pattern.prAVR'] = 'proposto dalla lettura automatica: PR sopraslivellato in aVR +' + r1(prd.aVR) + ' mm – verifica'; }
@@ -242,7 +247,9 @@
       const M = A.machine || {}, G = A.glob || {}, R0 = A.rhythm;
       // 1.5.8 (caso 17 a 1800 px: FA letta come «ritmo sinusale + BAV I, PR 330»): «P» con PR > 300 ms su RR
       // irregolarmente irregolari = onde f/artefatti scambiati per P → si valuta come ritmo senza P
-      const pSpur = R0 && R0.pPresenti && R0.pr > 300 && afLike(Object.assign({}, R0, { pPresenti: false }));
+      // 1.8.0 (caso 17: con la traccia fedele le onde f prima del QRS danno «P» in 6 battiti su 8 ma a distanza variabile, 44 ms):
+      // con RR da FA, «P» con PR o picco che oscillano di ≥ 35 ms non sono P sinusali
+      const pSpur = R0 && R0.pPresenti && (R0.pr > 300 || Math.max(R0.prSpread || 0, R0.pkSpread || 0) >= 35) && afLike(Object.assign({}, R0, { pPresenti: false }));
       const R = pSpur ? Object.assign({}, R0, { pPresenti: false, pr: null }) : R0;
       if (pSpur) data.pSpurie = Math.round(R0.pr); else delete data.pSpurie;
       const pick = (m, g) => m != null ? m : (g != null ? Math.round(g) : null);

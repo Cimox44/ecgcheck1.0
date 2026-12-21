@@ -607,7 +607,12 @@
     beats.forEach((b, i) => {
       const pv = beats[i - 1];
       // il tratto TP di riferimento (250–230 ms prima del QRS) non deve cadere sulla T precedente (FC alte): PR rispetto al TP non valutabile
-      if (pv && pv.tEnd != null && pv.tEnd + 15 > b.on - 135) { b.prDep = null; b.stTP = null; }
+      if (pv && pv.tEnd != null && pv.tEnd + 15 > b.on - 135) {
+        // 1.8.0 (caso 1, QT 456 ms a 80/min): il TP si cerca nel tratto che resta tra la fine della T (+ 16 ms) e l'inizio della P
+        // (216 ms prima del QRS), se è lungo ≥ 16 ms; altrimenti il PR rispetto al TP non è valutabile
+        const oB = b.onB != null ? b.onB : b.on, a = Math.ceil(pv.tEnd) + 8, z = oB - 108;
+        if (z - a >= 8) { const tpL = median(sig.slice(a, z)), jq = b.jt != null ? b.jt : b.off; b.prDep = b.base - tpL; b.stTP = sig[jq] - tpL; } else { b.prDep = null; b.stTP = null; }
+      }
       if (pv && pv.tEnd != null) { const a = Math.round(pv.tEnd) + 20, z = b.on - 110; if (z - a >= 30) b.tpDrop = median(sig.slice(a, a + 15)) - median(sig.slice(z - 15, z)); }
     });
     const good = beats.filter(b => b.complete);
@@ -690,7 +695,8 @@
       if (lo >= hi) return;
       // 1.8.0 (caso 21, FC 95: PR «330 ms» invece di 121): a FC elevate la finestra comincia sulla branca discendente della T,
       // che all'inizio della finestra supera la P → la ricerca parte dalla fine della T (minimo nei primi 160 ms)
-      { let m = lo; for (let k = lo; k <= Math.min(hi - 25, lo + 80); k++) if (sig[k] < sig[m]) m = k; let up = false; for (let k = lo; k < m; k++) if (sig[k] > sig[lo] + 0.15) { up = true; break; } if (!up && sig[lo] - sig[m] > 0.3) lo = m; }
+      // (primo minimo: la discesa finisce appena il segnale risale di 0,15 mm, prima della P)
+      { let m = lo; for (let k = lo; k <= Math.min(hi - 25, lo + 80); k++) { if (sig[k] < sig[m]) m = k; else if (sig[k] - sig[m] > 0.15) break; } if (sig[lo] - sig[m] > 0.3) lo = m; }
       // 1.3.1: linea di base anche dal tratto TP (prima della P): la base "PR" subito prima del QRS può
       // cadere sulla coda della P e ridurne l'ampiezza (P piccole negli screenshot a bassa risoluzione)
       const tp = b.on - 125 > 5 ? median(sig.slice(Math.max(0, b.on - 135), b.on - 115)) : null;
@@ -698,7 +704,10 @@
       let pi = lo, pv = -Infinity;
       for (let k = lo; k <= hi; k++) { const v = sig[k] - base; if (v > pv) { pv = v; pi = k; } }
       if (pv < 0.4 && !(tp !== null && pv >= 0.3)) { ps.push(null); return; }
-      let st = pi; while (st > lo && sig[st] - base > pv * 0.2) st--;
+      // 1.8.0: inizio della P riferito al livello che la PRECEDE (minimo tra la fine della T e il picco della P): con PR
+      // sottoslivellato o TP inclinato il riferimento sul PR non veniva mai raggiunto e il PR era sovrastimato (caso 21)
+      let b0P = sig[pi]; for (let k = lo; k < pi; k++) if (sig[k] < b0P) b0P = sig[k]; if (sig[pi] - b0P < 0.3) b0P = base;
+      let st = pi; while (st > lo && sig[st] - b0P > (sig[pi] - b0P) * 0.2) st--;
       let en = pi; while (en < b.on && sig[en] - base > pv * 0.2) en++;
       // se l'inizio della P non è definibile (linea di base rumorosa, immagini a bassa risoluzione) il PR si
       // stima dal picco della P (+ 50 ms, metà della durata tipica)

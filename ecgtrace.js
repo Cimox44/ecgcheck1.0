@@ -189,31 +189,55 @@
   function pulses6(Q, ys) {
     const { W, H, R, mm, dark, ya, yb } = Q, nrm = v => v >= dark * 0.6 ? 1 : v / (dark * 0.6);
     const at = (x, y) => x >= 0 && x < W && y >= ya && y <= yb ? nrm(R[Math.round(y) * W + Math.round(x)]) : 0; void H;
-    const one = (yB, right) => {
-      const dir = right ? -1 : 1, xa = right ? W - mm * 42 : 0, xb = right ? W : mm * 42; let best = null; const st = Math.max(1, mm / 6);
-      for (const h of [10, 5, 20]) {
-        for (let dy = -2.4; dy <= 2.4; dy += 0.4) {
+    // punteggio della forma in ogni ascissa di ogni riga (massimo sullo scarto verticale ± 2,4 mm)
+    const st = Math.max(1, mm / 5), nX = Math.floor(mm * 40 / st), xa = right => right ? W - mm * 46 : 0;
+    const shape = (yB, right, h) => {
+      const dir = right ? -1 : 1, out = new Array(nX).fill(null), sx = right ? -1 : 1;
+      for (let j = 0; j < nX; j++) {
+        const x = xa(right) + j * st; let best = null;
+        for (let dy = -2.4; dy <= 2.41; dy += 0.4) {
           const y0 = yB + dy * mm, yT = y0 - dir * h * mm; if (yT < ya || yT > yb) continue;
-          for (let x = xa; x + mm * 5 < xb; x += st) {
-            let P = 0, n = 0; for (let k = 0.4; k <= 4.6; k += 0.3) { P += Math.max(at(x + k * mm, yT), at(x + k * mm, yT - 1), at(x + k * mm, yT + 1)); n++; } P /= n; if (P < 0.55) continue;
-            const side = xs => { let s = 0, m = 0; for (let t = 0.8; t <= h - 0.8; t += 0.4) { const y = y0 - dir * t * mm; let v = 0; for (let e = -0.45; e <= 0.45; e += 0.15) v = Math.max(v, at(xs + e * mm, y)); s += v; m++; } return s / m; };
-            const V1 = side(x), V2 = side(x + mm * 5); if (V1 < 0.2 || V2 < 0.2) continue;
-            let E = 0, m = 0; for (let t = 1.2; t <= h - 1.2; t += 0.7) for (let k = 1.2; k <= 3.8; k += 0.5) { E += at(x + k * mm, y0 - dir * t * mm); m++; } E /= m;
-            // il segnale comincia (o finisce, se capovolta) dopo l'impulso: linea di base subito oltre il lato interno
-            const sx = right ? -1 : 1, x2 = right ? x : x + mm * 5; let B = 0, q = 0; for (let k = 0.6; k <= 2.4; k += 0.3) { let v = 0; for (let e = -1.2; e <= 1.2; e += 0.2) v = Math.max(v, at(x2 + sx * k * mm, y0 + e * mm)); B += v; q++; } B /= q;
-            const sc = P + 0.8 * Math.min(V1, V2) + 0.3 * Math.max(V1, V2) - 2.5 * E + 0.3 * B - 0.04 * Math.abs(dy) - (h === 10 ? 0 : 0.25);
-            if (sc > 1.15 && (!best || sc > best.score)) best = { score: sc, xStart: x, xEnd: x + mm * 5, h: h * mm, base: y0, len: mm * 5, P, V1, V2, E, ok: true };
-          }
+          let P = 0, n = 0; for (let k = 0.4; k <= 4.6; k += 0.35) { P += Math.max(at(x + k * mm, yT), at(x + k * mm, yT - 1), at(x + k * mm, yT + 1)); n++; } P /= n; if (P < 0.3) continue;
+          const side = xs => { let s = 0, m = 0; for (let t = 0.8; t <= h - 0.8; t += 0.5) { const y = y0 - dir * t * mm; let v = 0; for (let e = -0.45; e <= 0.45; e += 0.15) v = Math.max(v, at(xs + e * mm, y)); s += v; m++; } return s / m; };
+          const V1 = side(x), V2 = side(x + mm * 5);
+          let E = 0, m = 0; for (let t = 1.2; t <= h - 1.2; t += 0.7) for (let k = 1.2; k <= 3.8; k += 0.5) { E += at(x + k * mm, y0 - dir * t * mm); m++; } E /= m;
+          // il segnale comincia (o finisce, se capovolta) dopo l'impulso: linea di base subito oltre il lato interno
+          const x2 = right ? x : x + mm * 5; let B = 0, q = 0; for (let k = 0.6; k <= 2.4; k += 0.3) { let v = 0; for (let e = -1.2; e <= 1.2; e += 0.2) v = Math.max(v, at(x2 + sx * k * mm, y0 + e * mm)); B += v; q++; } B /= q;
+          const sc = P + 0.8 * Math.min(V1, V2) + 0.3 * Math.max(V1, V2) - 2.5 * E + 0.3 * B - 0.04 * Math.abs(dy);
+          if (!best || sc > best.score) best = { score: sc, xStart: x, xEnd: x + mm * 5, h: h * mm, base: y0, len: mm * 5, ok: true };
+        }
+        out[j] = best;
+      }
+      return out;
+    };
+    // gli impulsi delle 6 righe sono allineati (retta x = a + b·y, ± 0,8 mm): punteggio congiunto, molto più robusto della
+    // singola riga quando la linea dell'impulso è chiara
+    const ym = (ys[0] + ys[ys.length - 1]) / 2, joint = right => {
+      let best = null;
+      for (const h of [10, 5, 20]) {
+        const M = ys.map(y => shape(y, right, h)), tol = Math.max(1, Math.round(mm * 0.8 / st));
+        for (let b = -0.08; b <= 0.081; b += 0.01) for (let j = 0; j < nX; j += 1) {
+          let s = 0; const pk = []; M.forEach((o, i) => { const c = Math.round(j + b * (ys[i] - ym) / st); let q = null; for (let k = c - tol; k <= c + tol; k++) if (k >= 0 && k < nX && o[k] && (!q || o[k].score > q.score)) q = o[k]; const v = q ? Math.max(-0.2, q.score) : -0.2; s += Math.min(1.8, v); pk.push(q); });
+          s = s / ys.length - (h === 10 ? 0 : 0.2); if (!best || s > best.s) best = { s, pk, h, n: pk.filter(p => p && p.score > 0.9).length };
         }
       }
       return best;
     };
-    const L = ys.map(y => one(y, false)), Rr = ys.map(y => one(y, true));
-    // coerenza: impulsi allineati (retta x = a + b·y) entro 3 mm
-    const coh = a => { const v = a.map((p, i) => p && [ys[i], p.xStart, i]).filter(Boolean); if (v.length < 3) return { n: 0, s: 0 }; let bi = null; for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) { const b = (v[j][1] - v[i][1]) / (v[j][0] - v[i][0]); if (Math.abs(b) > 0.12) continue; const ok = v.filter(q => Math.abs(q[1] - v[i][1] - b * (q[0] - v[i][0])) < mm * 2.5); const s = ok.reduce((t, q) => t + a[q[2]].score, 0); if (!bi || s > bi.s) bi = { s, n: ok.length, ok: new Set(ok.map(q => q[2])) }; } if (!bi) return { n: 0, s: 0 }; a.forEach((p, i) => { if (p && !bi.ok.has(i)) a[i] = null; }); return bi; };
-    const cL = coh(L), cR = coh(Rr); if (cL.n < 3) L.fill(null); if (cR.n < 3) Rr.fill(null);
-    if (DBG) console.log('  impulsi (forma): diritti a sinistra', cL.n, cL.s.toFixed(1), L.map(p => p ? Math.round(p.xStart) + '/' + p.score.toFixed(2) : '-').join(' '), '· rovesciati a destra', cR.n, cR.s.toFixed(1));
-    return { L, R: Rr, nL: cL.n, nR: cR.n, sL: cL.s, sR: cR.s };
+    const jL = joint(false), jR = joint(true), okL = jL && jL.s >= 0.85 && jL.n >= 3, okR = jR && jR.s >= 0.85 && jR.n >= 3;
+    const L = ys.map((y, i) => okL && jL.pk[i] && jL.pk[i].score > 0.6 ? jL.pk[i] : null), Rr = ys.map((y, i) => okR && (!okL || jR.s > jL.s) && jR.pk[i] && jR.pk[i].score > 0.6 ? jR.pk[i] : null);
+    if (DBG) console.log('  impulsi (forma): diritti a sinistra', jL && jL.s.toFixed(2), jL && jL.h, L.map(p => p ? Math.round(p.xStart) + '/' + p.score.toFixed(2) : '-').join(' '), '· rovesciati a destra', jR && jR.s.toFixed(2));
+    return { L, R: Rr, nL: L.filter(Boolean).length, nR: Rr.filter(Boolean).length, sL: jL ? jL.s : 0, sR: jR ? jR.s : 0 };
+  }
+  // passo orizzontale della griglia (px/mm) misurato sulle linee verticali raddrizzate: autocorrelazione del profilo a 5 e 10 mm
+  function gridStepX(Q) {
+    const { W, vv, mm, ya, yb } = Q, a = Math.round(W * 0.06), b = Math.round(W * 0.94), n = b - a, p = new Float32Array(n);
+    for (let y = ya; y <= yb; y += 3) { const o = y * W + a; for (let k = 0; k < n; k++) p[k] += vv[o + k]; }
+    let acc = 0, c = 0; const r = Math.round(mm * 2.5), q = new Float32Array(n); for (let k = -r; k < n + r; k++) { if (k + r < n && k + r >= 0) { acc += p[k + r]; c++; } if (k - r - 1 >= 0 && k - r - 1 < n) { acc -= p[k - r - 1]; c--; } if (k >= 0 && k < n) q[k] = p[k] - acc / Math.max(1, c); }
+    let e0 = 0; for (let k = 0; k < n; k++) e0 += q[k] * q[k]; if (!(e0 > 0)) return null;
+    const ac = l => { const i = Math.floor(l), f = l - i; let s = 0, t = 0; for (let k = 0; k + i + 1 < n; k++) { s += q[k] * q[k + i]; t += q[k] * q[k + i + 1]; } return (s * (1 - f) + t * f) / e0; };
+    let best = null; for (let m = mm * 0.84; m <= mm * 1.18; m += mm * 0.004) { const v = ac(5 * m) + 0.7 * ac(10 * m) + 0.5 * ac(15 * m); if (!best || v > best.v) best = { v, m }; }
+    for (let m = best.m * 0.996; m <= best.m * 1.004; m += best.m * 0.0005) { const v = ac(5 * m) + 0.7 * ac(10 * m) + 0.5 * ac(15 * m); if (v > best.v) best = { v, m }; }
+    return best;
   }
 
   /* 2) TRATTI RIPIDI: integrale lungo segmenti quasi verticali (lunghezza 1,3 o 3,6 mm) dell'inchiostro residuo; le righe della
@@ -529,5 +553,5 @@
     }
     return { cols, pts, th: thick, x0: p.x0, x1: p.x1 };
   }
-  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, setRows, inkMask, rows6, pulses6, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
+  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, setRows, inkMask, rows6, pulses6, gridStepX, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
 })(typeof window !== 'undefined' ? window : this);
