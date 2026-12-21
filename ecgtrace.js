@@ -322,6 +322,9 @@
     return { yi, yo, cost: bestV, x0: xS + Math.max(0, k), x1: xS + bestX, ya, yb };
   }
 
+  // tratto verticale in eccesso di un percorso rispetto a 2 × (R + S): zig-zag tra due branche vicine
+  function excess(p, y0, xa, xb, mm) { let u = 0, d = 0, tv = 0; for (let x = xa; x <= xb; x++) if (p.yo[x] >= 0) { const a = Math.min(p.yi[x], p.yo[x]), b = Math.max(p.yi[x], p.yo[x]); u = Math.max(u, y0 - a); d = Math.max(d, b - y0); tv += b - a; } return { ex: Math.max(0, tv - 2.1 * (u + d) - 4 * mm), tv }; }
+
   /* 4) COSTI: orizzontale (cH) e verticale (cV) dall'inchiostro non ancora attribuito */
   function levels(Q, D, D2, mm, rowsY) {
     const { W, H } = Q;
@@ -434,9 +437,9 @@
     const F = { W: w, H: h, ya: 0, yb: h - 1, R: new Float32Array(N), D: new Float32Array(N), D2: new Float32Array(N), G, C: new Uint8Array(N), Z, P, w: Math.max(1, Math.round(mm * 0.25)), cH: new Float32Array(N), cV: new Float32Array(N), tg: B.tg || 0 };
     let best = null; const tots = [];
     // partenze: libera (0), prima solo le R (1) o solo le S (2) di ogni riga – la soluzione congiunta parte così da attribuzioni
-    // diverse dell'inchiostro sovrapposto e non resta bloccata sulla prima
-    orders.forEach(([order, init], oi) => {
-      const pp = rowsY.map(() => null); let tot = 0;
+    // diverse dell'inchiostro sovrapposto e non resta bloccata sulla prima; seed = percorsi di partenza (quelli del battito medio)
+    orders.forEach(([order, init, seed], oi) => {
+      const pp = seed ? seed.slice() : rowsY.map(() => null); let tot = 0;
       for (let sw = 0; sw < sweeps; sw++) {
         tot = 0; let ch = false;
         for (const i of order) {
@@ -452,7 +455,9 @@
         }
         if (!ch && sw > (init ? 1 : 0)) break;
       }
-      tots.push(Math.round(tot)); if (!best || tot < best.tot - 1) best = { pp, tot, oi };
+      // costo del tratto in eccesso (percorso due volte o a zig-zag): vale quanto l'inchiostro che ha «guadagnato»
+      let ex = 0, pen = 0; pp.forEach((p, i) => { if (!p) return; const e = excess(p, rowsY[i], 1, w - 2, mm); ex += e.ex; if (e.tv > 0 && p.cost < 0) pen += e.ex * Math.min(1, -p.cost / e.tv) * 1.2; });
+      tots.push(Math.round(tot)); if (!best || tot + pen < best.tot + best.pen - 1) best = { pp, tot, oi, ex, pen };
     });
     best.tots = tots; return best;
   }
@@ -515,7 +520,9 @@
           tpl = tplP.pp.map(p => { if (!p) return null; const m = new Uint8Array(bw * bh); for (let x = 1; x < bw - 1; x++) { if (p.yo[x] < 0 || !win[x]) continue; const y0 = Math.min(p.yi[x], p.yo[x]), y1 = Math.max(p.yi[x], p.yo[x]); if (y1 - y0 < 2) continue; for (let y = y0; y <= y1; y++) for (let k = -c; k <= c; k++) { const xx = x + dx + k; if (xx >= 0 && xx < bw) m[y * bw + xx] = 1; } } return m; });
         }
         const ends = RU.map((r, i) => [paths[i].yo[xa + 1] - ya, paths[i].yi[b + hw - 1] - ya]);
-        const s = solveBox(BB, yB, lims, act, ends, P, mm, gi >= 0 ? [[od, 0]] : [[od, 0], [orders[1], 0], [od, 1]], gi >= 0 ? 2 : 4, tpl);
+        // partenza dai percorsi del battito medio (spostati): S e R affiancate a 1–3 px restano attribuite come nel modello
+        const seed = gi >= 0 ? tplP.pp.map((p, i) => { if (!p || !act[i]) return null; const dx = sh[gi], a = new Int16Array(bw).fill(-1), z = new Int16Array(bw).fill(-1); for (let x = 0; x < bw; x++) { const xs = x - dx; if (xs >= 0 && xs < bw) { a[x] = p.yi[xs]; z[x] = p.yo[xs]; } } return { yi: a, yo: z, cost: 0, x0: Math.max(0, p.x0 + dx), x1: Math.min(bw - 1, p.x1 + dx) }; }) : null;
+        const s = solveBox(BB, yB, lims, act, ends, P, mm, gi >= 0 ? [[od, 0], [od, 0, seed]] : [[od, 0], [orders[1], 0], [od, 1]], gi >= 0 ? 2 : 4, tpl);
         s.pp.forEach((p, i) => { if (!p) return; for (let x = 1; x < bw - 1; x++) if (p.yo[x] >= 0) { paths[i].yi[xa + x] = p.yi[x] + ya; paths[i].yo[xa + x] = p.yo[x] + ya; } });
       });
       info.push({ n: bts.length, tpl: nT });
