@@ -7,7 +7,7 @@
 const path = require('path'), vm = require('vm'), fs = require('fs');
 const ctx = { console, Math, Date, JSON, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array, Uint16Array, Int16Array, Uint32Array, Array, Object, Set, Map, Number, String, isFinite, isNaN, parseFloat, parseInt, Infinity, NaN, RegExp, Error, Promise };
 ctx.window = ctx; vm.createContext(ctx);
-['ecgpdf.js', 'ecgphoto.js', 'autoread.js', 'culprit.js', 'criteria.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }));
+['ecgpdf.js', 'ecgtrace.js', 'ecgphoto.js', 'autoread.js', 'culprit.js', 'criteria.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }));
 const P = ctx.ECGPhoto, AU = ctx.ECGAuto, C = ctx.ECGCriteria;
 
 const PX = 8; // px/mm

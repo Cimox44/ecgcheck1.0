@@ -1479,6 +1479,11 @@
       else warnings.push('Impulso di taratura di ' + pulseMm.toFixed(1) + ' mm (atteso 10 mm): calibrazione o foto non frontale da verificare.');
     } else warnings.push('Impulso di taratura non trovato: calibrazione solo dalla griglia.');
 
+    // 1.8.0: la parte finale (derivazioni, misure, qualità) si esegue sulla traccia della 1.7.x e su quella del nuovo tracciatore
+    // consapevole della griglia (ecgtrace.js); resta la lettura più coerente (readScore)
+    const warn0 = warnings.slice();
+    const finish = (rows, pulses, rect, traceInfo) => {
+    const warnings = warn0.slice();
     // 8) profilo e derivazioni
     let prof = PROFILES[profKey];
     if (profKey === 'auto') {
@@ -2037,12 +2042,47 @@
       calMethod: (digital ? 'griglia ' + GRID + ' (immagine digitale/screenshot' + (pulseRight ? ', taratura a fine riga' : '') + ')' : 'griglia della foto') + ' – ' + pxO.toFixed(2) + ' px/mm' + (pulseMm ? ' + impulso ' + pulseMm.toFixed(1) + ' mm' : ''),
       digital, gridColor: GRID, upscale: upK, gridDark, pxOrig: pxO, jGlob: jGlobL,
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
-      leads, rhythm, glob, overlay, warnings, leadsUnreliable, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
+      leads, rhythm, glob, overlay, warnings, leadsUnreliable, trace: traceInfo, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
       decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
       debug: opts.debug ? { dc: dc && dc.tracks, dm: opts.debug === 2 ? dm : undefined, W: outW, H: outH, rows: rows.map(r => ({ y: r.y, th: r.th, pts: r.pts.filter((p, i) => i % 2 === 0) })), pulses: pulses.map(o => o.p), segs, dkThr: dk.thr, pulsesL, pulsesR, ori } : undefined
     };
 
+    };
+    const resA = finish(rows, pulses, rect, null);
+    const TR = root.ECGTrace;
+    if (!TR || opts.trace === false || GRID !== 'rosa' || rows.length !== 6 || !resA.ok || !/6×2/.test(resA.profile) || pulseRight) return resA;
+    let resB = null;
+    try {
+      const pE = pulses.filter(o => o.p).map(o => o.p.xEnd), sx = pE.length ? median(pE) + pxmm * 1.2 : median(rows.map(r => Math.max(r.xStart, r.ext.x0))) + pxmm * 0.5;
+      const xsOf = i => { const p = pulses[i] && pulses[i].p; return p && Math.abs(p.xEnd + pxmm * 1.2 - sx) < pxmm * 8 ? p.xEnd + pxmm * 1.2 : sx; };
+      const half = 5 * speed * pxmm;
+      const T = TR.trace(rect, pxmm, rows.map((r, i) => ({ y: r.y, xS: xsOf(i) - pxmm * 0.8, xE: Math.min(outW - 4, Math.max(r.ext.x1 + pxmm, xsOf(i) + 2 * half)) })), [sx, sx + half]);
+      const nr = rows.map((r, i) => { const q = TR.toPoints(T, i); return Object.assign({}, r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(outW), xStart: T.Q.toU(r.xStart, r.y) }); });
+      const np = pulses.map((o, i) => ({ r: nr[i], p: o.p ? Object.assign({}, o.p, { xStart: T.Q.toU(o.p.xStart, rows[i].y), xEnd: T.Q.toU(o.p.xEnd, rows[i].y) }) : o.p }));
+      resB = finish(nr, np, T.Q.rect, { metodo: 'griglia', ms: T.ms, battiti: T.info.map(q => q.n + '/' + q.tpl) });
+    } catch (e) { if (opts.debug) console.log('ecgtrace', e && e.stack); }
+    if (!resB || !resB.ok) return resA;
+    const sA = readScore(resA), sB = readScore(resB);
+    if (opts.debug) console.log('confronto tracce', JSON.stringify(sA), JSON.stringify(sB));
+    const out = (opts.trace === 'force' || sB.v >= sA.v) ? resB : resA;
+    out.traceInfo = Object.assign({ usata: out === resB ? 'nuova' : 'precedente', punti: [sA.v, sB.v] }, resB.trace);
+    out.ms = Date.now() - t0;
+    return out;
+
     function fail(msg) { return { ok: false, source: 'foto', quality: { score: 0, level: 'insufficiente', items: [] }, warnings: [msg], leads: {}, overlay: [], machine: {}, textLines: [], glob: {}, rhythm: null, ms: Date.now() - t0 }; }
+  }
+  /* 1.8.0 – COERENZA DI UNA LETTURA (scelta tra la traccia della 1.7.x e quella del nuovo tracciatore): derivazioni senza battiti
+     persi, ampiezze ripetibili tra i battiti, ST leggibile, identità di Einthoven/Goldberger */
+  function readScore(r) {
+    const Ls = Object.values(r.leads || {}); let v = 0, unr = 0, lim = 0, st = 0, sp = 0;
+    Ls.forEach(L => {
+      if (L.unrel) { unr++; return; }
+      if (L.rLim || L.rVar) lim++; if (L.sLim || L.sVar) lim++;
+      if (!L.stLim && L.st != null) st++;
+      const bb = L.beats.filter(b => b.complete); if (bb.length >= 3) { const c = q => { const a = bb.map(b => b[q]).filter(x => x != null); const m = median(a); return median(a.map(x => Math.abs(x - m))) / Math.max(2, Math.abs(m)); }; sp += Math.min(1, c('R') + c('S')); }
+    });
+    v = Ls.length * 2 - unr * 4 - lim * 1.2 + st - sp * 2 - (r.leadsUnreliable ? 12 : 0);
+    return { v: Math.round(v * 10) / 10, unr, lim, st, sp: Math.round(sp * 100) / 100, ko: r.leadsUnreliable ? 1 : 0 };
   }
   /* 1.5.8 – PROFILO SBAGLIATO (caso 18: profilo fisso «ELI 280 6×2» con uno screenshot 3×4 → «trovate 3 righe su 6 –
      lettura non affidabile»). Se con il profilo impostato le righe trovate non bastano, le derivazioni non sono
