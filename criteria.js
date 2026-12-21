@@ -8,10 +8,10 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.7',
-    criteriaVersion: '2026.12.15g',
-    lastReview: '2026-12-14',
-    nextReview: '2026-12-21',
+    version: '1.8.0',
+    criteriaVersion: '2026.12.21a',
+    lastReview: '2026-12-21',
+    nextReview: '2026-12-28',
     riferimenti: [
       'Surawicz B et al. AHA/ACCF/HRS Recommendations Part III: intraventricular conduction disturbances. Circulation 2009;119:e235-e240 (BBDx, EAS, blocco bifascicolare, ritardo aspecifico QRS > 110 ms)',
       'Glikson M et al. 2021 ESC Guidelines on cardiac pacing and cardiac resynchronization therapy. Eur Heart J 2021;42:3427-3520 (blocco bifascicolare, sincope)',
@@ -32,7 +32,11 @@
       'Hyperacute T wave in the early diagnosis of AMI. Ann Emerg Med 2023;82:194-202, doi:10.1016/j.annemergmed.2022.12.003 (la sola ampiezza della T non è diagnostica)',
       'Rautaharju PM et al. AHA/ACCF/HRS Recommendations Part IV: ST segment, T and U waves, QT. Circulation 2009;119:e241-e250',
       'Mills NL, Newby LK, Zaman S et al. Fifth Universal Definition of Myocardial Infarction (2026). ESC/ACC/AHA/WHF. Eur Heart J 2026;47:5911-5958 (online 28/08/2026), doi:10.1093/eurheartj/ehag101',
-      'Thygesen K et al. Fourth Universal Definition of Myocardial Infarction (2018). Eur Heart J 2019;40:237-269 (soglie ECG di STE utilizzate dal motore)',
+      'Thygesen K et al. Fourth Universal Definition of Myocardial Infarction (2018). Eur Heart J 2019;40:237-269 (soglie ECG di STE, invariate nella V UDMI 2026)',
+      'Argula RG et al. Correlation between 12-lead ECG QRS voltage abnormalities and pericardial tamponade in malignant effusion. Clin Cardiol 2015;38:139-144, doi:10.1002/clc.22370 (bassi voltaggi: sens. 56%, spec. 74%)',
+      'Ellenbroek DFJ et al. Diagnostic accuracy of echocardiography for tamponade after cardiac surgery. Eur J Cardiothorac Surg 2022;62:ezab468 (prime 24 h: sens. 37%, spec. 92%)',
+      'Tavares CAM et al. Usefulness of ECG criteria to rule out LVH in older individuals with true LBBB. BMC Cardiovasc Disord 2021, doi:10.1186/s12872-021-02332-8 (nessun criterio con VPN > 80%: con BBS l\'IVS si valuta con l\'ecocardiogramma)',
+      'Stenhede E et al. Digitizing Paper ECGs at Scale. arXiv 2510.19590; Karbasi R et al. Deep Learning-Based Digitization of Overlapping ECG Images. arXiv 2506.10617 (tracce sovrapposte: percorso di costo minimo per colonna, criterio usato in ecgtrace.js)',
       'Byrne RA et al. 2023 ESC Guidelines for the management of acute coronary syndromes. Eur Heart J 2023;44:3720-3826',
       '2025 ACC/AHA/ACEP/NAEMSP/SCAI Guideline for the Management of Acute Coronary Syndromes',
       'Kontos MC et al. 2022 ACC Expert Consensus Decision Pathway on Acute Chest Pain in the ED (STEMI-equivalenti). JACC 2022',
@@ -636,7 +640,16 @@
     }
 
     if (m.pr !== null && ['sinusale', 'atriale', undefined].includes(ctx.ritmo) && !ctx.pacingAtriale) {
-      if (m.pr > 200) {
+      // 1.8.0: errore medio del PR letto dalla foto ≈ 12 ms (21 tracciati con PR stampato): entro 15 ms sopra 200 ms (casi 14 e 15:
+      // 184 e 192 stampati, letti 201–211) o entro 15 ms sotto 120 ms (caso 21: 121 stampato, letto 108–114) solo una nota
+      const prF = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
+      // caso 11 (PR 190 stampato, 223 letto con durata P 146 ms scartata): se l'inizio della P è letto troppo presto anche il PR è
+      // sovrastimato della stessa quota → nota fino a 230 ms, nessun BAV
+      const pLungaF = prF && /non usata per i criteri/.test((d.lowConf || {})['intervalli.p'] || '');
+      if (prF && !r.ondaDelta && ((m.pr > 200 && m.pr <= (pLungaF ? 230 : 215)) || (m.pr < 120 && m.pr >= 105))) {
+        F.add(CAT.QUALITA, 'pr-lim', 'PR ai limiti ' + (m.pr > 200 ? 'superiori' : 'inferiori') + ' della norma (' + r0(m.pr) + ' ms letti dalla foto)', LIV.INFO,
+          ['Soglie: < 120 ms PR corto, > 200 ms BAV di I grado. Il valore cade entro l\'errore di lettura della foto (± 10–15 ms' + (pLungaF && m.pr > 215 ? '; qui l\'inizio della P è letto troppo presto: durata P non attendibile' : '') + '): nessuna diagnosi. Per decidere usa il PR stampato o misuralo con lo strumento «PR».'], 'AHA/ACCF/HRS 2009');
+      } else if (m.pr > 200) {
         // 1.5.4: PR dalla foto (non verificato) appena sopra 200 ms: l'errore di lettura è ~±20 ms → «al limite, verifica»
         const prFoto = d.fotoDaVerificare && d.lowConf && d.lowConf['intervalli.pr'] && !(d.manual || {})['intervalli.pr'];
         const limite = prFoto && m.pr <= 225;
@@ -854,6 +867,7 @@
       (daFoto ? ['DA VERIFICARE: Q/QS letti automaticamente dalla foto (una piccola r iniziale può non essere vista). Controlla in ' + leadsAll.join(', ') + ' con lo strumento «Onda Q» (profondità e durata).'] : []).concat([
         'Misure: ' + leadsAll.map(desc).join('; ') + '.',
         'Criteri IV UDMI: Q > 20 ms o QS in V2–V3; Q ≥ 30 ms e ≥ 1 mm (o QS) in ≥ 2 derivazioni contigue (I–aVL; V1–V6; II–III–aVF).',
+        (() => { const cl = leadsAll.filter(l => { const x = qual[l]; return x.qs || (x.qd !== null && x.qd >= 40) || (x.r !== null && x.r > 0 && x.q !== null && x.q >= 0.25 * x.r); }); return 'Criterio classico ripreso dalla V UDMI 2026 (Q ≥ 40 ms e/o profondità ≥ 25% della R in 2 derivazioni contigue; correla meglio con la necrosi transmurale alla RM): ' + (cl.length >= 2 ? 'soddisfatto in ' + cl.join(', ') : 'NON soddisfatto in ≥ 2 derivazioni' + (cl.length ? ' (solo ' + cl[0] + ')' : '') + ' → Q meno specifiche') + '.'; })(),
         'Diagnosi differenziale (pseudo-infarto): IVS / cardiomiopatia ipertrofica (Q settali profonde e strette), BBS e pre-eccitazione (esclusi qui), cardiomiopatia dilatativa/infiltrativa, BPCO e posizione verticale (QS V1–V3), errato posizionamento degli elettrodi precordiali (troppo alti), pneumotorace sinistro, embolia polmonare acuta (QIII isolata). Nel post-cardiochirurgia: nuova Q dopo CABG/valvola = possibile IM perioperatorio (V UDMI: IM correlato a procedura) → confronto con l\'ECG preoperatorio, troponina, eco (nuova acinesia).',
         'Se le Q sono NUOVE rispetto agli ECG precedenti con sintomi o troponina elevata: infarto recente/in evoluzione → valutazione cardiologica urgente.'
       ]), 'Thygesen K et al. IV Definizione Universale di IMA, Eur Heart J 2019;40:237 (Circulation 2018); V Definizione Universale 2026',
@@ -1065,6 +1079,9 @@
       if ((SV5 !== null && SV5 >= 7) || (SV6 !== null && SV6 >= 7)) c.push('S in V5 o V6 ≥ 7 mm');
       if (RV1 !== null && (SV5 !== null || SV6 !== null) && RV1 + Math.max(SV5 || 0, SV6 || 0) > 10.5) c.push('RV1 + SV5/V6 > 10,5 mm');
       if (m.asse !== undefined && m.asse !== null && m.asse >= 110 && m.asse <= 180) c.push('asse ≥ +110°');
+      // 1.8.0 (caso 11: S di V5 10 mm letta per intero, R di V1 0,7 mm, asse −5°): «S in V5/V6» e «RV1 + SV5/V6» con una r di V1 piccola
+      // sono la STESSA misura contata due volte (transizione spostata a sinistra): senza asse ≥ +90° valgono un solo criterio
+      if (c.length === 2 && RV1 !== null && RV1 < 4 && /^S in V5/.test(c[0]) && /^RV1/.test(c[1]) && !(m.asse >= 90)) c.pop();
       if (c.length >= 2 && ctx.lvh) {
         F.add(CAT.CAMERE, 'ivd-poss', 'Possibile ipertrofia biventricolare (criteri di IVD in presenza di IVS)', LIV.INFO,
           ['Criteri di IVD: ' + c.join('; ') + '.', 'Con IVS i criteri di IVD hanno bassa sensibilità e specificità: confermare con ecocardiogramma; verificare che le S in V5–V6 non siano misure errate (tracce sovrapposte).'],
@@ -1114,7 +1131,7 @@
       const p = d.pattern || {};
       F.add(CAT.CAMERE, 'bassi-volt', 'Bassi voltaggi del QRS' + (lowLimb && lowPrec ? ' (periferici e precordiali)' : lowLimb ? ' (periferici)' : ' (precordiali)'), LIV.MOD,
         ['QRS < 5 mm in tutte le periferiche' + (lowPrec ? ' e/o < 10 mm in tutte le precordiali' : '') + '.',
-          'Cause: versamento pericardico, obesità, BPCO/enfisema, amiloidosi, mixedema, edema anasarcatico.'].concat((d.contesto || {}).postCCH ? ['Post-cardiochirurgia: confrontare con l\'ECG preoperatorio — una riduzione NUOVA dei voltaggi orienta verso versamento pericardico (anche localizzato, con tamponamento regionale), versamento pleurico, pneumotorace o edema; valutare ecocardiogramma, drenaggi ed emodinamica (PVC, PA, diuresi, lattati).'] : []), 'AHA/ACCF/HRS 2009; ESC 2025 Miocarditi e Pericarditi',
+          'Cause: versamento pericardico, obesità, BPCO/enfisema, amiloidosi, mixedema, edema anasarcatico.'].concat((d.contesto || {}).postCCH ? ['Post-cardiochirurgia: confrontare con l\'ECG preoperatorio — una riduzione NUOVA dei voltaggi orienta verso versamento pericardico (anche localizzato, con tamponamento regionale), versamento pleurico, pneumotorace o edema; valutare ecocardiogramma, drenaggi ed emodinamica (PVC, PA, diuresi, lattati).', 'Accuratezza: per il tamponamento i bassi voltaggi hanno sensibilità 56% e specificità 74% (Argula 2015, versamento neoplastico): la loro assenza non lo esclude. Nelle prime 24 h dopo cardiochirurgia anche l\'ecocardiogramma è poco sensibile (37%, Ellenbroek 2022): un esame negativo non esclude il tamponamento se il sospetto clinico resta.'] : []), 'AHA/ACCF/HRS 2009; ESC 2025 Miocarditi e Pericarditi',
         (d.contesto || {}).postCCH ? 'Se nuovi rispetto al preoperatorio: ecocardiogramma e valutazione emodinamica.' : undefined);
       if (p.alternanza && m.fc && m.fc > 100) {
         F.add(CAT.CAMERE, 'tamponamento', 'Sospetto tamponamento cardiaco', LIV.CRIT,
@@ -1159,7 +1176,7 @@
      certezza; altrimenti si usa la S RICOSTRUITA dalle branche (stima): ≥ 0,20 → «OMI non escludibile – misura ST e S»
      (tag omiSosp, mai STEMI-equivalente da una stima); < 0,20 → probabilmente proporzionato. */
   function sgarbossa(d, F, ctx) {
-    const hits = [], barc = [], incerte = [], righe = [], nonVal = [];
+    const hits = [], barc = [], incerte = [], righe = [], nonVal = [], transiz = [];
     let c5 = false, c3 = false, c2 = false;
     const lc = d.lowConf || {}, man = d.manual || {};
     LEADS.forEach(l => {
@@ -1172,6 +1189,12 @@
       const pos = rr >= ss;
       const maxRS = Math.max(rr, ss);
       const riga = { l, r: rr, s: ss, sTipo: sMin ? (sEst ? 'stimata' : 'minima') : 'misurata', sEst, st: stv, ratio: null, esito: 'negativo' };
+      // 1.8.0 (caso 14: V4 con complesso RS di transizione, R 6,7 / S 2,6 mm e ST +1,2 mm in continuità con lo STE discordante di V3; prima
+      // la S di V4 non si leggeva): in un RS di transizione la «concordanza» non è definita; dalla foto uno STE < 1,5 mm accanto a
+      // una derivazione con S dominante e STE proporzionato non è un criterio positivo, ma va misurato
+      const iV = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(l), pv = iV > 0 ? ['V1', 'V2', 'V3', 'V4', 'V5'][iV - 1] : null;
+      const trans = d.fotoDaVerificare && !man['leads.' + l + '.st'] && pos && iV > 1 && ss >= 0.3 * rr && stv >= 1 && stv < 1.5 && (amp(d, pv, 's') || 0) > (amp(d, pv, 'r') || 0) && st(d, pv) !== null && st(d, pv) >= stv;
+      if (trans) { riga.esito = 'transizione RS: ST da misurare'; transiz.push(l + ' (R ' + f1(rr) + ' / S ' + f1(ss) + ', ST ' + f1(stv) + ' mm)'); righe.push(riga); return; }
       if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; riga.esito = 'POSITIVO (STE concordante)'; }
       if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; riga.esito = 'POSITIVO (STD concordante V1–V3)'; }
       if (!pos && stv >= 1 && ss > 0) {
@@ -1198,7 +1221,7 @@
     // tabella per derivazione (referto e pannelli «Derivazioni»)
     const tab = righe.map(x => ({ nome: x.l + (x.r >= x.s ? ' (QRS positivo)' : ' (QRS negativo)'), valore: 'ST ' + f1(x.st) + ' mm · R ' + f1(x.r) + ' / S ' + (x.sTipo === 'misurata' ? '' : '≥ ') + f1(x.s) + ' mm' + (x.sEst ? ' (stimata ≈ ' + f1(x.sEst) + ')' : '') + (x.ratio !== null ? ' · ST/S ' + f2(x.ratio) : ''),
       soglia: x.r >= x.s ? 'STE concordante ≥ 1 mm' : (['V1', 'V2', 'V3'].includes(x.l) ? 'STD concordante ≥ 1 mm; ' : '') + 'STE discordante con ST/S ≥ 0,25', esito: x.esito, fonte: 'Smith 2012; Meyers 2015' }));
-    const tabTxt = tab.map(r => r.nome + ': ' + r.valore + ' → ' + r.esito).concat(nonVal.length ? ['Non valutabili per Smith-Sgarbossa (R/S non misurate dalla foto: tracce sovrapposte o variabili): ' + nonVal.join(', ') + ' – misura R/S con lo strumento «Onda» per completare la valutazione.'] : []);
+    const tabTxt = tab.map(r => r.nome + ': ' + r.valore + ' → ' + r.esito).concat(nonVal.length ? ['Non valutabili per Smith-Sgarbossa (R/S non misurate dalla foto: tracce sovrapposte o variabili): ' + nonVal.join(', ') + ' – misura R/S con lo strumento «Onda» per completare la valutazione.'] : []).concat(transiz.length ? ['Complesso RS di transizione in ' + transiz.join(', ') + ': la concordanza ST–QRS non è definita; misura J con lo strumento «ST» e confronta con un ECG precedente.'] : []);
     if (hits.length) {
       const f = F.add(CAT.OMI, 'smith-sgarbossa', 'STEMI-equivalente: Smith-modified Sgarbossa positivo (' + label + ')', LIV.CRIT,
         tabTxt.concat(hits.map(h => 'Determinante → ' + h), ['Sgarbossa originale: punteggio ' + sgScore + (sgScore >= 3 ? ' (≥ 3, positivo)' : ' (< 3)') + '.',
@@ -1212,7 +1235,13 @@
         'Smith 2012; Meyers 2015; Dodd 2021', 'Con dolore toracico: ECG ripetuto (anche con derivazioni a guadagno 5 mm/mV per vedere tutta la S), troponina, valutazione medica immediata.', 'omiSosp');
       if (f) f.tabella = tab;
     }
-    if (!ctx.paced && barc.length && !hits.length) {
+    // 1.8.0 (caso 23 a 1800 px: ST di II −1,0 mm letto dalla foto, −0,7/−0,8 alle altre risoluzioni → falso «Barcellona positivo»):
+    // un solo elemento positivo entro 0,3 mm dalla soglia è dentro l'errore di lettura della foto → non conclusivo
+    const barcLim = d.fotoDaVerificare && barc.length === 1 && !hits.length && (() => { const l = LEADS.find(x => new RegExp('(^|[^A-Za-z0-9])' + x + '([^0-9A-Za-z]|$)').test(barc[0])); const v = l ? st(d, l) : null; return l && v !== null && Math.abs(v) < 1.3 && !(d.manual || {})['leads.' + l + '.st'] ? l : null; })();
+    if (!ctx.paced && barcLim) {
+      F.add(CAT.OMI, 'barcelona-lim', 'Algoritmo di Barcellona al limite in ' + barcLim + ' (' + f1(st(d, barcLim)) + ' mm letti dalla foto): ST da misurare', LIV.INFO,
+        barc.concat(['Unico elemento, entro l\'errore di lettura della foto (± 0,3 mm; soglia 1 mm): Smith-Sgarbossa negativo nelle altre derivazioni. Misura J in ' + barcLim + ' con lo strumento «ST»; con sintomi ECG seriati e troponina.']), 'Di Marco A et al. JAHA 2020; Lindow T et al. Int J Cardiol 2024');
+    } else if (!ctx.paced && barc.length && !hits.length) {
       F.add(CAT.OMI, 'barcelona', 'Algoritmo di Barcellona positivo (BBS)', LIV.CRIT,
         barc.concat(['Derivazione: sens. 93–95%, spec. 89–94% (Di Marco 2020); validazione esterna in PS: sens. 53%, spec. 82% (Lindow 2024) → confermare con ECG seriati, troponina ed ecocardiogramma.']),
         'Di Marco A et al. JAHA 2020; Lindow T et al. Int J Cardiol 2024', 'Discutere con emodinamista; considerare angiografia urgente.', 'omi');
@@ -1328,7 +1357,10 @@
     }
 
     // QRS largo senza morfologia definita: lo ST può essere secondario (BBDx/BBSx non indicati)
-    const wideUndef = m.qrs !== null && m.qrs >= 120 && !ctx.lbbb && !ctx.rbbb && !ctx.paced && !ctx.wpw;
+    // 1.8.0 (caso 4: QRS 117–121 letto, 134 stampato, asse −48°, rsr′s′ in V1): QRS di 110–119 ms letto dalla foto (errore ± 15 ms) con
+    // asse ≤ −45° = probabile blocco bifascicolare/ritardo di conduzione → ST valutato come con QRS largo
+    const qrsLimF = !!(d.fotoDaVerificare && m.qrs !== null && m.qrs >= 110 && m.qrs < 120 && m.asse !== null && m.asse !== undefined && m.asse <= -45 && m.asse >= -120 && !(d.manual || {})['intervalli.qrs']);
+    const wideUndef = m.qrs !== null && (m.qrs >= 120 || qrsLimF) && !ctx.lbbb && !ctx.rbbb && !ctx.paced && !ctx.wpw;
     if (wideUndef && nST) F.add(CAT.OMI, 'st-qrs-largo', 'QRS largo: valutazione dello ST da confermare', LIV.ALTO,
       ['QRS ' + r0(m.qrs) + ' ms senza morfologia indicata: le alterazioni dello ST potrebbero essere secondarie al disturbo di conduzione.',
         'Indica nella scheda Ritmo la morfologia (BBDx: rsR′ in V1; BBSx: QS/rS in V1 con R larghe laterali). Con BBSx si applicano Sgarbossa/Smith/Barcellona.'],
@@ -1360,7 +1392,7 @@
         const det = ['Sopraslivellamento ST al punto J in derivazioni contigue: ' + leadsStemi.map(l => l + ' ' + f1(stv[l]) + ' mm').join(', ') + '.',
           'Soglie: ≥ 1 mm in tutte le derivazioni; in V2–V3 ≥ 2 mm (uomini ≥ 40 a), ≥ 2,5 mm (uomini < 40 a), ≥ 1,5 mm (donne).' + (!sesso ? ' Sesso non indicato: applicata soglia maschile ≥ 40 a.' : ''),
           'Territorio: ' + terr.join(', ') + '.',
-          'V Definizione Universale (2026): l\'IM è ora classificato come primario, secondario o correlato a procedura; le soglie di STE applicate sono quelle della IV UDMI (verifica del capitolo ECG della V UDMI sul testo integrale in corso).'];
+          'V Definizione Universale (2026, capitolo 13 e tabella 5): soglie di STE INVARIATE rispetto alla IV (V2–V3: ≥ 2,5 mm uomini < 40 a, ≥ 2 mm uomini ≥ 40 a, ≥ 1,5 mm donne; ≥ 1 mm nelle altre). L\'IM è ora classificato come primario, secondario o correlato a procedura.'];
         if (stdLeads.length) det.push('Sottoslivellamento reciproco in ' + stdLeads.join(', ') + ' (aumenta la specificità per IMA vs mimics).');
         if (lvhSte && lvhSte.ok) det.push('IVS presente: rapporto STE/S ' + lvhSte.txt + ' (≥ 25% → sproporzionato, Armstrong 2012).');
         else if (ctx.lvh) det.push('IVS presente: parte dello STE può essere secondario; valutare il rapporto STE/S (≥ 25% in V1–V3) e il confronto con ECG precedenti.');
@@ -1375,7 +1407,7 @@
         if (terr.includes('anteriore') && stv.aVL !== null && stv.aVL >= 1 && ['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] <= -0.5)) {
           det.push('STE in aVL con sottoslivellamento inferiore: occlusione prossimale della IVA (prima di D1).');
         }
-        F.add(CAT.OMI, 'stemi', 'STEMI (criteri della IV Definizione Universale di IMA)', LIV.CRIT, det,
+        F.add(CAT.OMI, 'stemi', 'STEMI (criteri della Definizione Universale di IMA)', LIV.CRIT, det,
           'IV UDMI 2018; V UDMI 2026; ESC 2023 ACS; ACC/AHA 2025 ACS', 'Attivare la rete STEMI: angioplastica primaria (obiettivo diagnosi→filo ≤ 90 min ESC 2023).', 'omi');
       }
       // 1.6.1 – SICUREZZA (falso NEGATIVO trovato provando i voltaggi precordiali alti: STE 2,5 mm in V2 e V4 con V3 non
@@ -1446,7 +1478,10 @@
           // 1.6.2 (caso 20): con BBDx uno STD < 1 mm con T negativa in V1–V3 è la ripolarizzazione secondaria attesa → solo
           // informativo (non in conclusione); resta «da confermare» se ≥ 1 mm o con T positiva (concordante)
           const tMax = amp(d, leadMax, 't');
-          const atteso = ctx.rbbb && maxAnt > -1 && tMax !== null && tMax <= 0;
+          // 1.8.0 (caso 20 con le R lette per intero: V2 R 19 mm, STD 1,2 mm, T −4 mm): atteso anche ≥ 1 mm se la derivazione ha R/R'
+          // dominante, la T è negativa (≤ −1 mm) e lo STD è proporzionato (≤ 10% della R)
+          const rMx = amp(d, leadMax, 'r') || 0;
+          const atteso = ctx.rbbb && tMax !== null && ((maxAnt > -1 && tMax <= 0) || (tMax <= -1 && rMx > (amp(d, leadMax, 's') || 0) && rMx >= 5 && -maxAnt <= 0.1 * rMx));
           F.add(CAT.OMI, 'stdmax-v14-sec', atteso ? 'Sottoslivellamento ST lieve in ' + leadMax + ' con T negativa: secondario al BBDx' : 'Sottoslivellamento ST in ' + leadMax + ' con QRS largo/BBDx: OMI posteriore DA CONFERMARE', atteso ? LIV.INFO : LIV.ALTO,
             ['STD ' + f1(maxAnt) + ' mm in ' + leadMax + ' con ' + (ctx.rbbb ? 'BBDx' : 'QRS ≥ 120 ms') + ': nel BBDx ST e T in V1–V3 sono attesi discordanti all\'R\' terminale (secondari).',
               'Sospetto ischemico se lo STD è sproporzionato, con T POSITIVA (concordante) in V1–V3, se c\'è STD anche in V4–V6 o se è nuovo rispetto all\'ECG precedente.',
@@ -1538,10 +1573,13 @@
         const cont = CONTIG.some(c => std1.includes(c[0]) && std1.includes(c[1]));
         const soloStrain = (ctx.strain || ctx.strainNoVolt) && std1.every(l => (ctx.strainLeads || []).includes(l) || l === 'V4' || l === 'V3');
         if (cont && !F.has('stdmax-v14') && !F.has('stemi') && !soloStrain) {
-          F.add(CAT.OMI, 'std', 'Sottoslivellamento ST di tipo ischemico', LIV.ALTO,
+          // 1.8.0 (caso 4, blocco bifascicolare con QRS 134 stampato e STD 1,3–1,6 mm in V2–V4): con QRS ≥ 120 ms o BBDx lo STD può
+          // essere secondario (AHA/ACCF/HRS 2009 parte IV) → ischemia non escludibile, non «NSTEMI ad alto rischio»
+          const wideS = (wideUndef || ctx.rbbb) && Math.min.apply(null, std1.map(l => sD[l])) > -2;
+          F.add(CAT.OMI, 'std', wideS ? 'Sottoslivellamento ST con QRS largo: ischemia non escludibile' : 'Sottoslivellamento ST di tipo ischemico', LIV.ALTO,
             ['STD ≥ 1 mm in ' + std1.join(', ') + '.' + (ctx.lvh ? ' Possibile componente secondaria a IVS.' : ''),
               'Se massimo in V1–V4 valutare OMI posteriore; se diffuso e massimo in V4–V6/II considerare ischemia subendocardica.'],
-            'IV UDMI 2018; ESC 2023 ACS', 'Troponina hs seriata, ECG seriati.', 'nstemi');
+            'IV UDMI 2018; ESC 2023 ACS', 'Troponina hs seriata, ECG seriati.' + (wideS ? ' Confronto con ECG precedenti.' : ''), wideS ? 'omiSosp' : 'nstemi');
         }
       }
 
@@ -1563,7 +1601,8 @@
       const anteriorSTE = ['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= 1);
       if (anteriorSTE && ste60 !== null && rv4 !== null && qrsv2 !== null && !ctx.lvh && !ctx.rbbb) {
         const det = [];
-        let pos = false, qtLim = false;
+        let pos = false, qtLim = false, v4F = null, simF = null;
+        const recipSTD = ['II', 'III', 'aVF'].filter(l => stv[l] !== null && stv[l] <= -0.5).length > 0;
         // 1.7.3 (caso 25): il QT letto dalla FOTO tende a essere sottostimato (20–45 ms nei casi 23–25) e un QTcB più
         // basso sposta la formula verso il NEGATIVO → con QT dalla foto non confermato la formula è «negativa» solo se lo
         // resta anche con QTcB + 30 ms (margine prudente); altrimenti è al limite (né positiva né negativa)
@@ -1571,14 +1610,14 @@
         const qtFoto = !!(d.fotoDaVerificare && lcQ['intervalli.qt'] && !manQ['intervalli.qt']);
         if (m.qtcBazett) {
           const v4 = 0.052 * m.qtcBazett - 0.151 * qrsv2 - 0.268 * rv4 + 1.062 * ste60;
-          det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
+          v4F = v4; det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
           if (v4 >= 18.2) pos = true;
           else if (qtFoto && v4 + 0.052 * 30 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (spesso sottostimato): con QTcB + 30 ms la formula sarebbe ' + f2(v4 + 0.052 * 30) + ' → risultato al limite, inserisci il QT stampato.'); }
           if (Math.abs(v4 - 18.2) < 0.5) det.push('Valore vicino al cut-off: accuratezza ridotta.');
         }
         if (m.qtMm) {
           const sim = (rv4 + qrsv2) - (m.qtMm + ste60);
-          det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
+          simF = sim; det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
           else if (qtFoto && sim - 30 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 30 ms la formula di Aslanger sarebbe ' + f1(sim - 0.75) + ' → al limite.'); }
         }
@@ -1588,7 +1627,22 @@
         // spostata verso il positivo → positivo solo come «OMI IVA non escludibile» (non conclusivo), da misurare a mano
         const lcF = d.lowConf || {}, manF = d.manual || {};
         const ampInc = d.fotoDaVerificare && ['leads.V2.r', 'leads.V2.s', 'leads.V4.r', 'leads.V4.s'].some(p => lcF[p] && !manF[p]);
-        if (det.length && pos && ampInc) {
+        // 1.8.0 (caso 1: STE V2–V3 con R di V4 25 mm e di V5 27 mm, PR sottoslivellato, QTcB > 500 ms; formula calcolabile solo ora
+        // che le R sono lette per intero): la formula distingue l'occlusione SUBDOLA della IVA dalla variante normale e non è
+        // validata con voltaggi da ipertrofia (R V5 o V6 ≥ 26 mm, AHA 2009) né con PR sottoslivellato e STE anche in II
+        // (pericardite): in questi casi un risultato positivo è dichiarato come non applicabile, non come segno di occlusione
+        const rv56 = Math.max(amp(d, 'V5', 'r') || 0, amp(d, 'V6', 'r') || 0), pPer = !!((d.pattern || {}).prDep) && stv.II !== null && stv.II >= 1;
+        const fuori = rv56 >= (d.fotoDaVerificare ? 25 : 26) ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' : null;
+        if (det.length && pos && fuori) {
+          F.add(CAT.QUALITA, 'formula-iva-fuori', 'Formula IVA positiva ma non applicabile: ' + fuori, LIV.INFO,
+            det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.']), 'Driver 2017; Aslanger 2018; Smith SW');
+        } else if (det.length && pos && d.fotoDaVerificare && !ampInc && !F.has('stemi') && !F.has('stemi-gap') && !['deWinter', 'distorsioneTerminale', 'tIperAnt'].some(k => (d.pattern || {})[k]) && !recipSTD && v4F !== null && ((v4F < 20 && !(simF !== null && simF < 10)) || !['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= sogliaSTE(l, sesso, eta)))) {
+          // 1.8.0 (caso 13: IM inferiore pregresso, V2 STE 1,1 mm sotto soglia, formula 19,2 letta dalla foto e 19,5 con il QT
+          // stampato): valori tra 18,2 e 20 sono entro l'errore di lettura (QT ± 20 ms ≈ ± 1 punto, R/ST ± 1 mm ≈ ± 0,5) e la
+          // specificità della formula è 88%: come unico elemento, senza criteri di STEMI né reciprocità → non conclusivo
+          F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula ' + (v4F < 20 ? 'positiva di poco' : 'positiva') + ' (' + f1(v4F) + ', soglia 18,2) come unico elemento', LIV.ALTO,
+            det.concat(['Unico elemento a favore: nessun criterio di STEMI, nessuna reciprocità. Il valore è entro l\'errore di lettura dalla foto (QT ± 20 ms, ampiezze ± 1 mm): inserisci QT stampato, R/S di V2 e V4 e ST a 60 ms in V3.']), 'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
+        } else if (det.length && pos && ampInc) {
           F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva con ampiezze di V2/V4 incerte dalla foto', LIV.ALTO,
             det.concat(['R/S di V2 o V4 lette come valori minimi o non proposte (tracce sovrapposte o variabili): il QRS è sottostimato e la formula tende al positivo. Misura R e S di V2 e V4 con lo strumento «Onda R/S» e lo ST a 60 ms in V3: il referto si ricalcola.']),
             'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
@@ -1703,6 +1757,19 @@
      Lee DH, Walsh B, Smith SW. Am J Emerg Med 2016;34:2182 (distorsione terminale V2–V3: 0/171 RP); Driver BE et al.
      J Electrocardiol 2017;50:561 (formula a 4 variabili ≥ 18,2: sens. 89%, spec. 95%); Aslanger E et al. Am J Cardiol
      2018;122:1303 (formula semplificata < 12: sens. 87%, spec. 92%); IV UDMI 2018 / V UDMI 2026. */
+  /* 1.8.0 – STE < 2 mm CON ONDE ATRIALI SOVRAPPOSTE (caso 10, flutter/tachicardia atriale: ST inferiore 1,1–1,2 mm con onde F di
+     1–2 mm): le onde F/f si sommano al tratto ST e lo spostano di 0,5–2 mm; dalla foto uno STE < 2 mm non è attribuibile con
+     certezza a una lesione → «non escludibile» (scheda Infarto «non conclusivo»), mai «negativo». STE ≥ 2 mm resta «alto» */
+  function steOndeAtriali(d, m, F, ctx) {
+    if (!d.fotoDaVerificare || ctx.lbbb || ctx.paced) return;
+    const irr = F.list.some(f => f.id === 'ritmo-nc' && /irregolare/.test(f.titolo));
+    if (['fa', 'flutter'].indexOf(ctx.ritmo) < 0 && !irr) return;
+    const omi = F.list.filter(f => f.tag === 'omi'); if (!omi.length || omi.some(f => ['stemi', 'stemi-gap', 'inf-avl', 'formula-iva', 'peric-vs-omi'].indexOf(f.id) < 0)) return;
+    const man = d.manual || {}, ste = LEADS.filter(l => l !== 'aVR' && st(d, l) !== null && st(d, l) >= 1);
+    if (!ste.length || ste.some(l => st(d, l) >= 2 || man['leads.' + l + '.st'])) return;
+    if (['tIperAnt', 'tIperInf', 'tIperLat', 'distorsioneTerminale', 'deWinter', 'stConvesso'].some(k => (d.pattern || {})[k])) return;
+    omi.forEach((f, i) => { f.tag = 'omiSosp'; f.livello = i ? LIV.INFO : LIV.ALTO; if (!i) { f.titolo = 'STEMI non escludibile: ST sopraslivellato < 2 mm in ' + ste.join(', ') + ' con onde atriali (flutter/FA) sovrapposte'; f.dettagli.unshift('Le onde F del flutter o le onde f della FA si sommano al tratto ST: uno STE di 1–2 mm può essere solo apparente. Ripeti l\'ECG dopo rallentamento della conduzione AV (o ripristino del ritmo) e confronta con i tracciati precedenti.'); f.azione = 'Con dolore toracico o instabilità: valutazione medica immediata, ECG ripetuto, troponina hs seriata, ecocardiogramma.'; } });
+  }
   function ddxSTE(d, m, F, ctx) {
     if (ctx.lbbb || ctx.paced || ctx.wpw) return;
     const p = d.pattern || {};
@@ -1781,7 +1848,10 @@
     if (formulaNeg) varPatt.push('formula IVA negativa');
     if (pericSegni && diffuso) varPatt.push(prPeric ? 'PR alterato con STE diffuso (pericardite)' : 'segno di Spodick con STE diffuso');
     if (asseST) varPatt.push('STE sia in I sia in II senza reciprocità (ST diretto verso l\'apice, non un territorio coronarico)');
-    const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= 2 && !convessi.length && !recip.length && varPatt.length > 0;
+    // 1.8.0 (caso 7: «ECG ai limiti della norma», STE 2 mm in V3–V4 con onde J in II, V5, V6, R alte e T negativa solo in V4, FC 57):
+    // con onde J in ≥ 2 derivazioni inferolaterali, STE < 3 mm e R di V4 o V5 ≥ 15 mm basta 1 derivazione con ST concavo
+    const jForte = Math.max((d.autoER || []).length, (d.autoJW || []).length) >= 2 && maxSte < 3 && Math.max(amp(d, 'V4', 'r') || 0, amp(d, 'V5', 'r') || 0) >= 15;
+    const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= (jForte ? 1 : 2) && !convessi.length && !recip.length && varPatt.length > 0;
     if (steVariante) { concl = (prPeric ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && rpPatt) { concl = 'Ripolarizzazione precoce possibile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – ECG seriati, troponina, confronto con ECG precedenti'; liv = LIV.ALTO; }
@@ -1890,7 +1960,7 @@
           F.add(CAT.RIPOL, 'pericardite', 'Pattern ECG di pericardite acuta', LIV.ALTO,
             ['Criteri: ' + pericSegni.join('; ') + '; assenza di reciprocità (eccetto aVR/V1).', ginz,
               'ESC 2025: l\'ECG (STE diffuso concavo + PR depresso) è uno dei criteri diagnostici; le alterazioni indicano coinvolgimento del miocardio subepicardico → escludere miocardite (troponina, RMN).',
-              ctx.postCCH ? 'Nel post-cardiochirurgia: sindrome post-pericardiotomica frequente; escludere tamponamento e IM tipo 5.' : ''].filter(Boolean),
+              ctx.postCCH ? 'Nel post-cardiochirurgia: sindrome post-pericardiotomica frequente; escludere tamponamento e IM correlato a procedura.' : ''].filter(Boolean),
             'ESC 2025 Miocarditi e Pericarditi (Schulz-Menger, Imazio)', 'Diagnosi clinica: ≥ 2 criteri tra dolore pleuritico, sfregamento, versamento, ECG tipico (+ PCR / imaging).');
           const sf = F.list.find(f => f.id === 'stemi');
           if (sf) sf.dettagli.push('ATTENZIONE DD: STE diffuso multi-territorio, senza reciprocità e con alterazioni del PR → possibile pericardite (mimic). I criteri STEMI restano soddisfatti: confrontare con clinica, ECG precedenti, ecocardiogramma e troponina prima di escludere l\'occlusione.');
@@ -1903,7 +1973,12 @@
       const alto = [];
       if (p.stOrizzontale) alto.push('ST orizzontale/discendente dopo J');
       if (['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] >= 1)) alto.push('localizzazione inferiore');
-      if (LEADS.some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
+      // 1.8.0 (caso 7): J ≥ 2 mm solo nelle derivazioni inferiori e laterali (Macfarlane 2015 esclude V1–V3, dove 2 mm di STE sono normali)
+      if (['I', 'II', 'III', 'aVL', 'aVF', 'V4', 'V5', 'V6'].some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
+      // 1.8.0 (caso 25, onde J lette automaticamente in V4–V5 con ST concavo): con ST ascendente dopo l'onda J (concavo in ≥ 2
+      // derivazioni, mai orizzontale) il pattern è benigno anche con J ≥ 2 mm o sede inferiore (Tikkanen 2011; ESC 2022 VA)
+      const asc = ((d.autoSTShape || {}).concavo || []).length >= 2 && !((d.autoSTShape || {}).convesso || []).length && !p.stOrizzontale;
+      if (asc) alto.length = 0;
       F.add(CAT.RIPOL, 'rp', 'Pattern di ripolarizzazione precoce' + (alto.length ? ' con caratteristiche ad alto rischio' : ''), alto.length ? LIV.MOD : LIV.NORM,
         (F.list.some(f => f.tag === 'omi') ? ['Criteri di STEMI/OMI presenti: la ripolarizzazione precoce NON spiega lo STE e non declassa l\'occlusione (vedi scheda Infarto).'] : []).concat(d.autoER ? ['Onda J riconosciuta dalla lettura automatica in ' + d.autoER.join(', ') + '.'] : []).concat(['Elevazione del punto J ≥ 1 mm con notch o slurring terminale del QRS in ≥ 2 derivazioni inferiori e/o laterali contigue (esclude V1–V3).',
           alto.length ? 'Caratteristiche associate a maggior rischio aritmico: ' + alto.join(', ') + '.' : 'ST ascendente: variante comune, generalmente benigna.',
@@ -1978,11 +2053,14 @@
     const flat = [], low = [], neg = [], stm = [], det = [];
     ['I', 'II', 'aVL', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].forEach(l => {
       const t = amp(d, l, 't'), r = amp(d, l, 'r') || 0, s = amp(d, l, 's') || 0;
+      // 1.8.0 (caso 26, ECG normale: T di I 0,8 mm e di aVL 0,4 mm con R di aVL 3,1 mm): margine di lettura della foto 0,25 mm sulla
+      // T piatta e 0,5 mm sulla R di aVL
+      const fT = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.t'], tFl = fT ? 0.75 : 1, rVL = fT ? 3.5 : 3;
       if (t !== null) {
-        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > 3);
+        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > rVL);
         const negOk = ['I', 'II', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r >= 5) || (l === 'aVF' && r >= 3 && r > s);
         if (t <= -1 && t > -5 && negOk) { neg.push(l); det.push(l + ': T ' + f1(t) + ' mm (negativa, Minnesota 5-2)'); }
-        else if (t > -1 && t < 1 && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
+        else if (t > -1 && t < tFl && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
         else if (t >= 1 && r >= 10 && t < 0.1 * r && sosp.indexOf(l) < 0 && flatOk) {
           low.push(l); det.push(l + ': T ' + f1(t) + ' mm con R ' + f1(r) + ' mm (T/R ' + Math.round(100 * t / r) + '% < 10%: bassa' + (t < r / 20 ? '; < 1/20 = Minnesota 5-4' : '') + ')');
         }
@@ -2088,13 +2166,21 @@
     const det = [lbl + ' ' + r0(qtc) + ' ms; Bazett ' + r0(m.qtcBazett) + ', Fridericia ' + r0(m.qtcFridericia) + ', Hodges ' + r0(m.qtcHodges) + ' ms.'];
     if (m.fc && (m.fc > 90 || m.fc < 60)) det.push('FC fuori 60–90/min: Bazett è inaccurata (preferire Framingham/Fridericia).');
     const lim = sesso === 'F' ? 460 : 450;
+    const qtFotoNV = d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt'];
     if (qtc >= 500) {
       F.add(CAT.QT, 'qt-500', 'QT lungo marcato (QTc ≥ 500 ms)', LIV.CRIT, det.concat(['Rischio elevato di torsione di punta.']),
         'AHA/ACCF/HRS 2009; ESC 2022 VA', 'Sospendere farmaci che allungano il QT (crediblemeds.org), correggere K+ ≥ 4, Mg2+ ≥ 2; monitoraggio.');
+    } else if (qtc >= 480 && qtc < 500 && !c.sincope && qtFotoNV) {
+      // 1.8.0 (casi 1 e 10, QT letto 20–35 ms più lungo): il criterio ESC (≥ 480 ms) richiede ECG RIPETUTI; un solo valore letto dalla
+      // foto è un «QTc prolungato» da confermare, non una sospetta sindrome
+      F.add(CAT.QT, 'qt-lungo', 'QTc prolungato', LIV.MOD, det.concat(['Soglia ≥ ' + lim + ' ms (' + (sesso === 'F' ? 'donne' : 'uomini') + '). QT letto dalla foto: inserisci il valore stampato o misuralo con il calibro.', 'ESC 2022: QTc ≥ 480 ms su ECG RIPETUTI (o score di Schwartz > 3) fa sospettare una sindrome del QT lungo; escludere prima le forme acquisite (farmaci, ipoK+, ipoMg2+, ipoCa2+, bradicardia).']), 'AHA/ACCF/HRS 2009; ESC 2022 VA');
     } else if (qtc >= 480 || (qtc >= 460 && c.sincope)) {
       F.add(CAT.QT, 'lqts', 'Sospetta sindrome del QT lungo', LIV.ALTO,
         det.concat(['ESC 2022: diagnosi con QTc ≥ 480 ms su ECG ripetuti, oppure score di Schwartz > 3; QTc ≥ 460 ms con sincope inspiegata.', 'Escludere forme acquisite (farmaci, ipoK+, ipoMg2+, ipoCa2+, bradicardia).']),
         'ESC 2022 VA', 'ECG seriati, test genetico se sospetto congenito.');
+    } else if (qtc >= lim && qtc < lim + 15 && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
+      // 1.8.0 (caso 27, QT 396–399 letti contro 386 stampati): errore di lettura del QT dalla foto ± 15 ms
+      F.add(CAT.QT, 'qt-lim', 'QTc ai limiti superiori della norma (' + r0(qtc) + ' ms, QT letto dalla foto)', LIV.INFO, det.concat(['Soglia ≥ ' + lim + ' ms: il valore è entro l\'errore di lettura della foto (± 15 ms). Inserisci il QT stampato o misuralo con il calibro.']), 'AHA/ACCF/HRS 2009');
     } else if (qtc >= lim) {
       F.add(CAT.QT, 'qt-lungo', 'QTc prolungato', LIV.MOD, det.concat(['Soglia ≥ ' + lim + ' ms (' + (sesso === 'F' ? 'donne' : 'uomini') + ').']), 'AHA/ACCF/HRS 2009');
     } else if ((m.qtcBazett || qtc) <= 360 && !m.qtcModificato && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
@@ -2132,7 +2218,8 @@
 
     if (c.postCCH) {
       F.add(CAT.CONTESTO, 'post-cch', 'Contesto post-cardiochirurgico', LIV.INFO, [
-        'STE diffuso: frequente pericardite post-pericardiotomica, ma l\'IM tipo 5 (IV UDMI 2018) richiede troponina > 10 × URL più nuove onde Q/nuovo BBS, occlusione di graft/nativa o nuova perdita di miocardio vitale. La V UDMI (2026) lo riclassifica come «IM correlato a procedura»: verificare i criteri biochimici aggiornati sul testo integrale prima di applicarli.',
+        'STE diffuso: frequente pericardite post-pericardiotomica; deviazioni di ST e T negative sono comuni dopo cardiochirurgia anche senza ischemia (V UDMI 2026).',
+        'IM CORRELATO A PROCEDURA (V UDMI 2026, sostituisce il tipo 5; entro 30 giorni): probabile se la troponina continua a salire a 24 h (es. > 35 × URL dopo chirurgia; soglia dichiarata arbitraria e non diagnostica da sola: il 97,5% degli operati supera 10 × URL); da confermare con complicanza coronarica/di graft alla coronarografia e nuova acinesia o perdita di miocardio vitale. Le Q subito dopo CABG possono essere transitorie. (IV UDMI 2018: troponina > 10 × URL entro 48 h più nuove Q, occlusione di graft/nativa o nuova perdita di miocardio.)',
         'STE localizzato in un territorio coronarico, reciprocità o nuova acinesia → sospetta occlusione/spasmo di graft: discutere subito con il cardiochirurgo.',
         'Dopo chirurgia valvolare (soprattutto aortica/mitralica) attenzione a nuovi BAV e BBS.',
         'FA post-operatoria: picco 2°–4° giorno.',
@@ -2189,6 +2276,7 @@
     } else if ((ctx.ritmoNcIrr || ctx.ritmo === 'irregolare' || ctx.ritmo === 'fa' || ctx.ritmo === 'flutter') && F.list.some(f => f.tag === 'omi')) {
       F.list.filter(f => f.tag === 'omi').forEach(f => f.dettagli.push('Ritmo irregolare senza P organizzate (FA/flutter?): le onde F/f possono contribuire al sopraslivellamento (pseudo-STE) – verifica J e J+60 tra le onde F, ma un OMI NON è escluso.'));
     }
+    steOndeAtriali(d, m, F, ctx);
     ddxSTE(d, m, F, ctx); // 1.7.0: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche
@@ -2252,7 +2340,10 @@
     const sinNorm = ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF;
     const anom = F.list.some(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && f.id !== 'ddx-ste' && [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 && MINORI.indexOf(f.id) < 0);
     const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
-    const classe = !sinNorm || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
+    // 1.8.0 (caso 11, screenshot: III, aVF e V6 non lette → «ECG normale» con Q inferiori non valutate): nessuna classificazione
+    // complessiva se dalla foto mancano due derivazioni contigue o più di 2 derivazioni
+    const nlT = d.fotoDaVerificare ? nonLette : [], territ = nlT.length > 2 || CONTIG.some(c => nlT.indexOf(c[0]) >= 0 && nlT.indexOf(c[1]) >= 0);
+    const classe = !sinNorm || territ || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
     return {
       meta: META,
       misure: m,
@@ -2292,7 +2383,7 @@
       ['Complessi prematuri sopraventricolari / ventricolari', 'moderato'], ['TV non sostenuta', 'alto']
     ]],
     ['Infarto miocardico / OMI (modello "Queen of Hearts"-like, a regole)', [
-      ['STEMI (IV Definizione Universale, soglie per sesso/età; V UDMI 2026 in verifica)', 'critico'], ['STEMI posteriore V7–V9', 'critico'],
+      ['STEMI (IV Definizione Universale, soglie per sesso/età; soglie invariate nella V UDMI 2026, tabella 5)', 'critico'], ['STEMI posteriore V7–V9', 'critico'],
       ['STEMI-equivalente: OMI posteriore (STDmax V1–V4)', 'critico'], ['STEMI-equivalente: de Winter', 'critico'],
       ['STEMI-equivalente: T iperacute', 'critico'], ['STEMI-equivalente: Smith-modified Sgarbossa (BBS / stimolato)', 'critico'],
       ['Algoritmo di Barcellona (BBS)', 'critico'], ['Pattern di Aslanger', 'critico'], ['OMI inferiore con reciprocità aVL', 'critico'],

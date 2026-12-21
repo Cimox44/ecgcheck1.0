@@ -35,7 +35,10 @@
     // bigeminismo (corto-lungo alternati regolari) = extrasistoli, non FA
     let alt = 0; for (let i = 1; i < d.length; i++) if (d[i] * d[i - 1] < 0 && Math.abs(Math.abs(d[i]) - Math.abs(d[i - 1])) < 0.3 * Math.max(Math.abs(d[i]), Math.abs(d[i - 1]))) alt++;
     const bigem = d.length >= 4 && alt / (d.length - 1) >= 0.8;
-    const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && inl < 0.7 && !spiegati && !bigem;
+    // 1.8.0 (caso 17: FA con 14 RR letti, 11 entro ± 12% della mediana ma 3 cicli lunghi 1,2–1,5 × non spiegabili con battiti persi o
+    // pause compensatorie): con ≥ 10 RR bastano ≥ 3 cicli «inspiegati» e variabilità alta
+    let insp = 0; for (let i = 0; i < n; i++) { const x = rr[i], nx = i + 1 < n ? rr[i + 1] : null, pv = i ? rr[i - 1] : null; if (Math.abs(x - md) > md * 0.18 && Math.abs(x - 2 * md) > md * 0.15 && !(nx !== null && Math.abs(x + nx - 2 * md) <= md * 0.12) && !(pv !== null && Math.abs(x + pv - 2 * md) <= md * 0.12) && !(nx !== null && Math.abs(x + nx - md) <= md * 0.15) && !(pv !== null && Math.abs(x + pv - md) <= md * 0.15)) insp++; }
+    const ok = nrmssd >= 0.08 && pnn50 >= 0.5 && (inl < 0.7 || (n >= 10 && insp >= 3 && nrmssd >= 0.15)) && !spiegati && !bigem;
     return ok ? { nrmssd: Math.round(nrmssd * 100) / 100, pnn50: Math.round(pnn50 * 100), min: v[0], max: v[n - 1], n } : null;
   }
   function isIrregular(R) {
@@ -89,8 +92,11 @@
     const L = A.leads || {};
     const ok = k => L[k] && !L[k].unrel;
     const neg = k => ok(k) && L[k].S != null && L[k].S >= 3 && (L[k].R == null || L[k].R <= Math.max(2, 0.25 * L[k].S)) && !(L[k].Rp >= 1);
+    // 1.8.0: con onda J (notch terminale) in ≥ 2 derivazioni inferolaterali il QRS sembra largo per la J: la R «da BBS» deve
+    // avere il picco tardivo (≥ 50 ms), non solo la base larga (ripolarizzazione precoce sintetica letta come BBS)
+    const erJ = ['I', 'II', 'III', 'aVF', 'aVL', 'V4', 'V5', 'V6'].filter(k => ok(k) && L[k].jw >= 1).length >= 2;
     const latR = k => ok(k) && L[k].R != null && L[k].R >= 3 && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) &&
-      ((L[k].rpt != null && L[k].rpt >= 50) || (L[k].rW != null && L[k].rW >= 40));
+      ((L[k].rpt != null && L[k].rpt >= 50) || (!erJ && L[k].rW != null && L[k].rW >= 40));
     const rsr = k => ok(k) && L[k].Rp != null && L[k].Rp >= 1 && L[k].S != null && L[k].S >= 0.5;
     const sWide = k => ok(k) && L[k].sW != null && L[k].sW >= 40 && L[k].S >= 1;
     const lat = ['I', 'aVL', 'V5', 'V6'].filter(latR);
@@ -114,7 +120,8 @@
        • RS in V5–V6 senza q: ammesso dall'AHA come transizione spostata a sinistra (caso 24: R/S < 1 in V5, picco della R
          31–41 ms in V5–V6, mentre I e aVL hanno R monofasiche a picco tardivo 59–72 ms) → segnalato a parte. */
     const limb = k => k === 'I' || k === 'aVL';
-    const latAHA = k => ok(k) && L[k].R != null && L[k].R >= (limb(k) ? 2 : 3) && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= 55;
+    const tR = A.source === 'foto' && A.pxOrig && A.pxOrig < 7 ? 50 : 55; // 1.8.0: sotto 7 px/mm un pixel vale ≥ 6 ms: tolleranza di un pixel sul picco della R (caso 24 a 1800 px)
+    const latAHA = k => ok(k) && L[k].R != null && L[k].R >= (limb(k) ? 2 : 3) && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= tR;
     const qLat = ['I', 'V5', 'V6'].filter(k => ok(k) && L[k].Q != null && L[k].Q >= 0.5);
     const qOk = !qLat.some(k => L[k].Q >= 1) && qLat.length < 2;
     const rsLat = ['V5', 'V6'].filter(k => ok(k) && L[k].R != null && L[k].R >= 1 && L[k].S != null && L[k].S >= 1 && L[k].S > 0.3 * L[k].R && !(L[k].Q >= 0.5));
@@ -131,7 +138,7 @@
       out.lbbb = true; out.lat = lat; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe senza q in ' + lat.join(', '));
     } else if (!v1neg.length && latForte.length >= 3 && qrs >= 130 && noBBD) {
       out.lbbb = true; out.lat = latForte; out.prove.push('R larghe a picco tardivo senza q né S in ' + latForte.join(', '), 'V1–V2 non leggibili: verifica QS/rS');
-    } else if (v1neg.length && noBBD && qOk) {
+    } else if (v1neg.length && qOk && !['V1', 'V2'].some(rsr) && !sWide('I') && !v1rLarga) { // 1.8.0: con QS/rS in V1 una S larga nella sola V6 è la transizione spostata, non un BBDx (caso 24 a 1800 px)
       // 1.7.2: BBS completo secondo AHA 2009 con R laterali «da BBS» in ≥ 2 tra I, aVL, V5, V6 (sostituisce la regola
       // della 1.7.1 con QRS ≥ 140 ms, caso 23: ora basta QRS ≥ 120 ms)
       const latA = ['I', 'aVL', 'V5', 'V6'].filter(latAHA);
@@ -231,6 +238,11 @@
     // proposto solo come elemento della diagnosi differenziale di uno STE (≥ 1 mm in ≥ 2 derivazioni): senza STE il PR
     // sottoslivellato letto dalla foto (−0,5…−0,7 mm) non è distinguibile dal rumore di misura (caso 5: IVS senza STE)
     const steN = LEADS.filter(k => k !== 'aVR' && A.leads[k] && !A.leads[k].unrel && stEsclusi.indexOf(k) < 0 && A.leads[k].st != null && A.leads[k].st >= 1).length;
+    // 1.8.0 (caso 1 a 2324 px: PR −0,4…−0,6 mm in 6 derivazioni e +0,44 in aVR, escluso perché II e aVF erano a −0,42 e −0,48): il
+    // PR sottoslivellato vero è un VETTORE coerente → bastano −0,4 mm in ≥ 5 derivazioni (≥ 1 periferica, ≥ 3 precordiali) se
+    // aVR è specularmente ≥ +0,4 mm
+    const dep4 = ['I', 'II', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].filter(k => prd[k] != null && prd[k] <= -0.4 && prd[k] >= -2.5 && !(A.leads[k] && A.leads[k].unrel));
+    if (dep4.length >= 5 && dep4.some(k => /^(I|II|aVF)$/.test(k)) && dep4.filter(k => /^V/.test(k)).length >= 3 && prd.aVR != null && prd.aVR >= 0.4) dep4.forEach(k => { if (dep.indexOf(k) < 0) dep.push(k); });
     if (prOkDep && steN >= 2 && dep.length >= 3 && dep.some(k => /^(I|II|aVF)$/.test(k)) && dep.some(k => /^V/.test(k))) {
       set('pattern.prDep', true); data.autoPRDep = dep; lowConf['pattern.prDep'] = 'proposto dalla lettura automatica: PR sottoslivellato rispetto al TP in ' + dep.map(k => k + ' ' + r1(prd[k])).join(', ') + ' mm – verifica';
       if (prd.aVR != null && prd.aVR >= 0.5 && prd.aVR <= 2.5) { set('pattern.prAVR', true); lowConf['pattern.prAVR'] = 'proposto dalla lettura automatica: PR sopraslivellato in aVR +' + r1(prd.aVR) + ' mm – verifica'; }
@@ -239,14 +251,17 @@
       const M = A.machine || {}, G = A.glob || {}, R0 = A.rhythm;
       // 1.5.8 (caso 17 a 1800 px: FA letta come «ritmo sinusale + BAV I, PR 330»): «P» con PR > 300 ms su RR
       // irregolarmente irregolari = onde f/artefatti scambiati per P → si valuta come ritmo senza P
-      const pSpur = R0 && R0.pPresenti && R0.pr > 300 && afLike(Object.assign({}, R0, { pPresenti: false }));
+      // 1.8.0 (caso 17: con la traccia fedele le onde f prima del QRS danno «P» in 6 battiti su 8 ma a distanza variabile, 44 ms):
+      // con RR da FA, «P» con PR o picco che oscillano di ≥ 35 ms non sono P sinusali
+      const pSpur = R0 && R0.pPresenti && (R0.pr > 300 || Math.max(R0.prSpread || 0, R0.pkSpread || 0) >= 35) && afLike(Object.assign({}, R0, { pPresenti: false }));
       const R = pSpur ? Object.assign({}, R0, { pPresenti: false, pr: null }) : R0;
       if (pSpur) data.pSpurie = Math.round(R0.pr); else delete data.pSpurie;
       const pick = (m, g) => m != null ? m : (g != null ? Math.round(g) : null);
       // 1.5.3 (caso 14: PR 244 letto vs 184 stampato → falso BAV I): PR dalla foto solo se coerente tra i battiti
       // (dispersione ≤ 45 ms; sui casi reali con PR corretto 6–36 ms, nel caso 14 60 ms)
       // 1.5.4: per PR ≤ 200 ms (nessun BAV I in gioco) dispersione fino a 70 ms (caso 16: PR corto 110 letto, 104 stampato)
-      const prCoerente = !R || R.prSpread == null || R.prSpread <= 45 || (G.pr != null && G.pr <= 200 && R.prSpread <= 70);
+      const prCoerente = !R || R.prSpread == null || R.prSpread <= 45 || (G.pr != null && G.pr <= 200 && R.prSpread <= 70) ||
+        (G.pr != null && G.pr > 200 && R.prSpread <= 0.22 * G.pr && R.rrVar != null && R.rrVar <= 40); // 1.8.0 (caso 4, PR 260 stampato e letto, dispersione 52 ms): tolleranza proporzionale al PR se gli RR sono regolari
       // 1.6.3 (Daily ECG del 07/12, screenshot 3×4 a 3,7 px/mm: P riconosciute, PR 168–175 ms a ogni risoluzione, ma
       // qualità 60–69 → PR «—»): con qualità 50–69 il PR si propone se è nel range normale (120–200 ms, nessuna
       // diagnosi in gioco) e coerente tra i battiti (dispersione ≤ 45 ms); PR corto o lungo solo con qualità ≥ 70
@@ -355,12 +370,13 @@
            contigue inferiori o laterali (I, aVL, V4–V6, II, III, aVF; esclude V1–V3), QRS < 120 ms;
          • ST concavo / convesso: forma prevalente nelle derivazioni con ST ≥ 0,8 mm (≥ 2 derivazioni concordi);
          • segno di Spodick: TP discendente ≥ 0,8 mm (≤ 3 mm) in ≥ 3 derivazioni tra I, II, aVF, V2–V6 */
-      delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
+      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
       if (!unrel) {
         const LL = A.leads || {};
         const qG = (A.glob || {}).qrs;
         const jw = k => LL[k] && !LL[k].unrel && LL[k].jw >= 1 && stEsclusi.indexOf(k) < 0;
         const CTG = [['I', 'aVL'], ['II', 'III'], ['II', 'aVF'], ['III', 'aVF'], ['V4', 'V5'], ['V5', 'V6'], ['I', 'V6'], ['V6', 'II']];
+        data.autoJW = ['I', 'II', 'aVL', 'III', 'aVF', 'V4', 'V5', 'V6'].filter(jw); // 1.8.0: derivazioni con notch terminale (anche non contigue)
         const erPairs = CTG.filter(c => jw(c[0]) && jw(c[1]));
         const qNoJ = (() => { const v = LEADS.map(k => LL[k]).filter(l => l && !l.unrel && !(l.jw > 0) && l.qrs).map(l => l.qrs).sort((a, b) => a - b); return v.length >= 4 ? v[v.length >> 1] : null; })();
         if (erPairs.length && (qG == null || qG < 120 || (qNoJ != null && qNoJ < 120))) {

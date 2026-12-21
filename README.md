@@ -1,4 +1,4 @@
-# ECGcheck 1.7.7 — Analisi ECG assistita (PWA)
+# ECGcheck 1.8.0 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -22,6 +22,7 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `tools.js` | **Calcolatori** (asse esassiale, tabella ST a 12 derivazioni, QTc) e validazione/conversione mm–mV delle onde |
 | `criteri.js` | **Pagina «Criteri»**: testo con tabelle sinottiche e fonti (consultabile offline) |
 | `app.js` | Interfaccia, visualizzatore con calibro, lettura automatica, archivio, PDF, notifiche, registro di precisione |
+| `ecgtrace.js` | **Ricostruzione della traccia** nelle foto 6×2: griglia sottratta, righe e impulsi, QRS sovrapposti risolti insieme (1.8.0) |
 | `ecgphoto.js` | **Lettore automatico di FOTO ECG** (visione artificiale in JavaScript, offline) |
 | `autoread.js` | **Applicazione automatica** della lettura (affidabilità, valori a bassa affidabilità, nessuna diagnosi con lettura insufficiente) |
 | `twave.js` | **Calcolatore «Onda T»** (iperacuta, ischemica o altra eziologia) |
@@ -32,6 +33,27 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.8.0 (21/12/2026)
+
+Revisione settimanale: ricostruzione fedele del tracciato nelle foto 6×2 ad alto voltaggio e/o con griglia scura (casi 23–27).
+
+| Area | Prima (1.7.7) | Ora |
+|---|---|---|
+| Traccia (nuovo `ecgtrace.js`) | S profonde e R alte tagliate al contatto con la riga vicina; linee della griglia agganciate | Griglia raddrizzata e sottratta; percorso di ogni riga sull'inchiostro (programmazione dinamica); QRS simultanei risolti insieme, con un modello del battito medio e un secondo risolutore scelto per ripetibilità; battiti anomali, fuori passo o mancanti riletti sul battito tipico (solo se c'è l'inchiostro); fine comune delle righe. La lettura della 1.7.x resta come riserva e si usa se è più coerente |
+| Pannelli | Altezza fissa: S > 9 mm e R > 15 mm tagliate nel disegno | Altezza e linea di base adattate all'escursione |
+| Scala dei tempi | Passo medio della griglia (fino al 12% di differenza tra i due lati del foglio) | Passo locale della griglia: RR uguali a sinistra e a destra, colonne di 5 s al punto giusto |
+| Intervalli | QRS e QT dalla singola derivazione | Globali tra derivazioni simultanee; PR fino all'inizio globale del QRS se il QRS è largo; derivazioni con onda J escluse dalla durata del QRS |
+| Punto J | Sull'incisura dell'onda J: falso STE | Dopo l'onda J (Jt, Macfarlane 2015); periferiche controllate con la legge di Einthoven |
+| Variante normale | «Alto» con formula IVA o STE da onda J | «Non conclusivo» (regola 1.7.3); con onde J in ≥ 2 inferolaterali basta una derivazione a ST concavo se STE < 3 mm |
+| FA/flutter | STE < 2 mm sulle onde atriali → «alto» | «STEMI non escludibile» con l'indicazione di ripetere l'ECG |
+| BBS | Bloccato da una S larga in V6; falso Sgarbossa/Barcellona alla transizione RS | RS in V5–V6 ammesso (AHA 2009); elementi singoli al limite dell'errore solo informativi |
+| QT | Tangente sul segmento PR | Tangente sulla linea TP se il PR è sottoslivellato ≥ 0,4 mm; QTc 480–499 ms da una sola foto = «prolungato» (ESC 2022: ≥ 480 ms su ECG ripetuti) |
+| «ECG normale» | Anche con derivazioni non lette | Mai se mancano due derivazioni contigue o più di 2 derivazioni |
+| V UDMI 2026 | «da verificare» | Soglie di STE invariate (tabella 5), Q ≥ 40 ms o ≥ 25% della R, IM correlato a procedura (> 35 × URL a 24 h dopo chirurgia) |
+| Test | 5 file | `tests/trace_test.js` (nuovo, 14/14): ampiezze lette contro ampiezze disegnate su foto sintetiche; criteria 116/116, lvfunc 22/22, onset 19/19, asse 18/18, synth_photo 52/52 |
+
+Limiti dichiarati: foto con lato lungo ≤ 1800 px (≈ 6 px/mm) → STE e rapporti ST/S meno affidabili; QRS largo sovrastimato di ≈ 5–15 ms; ampiezze ± 1 mm.
 
 ## Novità 1.7.7 (15/12/2026)
 
