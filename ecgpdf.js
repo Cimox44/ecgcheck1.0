@@ -425,7 +425,10 @@
         if (best !== 0 && ((tV > 0 && sl > 0.01) || (tV < 0 && sl < -0.01))) break;
         if ((tV > 0 && sl < best) || (tV < 0 && sl > best)) { best = sl; kk = k; }
       }
-      if (best !== 0) { tEnd = kk + (base - s[kk]) / best; if (tEnd < tI || tEnd > tEndLim + 40) tEnd = null; }
+      // 1.8.0 (caso 1, PR sottoslivellato di 0,5 mm: QT letto 467 ms, tangente visiva ≈ 420): la tangente alla fine della T si
+      // interseca con la linea TP che segue la T, non con il segmento PR, se il TP è misurabile (216–250 ms prima del QRS seguente)
+      let bT = base; if (mo && mo.ink && nextC && best !== 0) { const z = nextC - 20 - 108, a = Math.max(kk + 15, z - 17); if (z - a >= 8) { const tp = median(s.slice(a, z)); if (Math.abs(tp - base) >= 0.4 && Math.abs(tp - base) <= 1.2 && Math.abs(tp - base) < 0.4 * Math.abs(tV)) bT = tp; } }
+      if (best !== 0) { tEnd = kk + (bT - s[kk]) / best; if (tEnd < tI || tEnd > tEndLim + 40) tEnd = null; }
     }
     // 1.3.3: livello del tratto TP (prima della P) → sottoslivellamento del PR (pericardite) = base PR − TP
     const rrB = prevC ? (c - prevC) * DT : nextC ? (nextC - c) * DT : 0;

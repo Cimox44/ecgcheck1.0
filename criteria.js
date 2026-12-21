@@ -1970,7 +1970,8 @@
       const alto = [];
       if (p.stOrizzontale) alto.push('ST orizzontale/discendente dopo J');
       if (['II', 'III', 'aVF'].some(l => stv[l] !== null && stv[l] >= 1)) alto.push('localizzazione inferiore');
-      if (LEADS.some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
+      // 1.8.0 (caso 7): J ≥ 2 mm solo nelle derivazioni inferiori e laterali (Macfarlane 2015 esclude V1–V3, dove 2 mm di STE sono normali)
+      if (['I', 'II', 'III', 'aVL', 'aVF', 'V4', 'V5', 'V6'].some(l => stv[l] !== null && stv[l] >= 2)) alto.push('J ≥ 2 mm');
       // 1.8.0 (caso 25, onde J lette automaticamente in V4–V5 con ST concavo): con ST ascendente dopo l'onda J (concavo in ≥ 2
       // derivazioni, mai orizzontale) il pattern è benigno anche con J ≥ 2 mm o sede inferiore (Tikkanen 2011; ESC 2022 VA)
       const asc = ((d.autoSTShape || {}).concavo || []).length >= 2 && !((d.autoSTShape || {}).convesso || []).length && !p.stOrizzontale;
@@ -2162,9 +2163,14 @@
     const det = [lbl + ' ' + r0(qtc) + ' ms; Bazett ' + r0(m.qtcBazett) + ', Fridericia ' + r0(m.qtcFridericia) + ', Hodges ' + r0(m.qtcHodges) + ' ms.'];
     if (m.fc && (m.fc > 90 || m.fc < 60)) det.push('FC fuori 60–90/min: Bazett è inaccurata (preferire Framingham/Fridericia).');
     const lim = sesso === 'F' ? 460 : 450;
+    const qtFotoNV = d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt'];
     if (qtc >= 500) {
       F.add(CAT.QT, 'qt-500', 'QT lungo marcato (QTc ≥ 500 ms)', LIV.CRIT, det.concat(['Rischio elevato di torsione di punta.']),
         'AHA/ACCF/HRS 2009; ESC 2022 VA', 'Sospendere farmaci che allungano il QT (crediblemeds.org), correggere K+ ≥ 4, Mg2+ ≥ 2; monitoraggio.');
+    } else if (qtc >= 480 && qtc < 500 && !c.sincope && qtFotoNV) {
+      // 1.8.0 (casi 1 e 10, QT letto 20–35 ms più lungo): il criterio ESC (≥ 480 ms) richiede ECG RIPETUTI; un solo valore letto dalla
+      // foto è un «QTc prolungato» da confermare, non una sospetta sindrome
+      F.add(CAT.QT, 'qt-lungo', 'QTc prolungato', LIV.MOD, det.concat(['Soglia ≥ ' + lim + ' ms (' + (sesso === 'F' ? 'donne' : 'uomini') + '). QT letto dalla foto: inserisci il valore stampato o misuralo con il calibro.', 'ESC 2022: QTc ≥ 480 ms su ECG RIPETUTI (o score di Schwartz > 3) fa sospettare una sindrome del QT lungo; escludere prima le forme acquisite (farmaci, ipoK+, ipoMg2+, ipoCa2+, bradicardia).']), 'AHA/ACCF/HRS 2009; ESC 2022 VA');
     } else if (qtc >= 480 || (qtc >= 460 && c.sincope)) {
       F.add(CAT.QT, 'lqts', 'Sospetta sindrome del QT lungo', LIV.ALTO,
         det.concat(['ESC 2022: diagnosi con QTc ≥ 480 ms su ECG ripetuti, oppure score di Schwartz > 3; QTc ≥ 460 ms con sincope inspiegata.', 'Escludere forme acquisite (farmaci, ipoK+, ipoMg2+, ipoCa2+, bradicardia).']),
