@@ -567,7 +567,7 @@
     // si allontanano di > 0,5 mm dalla mediana locale non sono onde dell'ECG (P ≥ 2 mm, T ≥ 4 mm) → interpolate
     let nSp = 0;
     paths.forEach((p, i) => {
-      const inQ = new Uint8Array(W); beatsU.forEach(b => b.forEach(c => { for (let x = Math.max(0, Math.round(c - mm * 2.7)); x <= Math.min(W - 1, c + mm * 2.7); x++) inQ[x] = 1; }));
+      const inQ = new Uint8Array(W); beatsU.forEach(b => b.forEach(c => { if (b.fals && b.fals.indexOf(c) >= 0) return; for (let x = Math.max(0, Math.round(c - mm * 2.7)); x <= Math.min(W - 1, c + mm * 2.7); x++) inQ[x] = 1; }));
       const y = new Float32Array(W).fill(NaN), r = Math.max(2, Math.round(mm * 1.2)); for (let x = p.x0; x <= p.x1; x++) if (p.yo[x] >= 0) y[x] = (p.yi[x] + p.yo[x]) / 2;
       const bad = new Uint8Array(W);
       for (let x = p.x0; x <= p.x1; x++) { if (inQ[x] || isNaN(y[x])) continue; const v = []; for (let k = -r; k <= r; k++) if (x + k >= p.x0 && x + k <= p.x1 && !isNaN(y[x + k])) v.push(y[x + k]); v.sort((a, b) => a - b); const m = v[v.length >> 1]; if (Math.max(Math.abs(p.yi[x] - m), Math.abs(p.yo[x] - m)) > mm * 0.5 && Math.abs(y[x] - m) > mm * 0.25) bad[x] = 1; }
@@ -576,6 +576,17 @@
       void i;
     });
     info.punte = nSp;
+    // SALTI ALLE ESTREMITÀ: negli ultimi (o primi) 2,5 mm di una riga un tratto verticale di > 3 mm che non ritorna è l'aggancio alla
+    // riga vicina o al bordo del foglio, non un'onda → la riga finisce (o comincia) prima del salto
+    paths.forEach(p => {
+      const ends = (from, sg) => {
+        const v = []; for (let k = Math.round(mm * 2.5); k <= mm * 6; k++) { const x = from - sg * k; if (x >= p.x0 && x <= p.x1 && p.yo[x] >= 0) v.push(p.yo[x]); } if (v.length < mm) return;
+        const b = pct(v, 0.5), y = sg > 0 ? p.yo[from] : p.yi[from]; if (y < 0 || Math.abs(y - b) <= mm * 3) return;
+        let c = -1; for (let k = Math.round(mm * 2.5); k >= 0; k--) { const x = from - sg * k; if (x < p.x0 || x > p.x1 || p.yo[x] < 0) continue; if (Math.max(Math.abs(p.yo[x] - b), Math.abs(p.yi[x] - b)) > mm) { c = x; break; } }
+        if (c < 0) return; for (let x = c; sg > 0 ? x <= from : x >= from; x += sg) p.yi[x] = p.yo[x] = -1; if (sg > 0) p.x1 = c - 1; else p.x0 = c + 1;
+      };
+      ends(p.x1, 1); ends(p.x0, -1);
+    });
     if (DBG) console.log('  tempi: preparazione', t1 - t0, 'righe', t2 - t1, 'QRS', now() - t2, 'punte tolte', nSp);
     return { Q, D: D0, paths, rows: RU, colU: cU, beats: beatsU, zones: lz.zones, info, P, ms: now() - t0 };
   }
@@ -772,8 +783,13 @@
       // battiti presenti in quasi tutte le righe (un percorso che ha agganciato una linea verticale crea «QRS» in 1–3 righe)
       const w0 = Math.round(mm * 2), ac = B0.map(b => paths.filter(p => { let t = 0; for (let x = Math.max(p.x0, b - w0); x <= Math.min(p.x1, b + w0); x++) if (p.yo[x] >= 0) t += Math.abs(p.yo[x] - p.yi[x]); return t >= mm * 3; }).length);
       const mxA = Math.max.apply(null, ac), rr0 = pct(B0.slice(1).map((b, i) => b - B0[i]), 0.75);
-      const B = []; B0.map((b, i) => [b, ac[i]]).filter(q => q[1] >= Math.max(3, mxA - 2)).sort((q, z) => z[1] - q[1]).forEach(q => { if (B.every(b => Math.abs(b - q[0]) > Math.max(mm * 6, rr0 * 0.5))) B.push(q[0]); });
+      const B = []; B0.map((b, i) => [b, ac[i]]).filter(q => q[1] >= Math.max(3, mxA - 2)).sort((q, z) => z[1] - q[1]).forEach(q => { if (B.every(b => Math.abs(b - q[0]) > Math.max(mm * 6, rr0 * 0.7))) B.push(q[0]); });
       B.sort((a, b) => a - b); if (B.length < 4) return;
+      // «battiti» presenti in poche righe e fuori dal passo degli altri: linee verticali o ombre, non QRS → non proteggono più le punte
+      // (righe con un salto verticale ≥ 1 mm in una colonna: i QRS ne hanno in quasi tutte, i pendii delle T no)
+      const aj = B0.map(b => paths.filter(p => { for (let x = Math.max(p.x0, b - w0); x <= Math.min(p.x1, b + w0); x++) if (p.yo[x] >= 0 && Math.abs(p.yo[x] - p.yi[x]) >= mm) return true; return false; }).length), mxJ = Math.max.apply(null, aj);
+      B0.fals = B0.filter((b, i) => B.indexOf(b) < 0 && aj[i] < mxJ - 1);
+      if (DBG) console.log('  battiti', B0.join(' '), 'veri', B.join(' '), 'righe', ac.join(' '), 'salti', aj.join(' '), 'falsi', B0.fals.join(' '));
       const rr = []; for (let i = 1; i < B.length; i++) rr.push(B[i] - B[i - 1]); const RR = pct(rr, 0.5), L = Math.round(Math.min(RR * 0.38, mm * 9)), Rg = Math.round(Math.min(RR * 0.66, mm * 17)), N = L + Rg + 1;
       paths.forEach((p, r) => {
         const xi = (k, j) => B[k] - L + j, okx = x => x >= p.x0 && x <= p.x1 && p.yo[x] >= 0;
@@ -794,6 +810,8 @@
           const inkOf = (dx, dy) => { let c = 0, n = 0; for (let j = 1; j < N; j++) { const x = xi(k, j) + dx; if (!okx(x) || T[j] !== T[j] || Ti[j] !== Ti[j]) continue; const [u, m] = seg(Math.round(b0 + Ti[j] + dy), Math.round(b0 + T[j] + dy), x); c += u; n += m; } return n ? c / n : 0; };
           let best = [0, 0, 0]; const DX = Math.round(mm), DY = Math.round(mm * 1.5);
           for (let dy = -DY; dy <= DY; dy += 2) for (let dx = -DX; dx <= DX; dx += 2) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
+          // riga incurvata (angolo del foglio piegato): se il battito tipico non trova il suo inchiostro si cerca fino a ± 4,5 mm
+          if (best[0] < 0.6) for (let dy = -DY * 3; dy <= DY * 3; dy += 2) { if (Math.abs(dy) <= DY) continue; for (let dx = -DX; dx <= DX; dx += 2) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; } }
           for (let dy = best[2] - 1, d2 = best[2] + 1; dy <= d2; dy++) for (let dx = best[1] - 1; dx <= best[1] + 1; dx++) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
           let c0 = 0, n0 = 0; for (let j = 1; j < N; j++) { const x = xi(k, j); if (!okx(x)) continue; const [u, m] = seg(p.yi[x], p.yo[x], x); c0 += u; n0 += m; }
           const cur = n0 ? c0 / n0 : 0; if (DBG) console.log('  battito tipico riga', r, 'x', B[k], 'scarto mm', (mx / mm).toFixed(1), 'inchiostro', cur.toFixed(2), '→', best[0].toFixed(2));
