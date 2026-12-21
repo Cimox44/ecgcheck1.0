@@ -1173,7 +1173,7 @@
      certezza; altrimenti si usa la S RICOSTRUITA dalle branche (stima): ≥ 0,20 → «OMI non escludibile – misura ST e S»
      (tag omiSosp, mai STEMI-equivalente da una stima); < 0,20 → probabilmente proporzionato. */
   function sgarbossa(d, F, ctx) {
-    const hits = [], barc = [], incerte = [], righe = [], nonVal = [];
+    const hits = [], barc = [], incerte = [], righe = [], nonVal = [], transiz = [];
     let c5 = false, c3 = false, c2 = false;
     const lc = d.lowConf || {}, man = d.manual || {};
     LEADS.forEach(l => {
@@ -1186,6 +1186,12 @@
       const pos = rr >= ss;
       const maxRS = Math.max(rr, ss);
       const riga = { l, r: rr, s: ss, sTipo: sMin ? (sEst ? 'stimata' : 'minima') : 'misurata', sEst, st: stv, ratio: null, esito: 'negativo' };
+      // 1.8.0 (caso 14: V4 con complesso RS di transizione, R 6,7 / S 2,6 mm e ST +1,2 mm in continuità con lo STE discordante di V3; prima
+      // la S di V4 non si leggeva): in un RS di transizione la «concordanza» non è definita; dalla foto uno STE < 1,5 mm accanto a
+      // una derivazione con S dominante e STE proporzionato non è un criterio positivo, ma va misurato
+      const iV = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(l), pv = iV > 0 ? ['V1', 'V2', 'V3', 'V4', 'V5'][iV - 1] : null;
+      const trans = d.fotoDaVerificare && !man['leads.' + l + '.st'] && pos && iV > 1 && ss >= 0.3 * rr && stv >= 1 && stv < 1.5 && (amp(d, pv, 's') || 0) > (amp(d, pv, 'r') || 0) && st(d, pv) !== null && st(d, pv) >= stv;
+      if (trans) { riga.esito = 'transizione RS: ST da misurare'; transiz.push(l + ' (R ' + f1(rr) + ' / S ' + f1(ss) + ', ST ' + f1(stv) + ' mm)'); righe.push(riga); return; }
       if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; riga.esito = 'POSITIVO (STE concordante)'; }
       if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; riga.esito = 'POSITIVO (STD concordante V1–V3)'; }
       if (!pos && stv >= 1 && ss > 0) {
@@ -1212,7 +1218,7 @@
     // tabella per derivazione (referto e pannelli «Derivazioni»)
     const tab = righe.map(x => ({ nome: x.l + (x.r >= x.s ? ' (QRS positivo)' : ' (QRS negativo)'), valore: 'ST ' + f1(x.st) + ' mm · R ' + f1(x.r) + ' / S ' + (x.sTipo === 'misurata' ? '' : '≥ ') + f1(x.s) + ' mm' + (x.sEst ? ' (stimata ≈ ' + f1(x.sEst) + ')' : '') + (x.ratio !== null ? ' · ST/S ' + f2(x.ratio) : ''),
       soglia: x.r >= x.s ? 'STE concordante ≥ 1 mm' : (['V1', 'V2', 'V3'].includes(x.l) ? 'STD concordante ≥ 1 mm; ' : '') + 'STE discordante con ST/S ≥ 0,25', esito: x.esito, fonte: 'Smith 2012; Meyers 2015' }));
-    const tabTxt = tab.map(r => r.nome + ': ' + r.valore + ' → ' + r.esito).concat(nonVal.length ? ['Non valutabili per Smith-Sgarbossa (R/S non misurate dalla foto: tracce sovrapposte o variabili): ' + nonVal.join(', ') + ' – misura R/S con lo strumento «Onda» per completare la valutazione.'] : []);
+    const tabTxt = tab.map(r => r.nome + ': ' + r.valore + ' → ' + r.esito).concat(nonVal.length ? ['Non valutabili per Smith-Sgarbossa (R/S non misurate dalla foto: tracce sovrapposte o variabili): ' + nonVal.join(', ') + ' – misura R/S con lo strumento «Onda» per completare la valutazione.'] : []).concat(transiz.length ? ['Complesso RS di transizione in ' + transiz.join(', ') + ': la concordanza ST–QRS non è definita; misura J con lo strumento «ST» e confronta con un ECG precedente.'] : []);
     if (hits.length) {
       const f = F.add(CAT.OMI, 'smith-sgarbossa', 'STEMI-equivalente: Smith-modified Sgarbossa positivo (' + label + ')', LIV.CRIT,
         tabTxt.concat(hits.map(h => 'Determinante → ' + h), ['Sgarbossa originale: punteggio ' + sgScore + (sgScore >= 3 ? ' (≥ 3, positivo)' : ' (< 3)') + '.',
@@ -2043,11 +2049,14 @@
     const flat = [], low = [], neg = [], stm = [], det = [];
     ['I', 'II', 'aVL', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].forEach(l => {
       const t = amp(d, l, 't'), r = amp(d, l, 'r') || 0, s = amp(d, l, 's') || 0;
+      // 1.8.0 (caso 26, ECG normale: T di I 0,8 mm e di aVL 0,4 mm con R di aVL 3,1 mm): margine di lettura della foto 0,25 mm sulla
+      // T piatta e 0,5 mm sulla R di aVL
+      const fT = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.t'], tFl = fT ? 0.75 : 1, rVL = fT ? 3.5 : 3;
       if (t !== null) {
-        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > 3);
+        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > rVL);
         const negOk = ['I', 'II', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r >= 5) || (l === 'aVF' && r >= 3 && r > s);
         if (t <= -1 && t > -5 && negOk) { neg.push(l); det.push(l + ': T ' + f1(t) + ' mm (negativa, Minnesota 5-2)'); }
-        else if (t > -1 && t < 1 && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
+        else if (t > -1 && t < tFl && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
         else if (t >= 1 && r >= 10 && t < 0.1 * r && sosp.indexOf(l) < 0 && flatOk) {
           low.push(l); det.push(l + ': T ' + f1(t) + ' mm con R ' + f1(r) + ' mm (T/R ' + Math.round(100 * t / r) + '% < 10%: bassa' + (t < r / 20 ? '; < 1/20 = Minnesota 5-4' : '') + ')');
         }

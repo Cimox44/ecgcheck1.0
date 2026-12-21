@@ -135,7 +135,7 @@
     for (let it = 0; it < 2; it++) { strH(); const B = warpField(Q, W, H, mm, false, xa, xb, ya, yb + 1); if (DBG) console.log('  V', it, V.max.toFixed(1), B.max.toFixed(2), B.n + '/' + B.tot); if (B.max < 0.4) break; V = fadd(V, B); }
     strH();
     for (let y = ya; y <= yb; y++) runMedian(Q, O, y * W, 1, W, rh);
-    for (let y = ya; y <= yb; y++) { vRow(y, 0); for (let x = 0; x < W; x++) { const f = Math.min(yb - 1.001, Math.max(ya, y - vf[x])), i = f | 0, a = f - i, s = i * W + x; hh[y * W + x] = O[s] * (1 - a) + O[s + W] * a + 0.5; } }
+    for (let y = ya; y <= yb; y++) { vRow(y, 0); for (let x = 0; x < W; x++) { let g = y - vf[x]; if (vf[x] > 1.5 || vf[x] < -1.5) { g = y - fat(V, g, x); g = y - fat(V, g, x); } /* 1.8.0: inversione esatta del campo dove il foglio è molto curvo (caso 23) */ const f = Math.min(yb - 1.001, Math.max(ya, g)), i = f | 0, a = f - i, s = i * W + x; hh[y * W + x] = O[s] * (1 - a) + O[s + W] * a + 0.5; } }
     const Q0 = { W, H, ya, yb, T, hh, vv, mm, R: new Uint8Array(N), G: new Uint8Array(N), U, rect: { width: W, height: H, data: out }, toU: (x, y) => { let u = x - fat(U, x, y); for (let i = 0; i < 4; i++) u = x - fat(U, u, y); return u; } };
     setRows(Q0, null);
     if (DBG) console.log('  griglia sottratta ms', now() - tt, 'linee', Q0.hCap.toFixed(0), Q0.vCap.toFixed(0), Q0.hThin, Q0.vThin);
@@ -520,6 +520,17 @@
       });
       info.push({ n: bts.length, tpl: nT });
     });
+    // 1.8.0 – FINE COMUNE DELLE RIGHE: nel 6×2 le tracce finiscono alla stessa ascissa; oltre la fine il percorso agganciava le
+    // linee della griglia (tratti orizzontali e gradini in fondo alla Visualizzazione)
+    {
+      const w = Math.round(mm * 4), lv = P.dark * 0.4, es = paths.map(p => { let c = 0; const on = x => { if (p.yo[x] < 0) return 0; const a = Math.min(p.yi[x], p.yo[x]), b = Math.max(p.yi[x], p.yo[x]); for (let y = a - 1; y <= b + 1; y++) if (y > 0 && y < H && Q.R[y * W + x] >= lv) return 1; return 0; };
+        let x = p.x1; for (let k = 0; k < w; k++) c += on(x - k); while (x - w > p.x0 + mm * 30 && !(c >= w * 0.7 && on(x))) { c += on(x - w) - on(x); x--; } return x; });
+      const q = es.slice().sort((a, b) => a - b); let lim = null;
+      for (let i = 0; i + 3 < q.length; i++) if (q[i + 3] - q[i] <= mm * 3) { lim = q[Math.min(q.length - 1, i + 3)] + Math.round(mm * 0.4); break; }
+      if (lim !== null) paths.forEach(p => { if (p.x1 > lim) { for (let x = lim + 1; x <= p.x1; x++) p.yi[x] = p.yo[x] = -1; p.x1 = lim; } });
+    }
+    info.alt = altPass(Q, paths, beatsU, RU, P, mm, lz.Z);
+    info.tipici = typicalBeats(Q, paths, beatsU, P, mm); if (info.tipici) info.tipici += typicalBeats(Q, paths, beatsU, P, mm);
     // PUNTE SPURIE fuori dai QRS (residui di una linea della griglia, scritte): escursioni più strette di 1,2 mm (< 48 ms) che
     // si allontanano di > 0,5 mm dalla mediana locale non sono onde dell'ECG (P ≥ 2 mm, T ≥ 4 mm) → interpolate
     let nSp = 0;
@@ -535,6 +546,239 @@
     info.punte = nSp;
     if (DBG) console.log('  tempi: preparazione', t1 - t0, 'righe', t2 - t1, 'QRS', now() - t2, 'punte tolte', nSp);
     return { Q, D: D0, paths, rows: RU, colU: cU, beats: beatsU, zones: lz.zones, info, P, ms: now() - t0 };
+  }
+  /* 1.8.0 – SECONDO RISOLUTORE (tracce di righe vicine sovrapposte su lunghi tratti: caso 7, R di V4 28 mm e di V5 26 mm che
+     attraversano la riga sopra; la S di V3 «rubava» la R di V4). Percorso ottimo per riga con due stati (salita/discesa, ogni
+     inversione costa ~0,6 mm), ritorno lungo una branca SINGOLA penalizzato (l'inchiostro di un tratto semplice vale una volta sola,
+     quello doppio degli incroci due) e tutte le precedenze tra righe adiacenti provate finestra per finestra. Per ogni QRS si
+     tiene la soluzione (delle due) che spiega più inchiostro con meno inversioni e meno tratti senza inchiostro */
+  const Alt = (() => {
+  function gains(K, pxmm) {
+    const { A, E, W, H, y0, y1 } = K, N = W * H, sg = Math.max(4, K.sigma);
+    const gv = new Int8Array(N), gh = new Int8Array(N); // guadagni ×100
+    const t0 = 1.6 * sg, t1 = 4.5 * sg;
+    const ev = (x, y) => { const k = y * W + x; return E[k] * 2 + (y > y0 ? E[k - W] : 0) + (y < y1 - 1 ? E[k + W] : 0); };
+    const eh = (x, y) => { const k = y * W + x; return E[k] * 2 + (x > 0 ? E[k - 1] : 0) + (x < W - 1 ? E[k + 1] : 0); };
+    const s = v => v <= t0 ? 0 : v >= t1 ? 1 : (v - t0) / (t1 - t0);
+    for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) {
+      const k = y * W + x, e = E[k], bg = A[k] - e;
+      const no = -110 * (1 - Math.min(0.5, Math.max(0, bg) / 90)); // assenza di inchiostro: poco informativa sulle linee della griglia
+      const ln = bg > 75 ? 0.3 * (bg - 75) : 0; // sulle linee marcate serve più inchiostro
+      const v = ev(x, y) / 4 - ln, h = eh(x, y) / 4 - ln, sv = s(v), sh = s(h);
+      if (sv > 0) { const l = x > 0 ? ev(x - 1, y) / 4 : -99, r = x < W - 1 ? ev(x + 1, y) / 4 : -99; gv[k] = v >= l && v >= r ? 100 * sv : 0; } else gv[k] = no;
+      if (sh > 0) { const u = y > y0 ? eh(x, y - 1) / 4 : -99, b = y < y1 - 1 ? eh(x, y + 1) / 4 : -99; gh[k] = h >= u && h >= b ? 100 * sh : 20 * sh; } else gh[k] = no;
+    }
+    K.gv = gv; K.gh = gh; return K;
+  }
+  // claims: Uint8Array (W×H) con i pixel già spiegati da un'altra riga (guadagno nullo). Due stati (ultimo movimento in
+  // salita / in discesa): ogni inversione costa ~0,6 mm (niente zig-zag dentro lo spessore del tratto).
+  // o.lo / o.hi: fascia attesa per colonna (battito tipico della derivazione, NaN = libera): uscirne di oltre o.tol costa
+  function path(K, yb, pxmm, xa, xb, claims, o) {
+    o = o || {};
+    const { W, gv, gh } = K, REV = 100 * pxmm * (o.rev || 0.6);
+    const up = Math.round((o.up || 32) * pxmm), dn = Math.round((o.dn || 32) * pxmm);
+    const ya = Math.max(K.y0 + 1, Math.round(yb) - up), ye = Math.min(K.y1 - 2, Math.round(yb) + dn), h = ye - ya + 1, n = xb - xa + 1;
+    const ent = [new Int16Array(n * h), new Int16Array(n * h)]; // valore = indice·2 + stato di arrivo dalla colonna precedente
+    const Vu = new Float32Array(h), Vd = new Float32Array(h), Zu = new Float32Array(h), Zd = new Float32Array(h);
+    const far = new Float32Array(h), hw = new Float32Array(h);
+    for (let i = 0; i < h; i++) { const dm = Math.abs(ya + i - yb) / pxmm; far[i] = 100 * (Math.max(0, (dm - 3) * 0.05) + Math.max(0, (dm - 9) * 0.06)); hw[i] = dm < 8 ? 1 : Math.max(0, 1 - (dm - 8) / 6); Vu[i] = Vd[i] = o.s0 != null ? (ya + i === o.s0 ? 0 : -1e9) : -Math.abs(ya + i - yb) * 60; }
+    const gc = new Float32Array(h), D = K.D;
+    for (let x = xa; x <= xb; x++) {
+      const base = (x - xa) * h, EU = ent[0], ED = ent[1], tv = o.lo ? o.lo[x - xa] : NaN, tv2 = o.hi ? o.hi[x - xa] : NaN, tl = o.tol || 0;
+      for (let i = 0; i < h; i++) {
+        const k = (ya + i) * W + x; let g = gh[k], v = gv[k]; if (claims && claims[k]) { if (g > 0) g = 0; if (v >= 0) v = D ? (D[k] >= 85 ? 12 : D[k] >= 68 ? -15 : -80) : 0; else v *= 0.8; } // inchiostro già spiegato da un'altra riga: riutilizzabile solo se il tratto è «doppio» (più scuro)
+        g = (g > 0 ? g * hw[i] : g) - far[i];
+        if (tv === tv) { const y = ya + i, dv = (y < tv ? tv - y : y > tv2 ? y - tv2 : 0) - tl; if (dv > 0) g -= dv * 12; }
+        gc[i] = v; Zu[i] = Vu[i] + g; Zd[i] = Vd[i] + g;
+      }
+      // salita (y decrescente): stato 0; discesa: stato 1
+      let c, z, e;
+      for (let i = h - 1; i >= 0; i--) {
+        if (Zu[i] >= Zd[i] - REV) { z = Zu[i]; e = i * 2; } else { z = Zd[i] - REV; e = i * 2 + 1; }
+        if (i < h - 1 && (c = Vu[i + 1] + gc[i]) > z) { Vu[i] = c; EU[base + i] = EU[base + i + 1]; } else { Vu[i] = z; EU[base + i] = e; }
+      }
+      for (let i = 0; i < h; i++) {
+        if (Zd[i] >= Zu[i] - REV) { z = Zd[i]; e = i * 2 + 1; } else { z = Zu[i] - REV; e = i * 2; }
+        if (i > 0 && (c = Vd[i - 1] + gc[i]) > z) { Vd[i] = c; ED[base + i] = ED[base + i - 1]; } else { Vd[i] = z; ED[base + i] = e; }
+      }
+    }
+    let bi = 0, bs = 0, bv = -1e18;
+    for (let i = 0; i < h; i++) for (let q = 0; q < 2; q++) { const V = q ? Vd : Vu; const v = o.s1 != null ? (ya + i === o.s1 ? V[i] : -1e17 + V[i]) : V[i] - Math.abs(ya + i - yb) * 60; if (v > bv) { bv = v; bi = i; bs = q; } }
+    const y = new Int16Array(n), ye0 = new Int16Array(n);
+    for (let x = n - 1, i = bi, q = bs; x >= 0; x--) { y[x] = ya + i; const e = ent[q][x * h + i]; i = e >> 1; q = e & 1; ye0[x] = ya + i; }
+    return { xa, xb, exit: y, entry: ye0, score: bv };
+  }
+  const mark = (C, W, p, a, b, v) => { for (let x = a; x <= b; x++) { const i = x - p.xa, u = Math.min(p.entry[i], p.exit[i]), w = Math.max(p.entry[i], p.exit[i]); for (let y = u - 1; y <= w + 1; y++) for (let k = -1; k <= 1; k++) if (x + k >= 0 && x + k < W) C[y * W + x + k] = v; } };
+  // inchiostro integrato in orizzontale (± 3 px) in un punto
+  const inkI = (K, k) => { const { E, W } = K; let s = 0; for (let j = -3; j <= 3; j++) { const e = E[k + j]; if (e > 0) s += e; } return s; };
+  // 2° stadio: il «ritorno» lungo il fianco di un tratto SINGOLO costa quanto si è guadagnato all'andata (una branca sola non
+  // può valere come salita e discesa); dove l'inchiostro è doppio (branche che si fondono all'apice, tracce sovrapposte) è libero
+  function flanks(K, P, pxmm) {
+    K.e1 = strokeInk(K, P, pxmm); if (!K.e1) return false;
+    const { gv, gh, W, y0, y1 } = K, i1 = K.e1, D = new Uint8Array(gv.length); // D: rapporto inchiostro/tratto singolo ×50
+    for (let y = y0; y < y1; y++) for (let x = 4; x < W - 4; x++) {
+      const k = y * W + x; if (gv[k] < 0) continue; const r = inkI(K, k) / i1; D[k] = Math.min(255, r * 50);
+      if (gv[k] === 0 && r < 1.5) { const g = Math.max(gv[k - 1], gv[k + 1], 30); gv[k] = -Math.round(0.95 * g * Math.min(1, (1.5 - r) / 0.3)); }
+    }
+    K.D = D; return true;
+  }
+  // scurezza tipica di UN tratto ripido (branche del QRS): serve a riconoscere i tratti sovrapposti di due righe
+  function strokeInk(K, P, pxmm) {
+    const v = [], { W, E } = K, m = Math.max(3, Math.round(pxmm * 0.5));
+    P.forEach(p => { for (let i = 1; i < p.exit.length - 1; i++) { const a = Math.min(p.entry[i], p.exit[i]), b = Math.max(p.entry[i], p.exit[i]); if (b - a < m) continue; const x = p.xa + i; for (let y = a + 1; y < b; y += 2) { const e = inkI(K, y * W + x); if (e > 0) v.push(e); } } });
+    if (v.length < 60) return 0; v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.4)];
+  }
+  // righe che si contendono lo stesso inchiostro nello stesso QRS: si prova ogni ordine di precedenza tra righe adiacenti
+  // e si tiene l'assegnazione che spiega più inchiostro in totale (ogni tratto conta una volta sola)
+  function resolve(K, ys, pxmm, P, claims, dbg) {
+    const { W } = K, n = ys.length, xa = P[0].xa, xb = P[0].xb, tol = Math.max(2, Math.round(pxmm * 0.3));
+    const conf = new Uint8Array(xb - xa + 1);
+    const rng = (p, x) => { const i = x - xa; return [Math.min(p.entry[i], p.exit[i]), Math.max(p.entry[i], p.exit[i])]; };
+    for (let r = 0; r + 1 < n; r++) for (let x = xa; x <= xb; x++) {
+      const a = rng(P[r], x), b = rng(P[r + 1], x);
+      // contesa: tratti comuni, oppure una riga oltre la metà della distanza
+      const ov = Math.min(a[1], b[1]) - Math.max(a[0], b[0]), md = (ys[r] + ys[r + 1]) / 2;
+      if (ov >= -tol || a[1] > md || b[0] < md) conf[x - xa] = 1;
+    }
+    const gap = Math.round(pxmm * 7), wins = []; let s = -1, e = -1;
+    for (let i = 0; i < conf.length; i++) if (conf[i]) { if (s < 0) s = i; else if (i - e > gap * 1.5) { wins.push([s, e]); s = i; } e = i; }
+    if (s >= 0) wins.push([s, e]);
+    const wn = wins.map(w => [Math.max(xa, xa + w[0] - gap), Math.min(xb, xa + w[1] + gap)]).filter(w => w[1] - w[0] < pxmm * 90);
+    let nCh = 0;
+    wn.forEach(([a, b]) => {
+      // righe coinvolte = catene di righe adiacenti in conflitto nella finestra
+      const link = []; for (let r = 0; r + 1 < n; r++) { let c = 0; const md = (ys[r] + ys[r + 1]) / 2; for (let x = a; x <= b; x++) { const p = rng(P[r], x), q = rng(P[r + 1], x); if (Math.min(p[1], q[1]) - Math.max(p[0], q[0]) >= -tol || p[1] > md || q[0] < md) c++; } link.push(c > 0); }
+      for (let r = 0; r < n;) {
+        let z = r; while (z + 1 < n && link[z]) z++;
+        if (z > r) {
+          const L = z - r + 1, dir = L - 1, st = {};
+          for (let q = r; q <= z; q++) { // estremi: posizione sulla propria linea di base
+            const near = x => { const v = P[q].exit[x - xa]; return Math.abs(v - ys[q]) < pxmm * 9 ? v : Math.round(ys[q]); };
+            st[q] = [near(a), near(b)];
+          }
+          let best = null; const tmp = new Map();
+          const run = ord => {
+            const cl = new Uint8Array(0); let tot = 0; const out = {}, marked = [];
+            ord.forEach(q => { const key = q + '|' + marked.map(m => m[0] + ':' + m[2]).join(','); let p = tmp.get(key); if (!p) { p = path(K, ys[q], pxmm, a, b, claims, { s0: st[q][0], s1: st[q][1] }); p.id = tmp.size; tmp.set(key, p); } out[q] = p; tot += p.score; marked.push([q, p, p.id]); mark(claims, W, p, a, b, 1); });
+            // pulizia della finestra
+            ord.forEach(q => mark(claims, W, out[q], a, b, 0));
+            if (!best || tot > best.tot) best = { tot, out, ord };
+          };
+          for (let c = 0; c < (1 << dir); c++) { // bit k = 1: la riga r+k precede la riga r+k+1
+            const ord = []; const done = new Set(); const pre = q => { const v = []; if (q > r && (c >> (q - r - 1)) & 1) v.push(q - 1); if (q < z && !((c >> (q - r)) & 1)) v.push(q + 1); return v; };
+            const visit = q => { if (done.has(q)) return; pre(q).forEach(visit); if (!done.has(q)) { done.add(q); ord.push(q); } };
+            for (let q = r; q <= z; q++) visit(q); run(ord);
+          }
+          for (let q = r; q <= z; q++) { const p = best.out[q]; let df = 0; for (let x = a; x <= b; x++) { const i = x - xa, k = x - a; if (Math.abs(P[q].exit[i] - p.exit[k]) > pxmm) df++; P[q].exit[i] = p.exit[k]; P[q].entry[i] = p.entry[k]; } if (df) nCh++; }
+          if (dbg) console.log('finestra', a, b, 'righe', r, z, 'ordine', best.ord.join('>'), Math.round(best.tot));
+        }
+        r = z + 1;
+      }
+    });
+    return nCh;
+  }
+  function solve(Q, ys, mm, xa, xb) {
+    const { W, H, R, T, ya, yb } = Q, N = W * H, E = new Int16Array(N); for (let i = 0; i < N; i++) E[i] = R[i];
+    const h = new Uint32Array(256); let c = 0; for (let y = ya; y < yb; y += 3) for (let x = 0; x < W; x += 3) { const v = R[y * W + x]; if (v) { h[v]++; c++; } } let a = 0, md = 0; for (; md < 256; md++) { a += h[md]; if (a > c / 2) break; }
+    const K = { A: T, E, W, H, y0: ya + 3, y1: yb - 3, sigma: Math.max(4, md * 1.48) }; gains(K, mm);
+    const go = () => ys.map(y => path(K, y, mm, xa, xb, null)); let P = go(); if (flanks(K, P, mm)) P = go();
+    resolve(K, ys, mm, P, new Uint8Array(N)); return P;
+  }
+  return { solve };
+  })();
+  // inchiostro spiegato dai percorsi di tutte le righe in una finestra: pixel d'inchiostro coperti − tratti senza inchiostro −
+  // inversioni in eccesso (una derivazione ha di norma ≤ 4 inversioni ampie nel QRS)
+  function winScore(Q, get, nR, xa, xb, y0, y1, lv, mm, Z) {
+    const { W, R } = Q, bw = xb - xa + 1, C = new Uint8Array(bw * (y1 - y0 + 1)); let waste = 0, rev = 0, tot = 0, exp = 0;
+    for (let r = 0; r < nR; r++) {
+      let dir = 0, run = 0, n = 0;
+      for (let x = xa; x <= xb; x++) {
+        const q = get(r, x); if (!q) continue; const [e, z] = q, a = Math.max(y0, Math.min(e, z)), b = Math.min(y1, Math.max(e, z));
+        for (let y = a; y <= b; y++) { const k = y * W + x; if (b - a > 2 && R[k] < lv && R[k - 1] < lv && R[k + 1] < lv) waste++; for (let d = -2; d <= 2; d++) { const xx = x + d - xa; if (xx >= 0 && xx < bw) C[(y - y0) * bw + xx] = 1; } }
+        const s = Math.sign(z - e), m = Math.abs(z - e); if (s) { if (s === dir) run += m; else { if (run >= mm * 2) n++; dir = s; run = m; } }
+      }
+      if (run >= mm * 2) n++; rev += Math.max(0, n - 4);
+    }
+    for (let y = y0; y <= y1; y++) for (let x = xa; x <= xb; x++) { const k = y * W + x; if (R[k] < lv || (Z && Z[k])) continue; tot++; if (C[(y - y0) * bw + x - xa]) exp++; }
+    return { v: exp - waste * 1.5 - rev * mm * 4, un: tot - exp, tot, waste, rev };
+  }
+  function altPass(Q, paths, beatsU, RU, P, mm, Z) {
+    const { W, H } = Q, lv = P.dark * 0.45, hw = Math.round(mm * 3), y0 = Math.max(Q.ya + 3, Math.round(RU[0].y - mm * 22)), y1 = Math.min(Q.yb - 3, Math.round(RU[RU.length - 1].y + mm * 14)), nR = paths.length;
+    const bts = [].concat.apply([], beatsU).filter(b => b - hw > 4 && b + hw < W - 5), g0 = (r, x) => paths[r].x0 <= x && paths[r].x1 >= x && paths[r].yo[x] >= 0 ? [paths[r].yi[x], paths[r].yo[x]] : null;
+    const S0 = bts.map(b => winScore(Q, g0, nR, b - hw, b + hw, y0, y1, lv, mm, Z));
+    const sosp = S0.filter(s => s.un > mm * mm * 6 || s.rev > 0).length;
+    if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('  QRS con inchiostro non spiegato', sosp + '/' + bts.length, S0.map(s => s.un + ':' + s.waste + ':' + s.rev).join(' '));
+    if (sosp < 2) return 0;
+    const xa = Math.max(3, Math.min.apply(null, paths.map(p => p.x0))), xb = Math.min(W - 5, Math.max.apply(null, paths.map(p => p.x1))), A = Alt.solve(Q, RU.map(r => r.y), mm, xa, xb), g1 = (r, x) => x >= A[r].xa && x <= A[r].xb && g0(r, x) ? [A[r].entry[x - A[r].xa], A[r].exit[x - A[r].xa]] : null;
+    /* scelta per colonna del foglio (battiti simultanei): la soluzione giusta è RIPETIBILE da un battito all'altro (stessa R e stessa
+       S in ogni riga) e senza inversioni in eccesso; quella sbagliata cambia a ogni battito. L'altra soluzione vale solo se è più
+       ripetibile e non perde ampiezza (traccia chiara del caso 26: branche invisibili nel singolo battito → resta la prima) */
+    let n = 0;
+    beatsU.forEach(B0 => {
+      const B = B0.filter(b => b - hw > 4 && b + hw < W - 5); if (B.length < 4) return;
+      const stat = g => {
+        let sp = 0, am = 0, rv = 0; for (let r = 0; r < nR; r++) { const U = [], D = []; B.forEach(b => { const q0 = g(r, b - hw), q9 = g(r, b + hw); if (!q0 || !q9) return; const bl = (q0[0] + q9[1]) / 2; let u = 0, d = 0; for (let x = b - hw; x <= b + hw; x++) { const q = g(r, x); if (!q) continue; u = Math.max(u, bl - Math.min(q[0], q[1])); d = Math.max(d, Math.max(q[0], q[1]) - bl); } U.push(u / mm); D.push(d / mm); });
+          if (U.length < 4) continue; sp += pct(U, 0.8) - pct(U, 0.2) + pct(D, 0.8) - pct(D, 0.2); am += pct(U, 0.5) + pct(D, 0.5); }
+        B.forEach(b => { rv += winScore(Q, g, nR, b - hw, b + hw, y0, y1, lv, mm, Z).rev; }); return { sp, am, rv: rv / B.length };
+      };
+      const a = stat(g0), z = stat(g1); if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('   colonna', B[0], JSON.stringify(a), '→', JSON.stringify(z));
+      if (!(z.sp + 2 * z.rv < a.sp + 2 * a.rv - 3 && z.sp < a.sp && z.am >= 0.92 * a.am)) return;
+      B.forEach(b => { n++; paths.forEach((p, r) => { for (let x = b - hw; x <= b + hw; x++) { const q = g1(r, x); if (q) { p.yi[x] = q[0]; p.yo[x] = q[1]; } } }); });
+    });
+    return n;
+  }
+  /* 1.8.0 – BATTITO TIPICO (caso 23 a 2600 px, angolo del foglio piegato: V4–V6 degli ultimi 2 battiti agganciavano le linee
+     verticali della griglia → ST scartato, QRS «183 ms»). Nella stessa derivazione i battiti si somigliano: dove il percorso di
+     un battito esce dalla fascia del battito mediano (> 1,2 mm), il battito mediano viene sovrapposto all'inchiostro (± 1 mm in
+     orizzontale, ± 1,5 mm in verticale). Se l'inchiostro lo conferma (≥ 60% del tratto, e non meno del percorso letto) il battito
+     si rilegge lungo quella fascia; altrimenti (extrasistole, battito davvero diverso) resta com'è */
+  function typicalBeats(Q, paths, beatsU, P, mm) {
+    const { W, H, R } = Q, lv = P.dark * 0.4; let nFix = 0;
+    const seg = (y0, y1, x) => { const a = Math.max(1, Math.min(y0, y1)), b = Math.min(H - 2, Math.max(y0, y1)); let c = 0; for (let y = a; y <= b; y++) if (R[y * W + x] >= lv || R[y * W + x - 1] >= lv || R[y * W + x + 1] >= lv) c++; return [c, b - a + 1]; };
+    beatsU.forEach(B0 => {
+      if (!B0 || B0.length < 4) return;
+      // battiti presenti in quasi tutte le righe (un percorso che ha agganciato una linea verticale crea «QRS» in 1–3 righe)
+      const w0 = Math.round(mm * 2), ac = B0.map(b => paths.filter(p => { let t = 0; for (let x = Math.max(p.x0, b - w0); x <= Math.min(p.x1, b + w0); x++) if (p.yo[x] >= 0) t += Math.abs(p.yo[x] - p.yi[x]); return t >= mm * 3; }).length);
+      const mxA = Math.max.apply(null, ac), rr0 = pct(B0.slice(1).map((b, i) => b - B0[i]), 0.75);
+      const B = []; B0.map((b, i) => [b, ac[i]]).filter(q => q[1] >= Math.max(3, mxA - 2)).sort((q, z) => z[1] - q[1]).forEach(q => { if (B.every(b => Math.abs(b - q[0]) > Math.max(mm * 6, rr0 * 0.5))) B.push(q[0]); });
+      B.sort((a, b) => a - b); if (B.length < 4) return;
+      const rr = []; for (let i = 1; i < B.length; i++) rr.push(B[i] - B[i - 1]); const RR = pct(rr, 0.5), L = Math.round(Math.min(RR * 0.38, mm * 9)), Rg = Math.round(Math.min(RR * 0.66, mm * 17)), N = L + Rg + 1;
+      paths.forEach((p, r) => {
+        const xi = (k, j) => B[k] - L + j, okx = x => x >= p.x0 && x <= p.x1 && p.yo[x] >= 0;
+        const at = (k, j) => { const x = xi(k, j); return okx(x) ? p.yo[x] : NaN; };
+        const md = a => { const v = a.filter(z => z === z); return v.length >= 2 ? pct(v, 0.5) : NaN; };
+        const q0 = Math.max(0, L - Math.round(mm * 5)), q1 = L - Math.round(mm * 2);
+        const bl = B.map((_, k) => { const v = []; for (let j = q0; j <= q1; j++) v.push(at(k, j)); return md(v); });
+        if (bl.filter(v => v === v).length < 4) return;
+        const T = new Float32Array(N), Ti = new Float32Array(N); for (let j = 0; j < N; j++) { T[j] = md(B.map((_, k) => at(k, j) - bl[k])); Ti[j] = md(B.map((_, k) => { const x = xi(k, j); return okx(x) ? p.yi[x] - bl[k] : NaN; })); }
+        const h = Math.max(2, Math.round(mm * 0.35)), lo = new Float32Array(N).fill(NaN), hi = new Float32Array(N).fill(NaN);
+        for (let j = 0; j < N; j++) for (let q = Math.max(0, j - h); q <= Math.min(N - 1, j + h); q++) if (T[q] === T[q]) { lo[j] = lo[j] === lo[j] ? Math.min(lo[j], T[q], Ti[q]) : Math.min(T[q], Ti[q]); hi[j] = hi[j] === hi[j] ? Math.max(hi[j], T[q], Ti[q]) : Math.max(T[q], Ti[q]); }
+        B.forEach((_, k) => {
+          let b0 = bl[k]; if (b0 !== b0) return;
+          // linea di base fuori posto anch'essa: si usa quella dei battiti vicini
+          const nb = [bl[k - 1], bl[k + 1]].filter(v => v === v); if (nb.length && Math.min.apply(null, nb.map(v => Math.abs(v - b0))) > mm * 2) b0 = nb.reduce((a, v) => a + v, 0) / nb.length;
+          let bad = 0, mx = 0; for (let j = 0; j < N; j++) { const v = at(k, j) - b0; if (v !== v || lo[j] !== lo[j]) continue; const d = v < lo[j] ? lo[j] - v : v > hi[j] ? v - hi[j] : 0; if (d > mm * 1.2) bad++; if (d > mx) mx = d; }
+          if (bad < 3 || mx < mm * 1.5) return;
+          const inkOf = (dx, dy) => { let c = 0, n = 0; for (let j = 1; j < N; j++) { const x = xi(k, j) + dx; if (!okx(x) || T[j] !== T[j] || Ti[j] !== Ti[j]) continue; const [u, m] = seg(Math.round(b0 + Ti[j] + dy), Math.round(b0 + T[j] + dy), x); c += u; n += m; } return n ? c / n : 0; };
+          let best = [0, 0, 0]; const DX = Math.round(mm), DY = Math.round(mm * 1.5);
+          for (let dy = -DY; dy <= DY; dy += 2) for (let dx = -DX; dx <= DX; dx += 2) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
+          for (let dy = best[2] - 1, d2 = best[2] + 1; dy <= d2; dy++) for (let dx = best[1] - 1; dx <= best[1] + 1; dx++) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
+          let c0 = 0, n0 = 0; for (let j = 1; j < N; j++) { const x = xi(k, j); if (!okx(x)) continue; const [u, m] = seg(p.yi[x], p.yo[x], x); c0 += u; n0 += m; }
+          const cur = n0 ? c0 / n0 : 0; if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('  battito tipico riga', r, 'x', B[k], 'scarto mm', (mx / mm).toFixed(1), 'inchiostro', cur.toFixed(2), '→', best[0].toFixed(2));
+          if (best[0] < 0.6 || best[0] < cur - 0.05) return;
+          nFix++; const [, dx, dy] = best, w = Math.round(mm * 0.9); let prev = null;
+          for (let j = 0; j < N; j++) {
+            const x = xi(k, j) + dx; if (!okx(x) || T[j] !== T[j] || Ti[j] !== Ti[j]) continue;
+            const a = Math.round(b0 + Ti[j] + dy), z = Math.round(b0 + T[j] + dy);
+            if (Math.abs(a - z) <= 2) { // tratto lento: quota dell'inchiostro più scuro vicino alla fascia
+              let bv = -1, by = z; for (let y = z - w; y <= z + w; y++) { if (y < 1 || y > H - 2) continue; const v = R[y * W + x] + R[y * W + x - 1] * 0.5 + R[y * W + x + 1] * 0.5 - Math.abs(y - z) * P.dark * 0.05 - (prev !== null ? Math.abs(y - prev) * P.dark * 0.1 : 0); if (v > bv) { bv = v; by = y; } }
+              if (bv < lv) by = z; p.yi[x] = prev !== null && Math.abs(prev - by) <= 2 ? prev : by; p.yo[x] = by; prev = by;
+            } else { p.yi[x] = prev !== null ? prev : a; p.yo[x] = z; prev = z; }
+          }
+        });
+      });
+    });
+    return nFix;
   }
   /* 10) DAL PERCORSO AI PUNTI del segnale (px): tratti piani = baricentro dell'inchiostro (sub-pixel); tratti ripidi = ingresso e
      uscita della colonna; le punte di R e S (cambio di direzione) si accorciano di metà dello spessore della linea */

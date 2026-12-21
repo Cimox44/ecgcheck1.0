@@ -2132,7 +2132,7 @@
       const T = TR.trace(Q, src.map(o => ({ y: o.y, xS: xsOf(o) - pxmm * 0.8, xE: Math.min(outW - 4, xsOf(o) + 2 * half + pxmm) })), [sx, sx + half]);
       const nr = src.map((o, i) => { const q = TR.toPoints(T, i); return Object.assign({}, o.r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(outW), xStart: xsOf(o) - pxmm }); });
       const np = src.map((o, i) => ({ r: nr[i], p: o.p }));
-      resB = finish(nr, np, Q.rect, { metodo: 'griglia', ms: T.ms, battiti: T.info.map(q => q.n + '/' + q.tpl), righe: own ? 'pulite' : 'precedenti' }, g2, p2);
+      resB = finish(nr, np, Q.rect, { metodo: 'griglia', ms: T.ms, tipici: T.info.tipici, secondo: T.info.alt, battiti: T.info.map(q => q.n + '/' + q.tpl), righe: own ? 'pulite' : 'precedenti' }, g2, p2);
     } catch (e) { if (opts.debug) console.log('ecgtrace', e && e.stack); }
     if (quick) {
       const sq = resB && resB.ok ? readScore(resB) : null;
