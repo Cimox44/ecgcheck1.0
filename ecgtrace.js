@@ -247,6 +247,31 @@
     return best;
   }
 
+  /* PASSO ORIZZONTALE LOCALE (caso 25: metà sinistra del foglio più vicina all'obiettivo, 8% di differenza tra i due lati → RR di
+     33 mm a sinistra e 30,5 a destra, colonna di 5 s tagliata troppo presto): passo della griglia in finestre di 45 mm sulle linee
+     già raddrizzate, polinomio di 2° grado sulle finestre coerenti. Restituisce f(x) in px/mm e la variazione tra i due estremi */
+  function gridLocalX(Q, m0) {
+    const { W, vv, ya, yb } = Q, sw = Math.round(m0 * 45), st = Math.round(m0 * 9), P = [];
+    const p = new Float32Array(W); for (let y = ya; y <= yb; y += 3) { const o = y * W; for (let x = 0; x < W; x++) p[x] += vv[o + x]; }
+    const r = Math.round(m0 * 2.5), q = new Float32Array(W); let acc = 0, c = 0; for (let k = -r; k < W + r; k++) { if (k + r < W) { acc += p[k + r]; c++; } if (k - r - 1 >= 0) { acc -= p[k - r - 1]; c--; } if (k >= 0 && k < W) q[k] = p[k] - acc / Math.max(1, c); }
+    for (let a = Math.round(W * 0.02); a + sw <= W * 0.98; a += st) {
+      let e0 = 0; for (let k = 0; k < sw; k++) e0 += q[a + k] * q[a + k]; if (!(e0 > 0)) continue;
+      const ac = l => { const i = Math.floor(l), f = l - i; let s = 0; for (let k = 0; k + i + 1 < sw; k++) s += q[a + k] * (q[a + k + i] * (1 - f) + q[a + k + i + 1] * f); return s / e0 / (1 - l / sw); };
+      let b = null; for (let m = m0 * 0.86; m <= m0 * 1.14; m += m0 * 0.003) { const v = ac(5 * m) + ac(10 * m) + 0.7 * ac(15 * m); if (!b || v > b.v) b = { v, m }; }
+      if (b.v > 1.1 && b.m > m0 * 0.865 && b.m < m0 * 1.135) P.push({ x: a + sw / 2, m: b.m, v: b.v });
+    }
+    if (P.length < 8) return null;
+    const fit = U => { // minimi quadrati di 2° grado, ascissa normalizzata
+      const S = [0, 0, 0, 0, 0], T = [0, 0, 0]; U.forEach(o => { const x = o.x / W; let z = 1; for (let i = 0; i < 5; i++) { S[i] += z; if (i < 3) T[i] += z * o.m; z *= x; } });
+      const M = [[S[0], S[1], S[2], T[0]], [S[1], S[2], S[3], T[1]], [S[2], S[3], S[4], T[2]]];
+      for (let i = 0; i < 3; i++) { let k = i; for (let j = i + 1; j < 3; j++) if (Math.abs(M[j][i]) > Math.abs(M[k][i])) k = j; [M[i], M[k]] = [M[k], M[i]]; if (Math.abs(M[i][i]) < 1e-12) return null; for (let j = 0; j < 3; j++) if (j !== i) { const g = M[j][i] / M[i][i]; for (let z = i; z < 4; z++) M[j][z] -= g * M[i][z]; } }
+      const k = [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]]; return x => k[0] + k[1] * x / W + k[2] * x * x / W / W;
+    };
+    let U = P, f = null; for (let it = 0; it < 4; it++) { f = fit(U); if (!f) return null; const K = U.filter(o => Math.abs(f(o.x) - o.m) < m0 * 0.02); if (K.length === U.length) break; if (K.length < 8 || K.length < P.length * 0.6) return null; U = K; }
+    const xa = U[0].x, xb = U[U.length - 1].x; if (xb - xa < W * 0.5) return null; // il polinomio non si estrapola oltre le finestre misurate
+    const g = x => f(Math.max(xa, Math.min(xb, x))); let mn = Infinity, mx = 0; for (let x = xa; x <= xb; x += m0 * 4) { const v = g(x); mn = Math.min(mn, v); mx = Math.max(mx, v); }
+    return { f: g, vari: mx / mn - 1, n: U.length, of: P.length, mn, mx, W };
+  }
   /* 2) TRATTI RIPIDI: integrale lungo segmenti quasi verticali (lunghezza 1,3 o 3,6 mm) dell'inchiostro residuo; le righe della
      griglia (dove l'inchiostro chiaro non si distingue) pesano poco; cresta = valore meno la media a ± 0,35 mm → i tratti sottili
      e chiari del QRS emergono dal rumore degli incroci della griglia */
@@ -811,5 +836,5 @@
     }
     return { cols, pts, th: thick, x0: p.x0, x1: p.x1 };
   }
-  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, setRows, inkMask, rows6, pulses6, gridStepX, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
+  root.ECGTrace = { trace, toPoints, dbg: v => { DBG = v; }, prepare, setRows, inkMask, rows6, pulses6, gridStepX, gridLocalX, steep, rowPath, levels, fillCosts, _t: { fuse, runMedian, paperLevel, pct, warpField } };
 })(typeof window !== 'undefined' ? window : this);

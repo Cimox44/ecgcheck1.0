@@ -8,10 +8,10 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.7.7',
-    criteriaVersion: '2026.12.15g',
-    lastReview: '2026-12-14',
-    nextReview: '2026-12-21',
+    version: '1.8.0',
+    criteriaVersion: '2026.12.21a',
+    lastReview: '2026-12-21',
+    nextReview: '2026-12-28',
     riferimenti: [
       'Surawicz B et al. AHA/ACCF/HRS Recommendations Part III: intraventricular conduction disturbances. Circulation 2009;119:e235-e240 (BBDx, EAS, blocco bifascicolare, ritardo aspecifico QRS > 110 ms)',
       'Glikson M et al. 2021 ESC Guidelines on cardiac pacing and cardiac resynchronization therapy. Eur Heart J 2021;42:3427-3520 (blocco bifascicolare, sincope)',

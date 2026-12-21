@@ -138,6 +138,8 @@
         T(['Regola di sicurezza', 'Conclusione'], [
           ['Qualunque segno specifico di occlusione: reciprocità (fuori da aVR/V1), STD in aVL con STE inferiore, STE III > II, ST convesso, onde Q, T iperacute, distorsione terminale, formula positiva, pattern OMI', '<b>STEMI/OMI prevale</b>: la pericardite o la RP non lo declassano'],
           ['1.7.3 – Solo criteri di voltaggio di STEMI, nessun segno di occlusione, STE < 5 mm, ST concavo + almeno uno tra onde J, formula IVA negativa, PR alterato/Spodick con STE diffuso, STE sia in I sia in II con ≥ 3 territori', 'scheda Infarto <b>«STE senza segni di occlusione – non conclusivo»</b>: ripolarizzazione precoce / variante (o pericardite) più probabile, OMI non escluso; nessuna arteria né rete STEMI; ECG precedenti, troponina hs seriata, ECG seriati, ecocardiogramma'],
+          ['1.8.0 – Onde J in ≥ 2 derivazioni inferolaterali lette dalla foto, STE < 3 mm e R di V4 o V5 ≥ 15 mm', 'basta una derivazione a ST concavo per applicare la regola 1.7.3 (<b>«non conclusivo»</b>); reciprocità, Q nuove, ST convesso o T iperacute la escludono sempre'],
+          ['1.8.0 – STE < 2 mm con FA, flutter o ritmo irregolare e nessun segno forte di occlusione', '<b>«STEMI non escludibile»</b>: le onde atriali sovrapposte simulano o nascondono uno STE; ripetere l\'ECG (anche a frequenza più bassa) e misurare J su più battiti'],
           ['Solo criteri di voltaggio senza alcuno degli elementi sopra', 'STEMI (scheda Infarto «alto»)'],
           ['OMI non escludibile (valori incerti dalla foto)', 'pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'],
           ['Post-cardiochirurgia', 'pericardite post-pericardiotomica frequente, ma STE localizzato con reciprocità o Q nuove → escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)']
@@ -319,7 +321,7 @@
       id: 'qt', titolo: 'QT, QTc ed elettroliti', data: '11/2026',
       fonte: 'Rautaharju PM et al. AHA/ACCF/HRS 2009 Part IV; Zeppenfeld K et al. 2022 ESC VA; Sagie 1992; Bogossian 2014; ERC 2025',
       html: T(['Parametro', 'Valori'], [
-        ['QTc prolungato', '≥ 450 ms uomo, ≥ 460 ms donna'], ['LQTS (ESC 2022)', 'QTc ≥ 480 ms, o score di Schwartz > 3, o ≥ 460 ms con sincope inspiegata'], ['Rischio di torsione', 'QTc ≥ 500 ms o aumento ≥ 60 ms'],
+        ['QTc prolungato', '≥ 450 ms uomo, ≥ 460 ms donna'], ['LQTS (ESC 2022)', 'QTc ≥ 480 ms su ECG ripetuti, o score di Schwartz > 3, o ≥ 460 ms con sincope inspiegata (1.8.0: 480–499 ms da una sola foto = «QTc prolungato» da confermare)'], ['Rischio di torsione', 'QTc ≥ 500 ms o aumento ≥ 60 ms'],
         ['QT corto', '≤ 360 ms con anamnesi/familiarità; ≤ 340 ms'], ['Formule', 'Framingham QT + 154·(1 − RR); Fridericia QT/∛RR; Bazett QT/√RR (inaffidabile fuori 60–90/min); Hodges QT + 1,75·(FC − 60)'],
         ['QRS largo', 'QT modificato (Bogossian): QT − 50% QRS; oppure JT'],
         ['Iperkaliemia', 'T appuntite → P piatte/PR lungo → QRS largo → onda sinusoidale → FV/asistolia'], ['Ipokaliemia', 'onde U, STD, T piatte, QU lungo'], ['Ipercalcemia / ipocalcemia', 'QT corto / QT lungo (ST allungato)'], ['Ipotermia', 'onde J di Osborn, bradicardia, QT lungo']

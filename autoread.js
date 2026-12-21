@@ -260,7 +260,8 @@
       // 1.5.3 (caso 14: PR 244 letto vs 184 stampato → falso BAV I): PR dalla foto solo se coerente tra i battiti
       // (dispersione ≤ 45 ms; sui casi reali con PR corretto 6–36 ms, nel caso 14 60 ms)
       // 1.5.4: per PR ≤ 200 ms (nessun BAV I in gioco) dispersione fino a 70 ms (caso 16: PR corto 110 letto, 104 stampato)
-      const prCoerente = !R || R.prSpread == null || R.prSpread <= 45 || (G.pr != null && G.pr <= 200 && R.prSpread <= 70);
+      const prCoerente = !R || R.prSpread == null || R.prSpread <= 45 || (G.pr != null && G.pr <= 200 && R.prSpread <= 70) ||
+        (G.pr != null && G.pr > 200 && R.prSpread <= 0.22 * G.pr && R.rrVar != null && R.rrVar <= 40); // 1.8.0 (caso 4, PR 260 stampato e letto, dispersione 52 ms): tolleranza proporzionale al PR se gli RR sono regolari
       // 1.6.3 (Daily ECG del 07/12, screenshot 3×4 a 3,7 px/mm: P riconosciute, PR 168–175 ms a ogni risoluzione, ma
       // qualità 60–69 → PR «—»): con qualità 50–69 il PR si propone se è nel range normale (120–200 ms, nessuna
       // diagnosi in gioco) e coerente tra i battiti (dispersione ≤ 45 ms); PR corto o lungo solo con qualità ≥ 70

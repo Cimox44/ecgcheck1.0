@@ -540,6 +540,20 @@
   // 1.4.0: SCALA DEI TEMPI NON UNIFORME (foglio incurvato o foto non frontale): il passo della griglia
   // misurato in strisce verticali di ~40 mm varia da sinistra a destra (foto 5: RR 735 ms a sinistra vs
   // 660 ms a destra) → l'immagine viene ricampionata in orizzontale a passo costante
+  // ricampionamento orizzontale a passo costante (pxmm px per mm)
+  function hResample(rect, W, H, f, pxmm) {
+    // f(x/W) = passo locale della griglia (px/mm): mm(x) cumulativo e mappa inversa u (px a passo costante) → x sorgente
+    const mm = new Float64Array(W + 1); for (let x = 0; x < W; x++) mm[x + 1] = mm[x] + 1 / f((x + 0.5) / W);
+    const tot = mm[W] * pxmm, outW = Math.round(tot);
+    const srcX = new Float32Array(outW); let k = 0;
+    for (let u = 0; u < outW; u++) { const m = u / pxmm; while (k < W - 1 && mm[k + 1] < m) k++; srcX[u] = k + (m - mm[k]) / Math.max(1e-6, mm[k + 1] - mm[k]); }
+    const src = rect.data, out = new Uint8ClampedArray(outW * H * 4);
+    for (let y = 0; y < H; y++) for (let u = 0; u < outW; u++) {
+      const x = srcX[u], x0 = Math.min(W - 2, x | 0), fx = x - x0, i0 = (y * W + x0) * 4, o = (y * outW + u) * 4;
+      out[o] = src[i0] * (1 - fx) + src[i0 + 4] * fx; out[o + 1] = src[i0 + 1] * (1 - fx) + src[i0 + 5] * fx; out[o + 2] = src[i0 + 2] * (1 - fx) + src[i0 + 6] * fx; out[o + 3] = 255;
+    }
+    return { width: outW, height: H, data: out };
+  }
   function hUnwarp(rect, ch, W, H, pxmm) {
     const sw = Math.round(pxmm * 40), st = Math.round(pxmm * 20), xs = [], ps = [];
     for (let xa = 0; xa + sw <= W; xa += st) {
@@ -562,17 +576,8 @@
     if (!(mn > pxmm * 0.8 && mx < pxmm * 1.2)) return null;
     const vari = mx / mn - 1;
     if (vari < 0.03) return { applied: false, vari };
-    // mm(x) cumulativo e mappa inversa u (px a passo costante) → x sorgente
-    const mm = new Float64Array(W + 1); for (let x = 0; x < W; x++) mm[x + 1] = mm[x] + 1 / f((x + 0.5) / W);
-    const tot = mm[W] * pxmm, outW = Math.round(tot);
-    const srcX = new Float32Array(outW); let k = 0;
-    for (let u = 0; u < outW; u++) { const m = u / pxmm; while (k < W - 1 && mm[k + 1] < m) k++; srcX[u] = k + (m - mm[k]) / Math.max(1e-6, mm[k + 1] - mm[k]); }
-    const src = rect.data, out = new Uint8ClampedArray(outW * H * 4);
-    for (let y = 0; y < H; y++) for (let u = 0; u < outW; u++) {
-      const x = srcX[u], x0 = Math.min(W - 2, x | 0), fx = x - x0, i0 = (y * W + x0) * 4, o = (y * outW + u) * 4;
-      out[o] = src[i0] * (1 - fx) + src[i0 + 4] * fx; out[o + 1] = src[i0 + 1] * (1 - fx) + src[i0 + 5] * fx; out[o + 2] = src[i0 + 2] * (1 - fx) + src[i0 + 6] * fx; out[o + 3] = 255;
-    }
-    return { applied: true, vari, rect: { width: outW, height: H, data: out }, W: outW };
+    const o2 = hResample(rect, W, H, f, pxmm);
+    return { applied: true, vari, rect: o2, W: o2.width };
   }
   function bandPeaks(dm, W, H, pxmm, xa, xb) {
     const rp = new Float32Array(H);
@@ -1465,6 +1470,20 @@
     // percorso rapido: righe e impulsi leggibili sull'inchiostro pulito → si usa solo il nuovo tracciatore; il percorso della
     // 1.7.x si esegue (dall'inizio, con _noQuick) solo se la lettura risultante non è coerente
     const quick = !opts._noQuick && !!clean && clean.ok && clean.nL >= 3 && clean.nL > clean.nR && opts.flip !== true;
+    // 1.8.0 (casi 4, 19, 25, 27): il passo orizzontale della griglia può variare ancora del 5–12% da un lato all'altro del foglio
+    // (prospettiva) → RR diversi a sinistra e a destra, colonne di 5 s tagliate troppo presto. Misurato sulle linee raddrizzate; se
+    // varia di > 2% la scala dei tempi si rende uniforme sui PUNTI della traccia (l'immagine su cui si cerca l'inchiostro non cambia)
+    let hw2 = null, hMap = null;
+    if (quick && opts.hunwarp !== false && TR.gridLocalX) {
+      const lx = TR.gridLocalX(clean.Q, clean.sx ? clean.sx.m : pxmm);
+      if (lx && lx.vari > 0.02) {
+        const F = new Float64Array(outW + 1); for (let x = 0; x < outW; x++) F[x + 1] = F[x] + pxmm / lx.f(x + 0.5);
+        const fwd = x => { const c = Math.max(0, Math.min(outW - 1, x)), i = Math.floor(c); return F[i] + (F[i + 1] - F[i]) * (c - i); };
+        const inv = u => { let p = 0, q = outW - 1; while (p < q) { const m = (p + q) >> 1; if (F[m + 1] < u) p = m + 1; else q = m; } return p + Math.max(0, Math.min(1, (u - F[p]) / (F[p + 1] - F[p]))); };
+        hw2 = lx.vari; hMap = { fwd, inv, f: lx.f, W: outW };
+        if (opts.debug) console.log('scala dei tempi: passo', lx.mn.toFixed(2), '–', lx.mx.toFixed(2), 'px/mm, finestre', lx.n + '/' + lx.of);
+      }
+    }
     let rows = quick ? clean.rows : analyseRows(dm);
     let ps = rows.map(r => ({ L: r.pulseL, R: r.pulseR, RU: r.pulseRU, LI: r.pulseLI }));
     const pulsesL = ps.filter(o => o.L).length, pulsesR = ps.filter(o => o.R).length, pulsesRU = ps.filter(o => o.RU).length, pulsesLI = ps.filter(o => o.LI).length;
@@ -1973,7 +1992,9 @@
     // ampiezze molto diverse da battito a battito (tracce intrecciate con la riga vicina): valore da verificare
     Object.keys(leads).forEach(k => {
       const L = leads[k]; if (L.unrel) return; const bb = (L.beatsAll || L.beats).filter(bt => bt.complete); if (bb.length < 3) return;
-      const sp = q => { const v = bb.map(bt => bt[q]); const md = median(v); return (Math.max.apply(null, v) - Math.min.apply(null, v)) > Math.max(2.5, 0.5 * md); };
+      // 1.8.0 (caso 7: R di V4 28, 29, 29 e 4 mm nell'ultimo battito, tagliato): con il nuovo tracciatore UN solo battito discordante su ≥ 4
+      // non rende incerta la mediana se gli altri concordano entro il 12% (o 1,5 mm)
+      const sp = q => { let v = bb.map(bt => bt[q]); const md = median(v), rg = a => Math.max.apply(null, a) - Math.min.apply(null, a); if (rg(v) <= Math.max(2.5, 0.5 * md)) return false; if (traceInfo && v.length >= 4) { const f = v.reduce((a, b) => Math.abs(b - md) > Math.abs(a - md) ? b : a); v = v.slice(); v.splice(v.indexOf(f), 1); if (rg(v) <= Math.max(1.5, 0.12 * median(v))) return false; } return true; };
       if (sp('R')) { L.rLim = true; L.rVar = true; } if (sp('S')) { L.sLim = true; L.sVar = true; }
       if (L.rVar || L.sVar) warnings.push('Derivazione ' + k + ': ' + (L.rVar ? 'R' : '') + (L.rVar && L.sVar ? ' e ' : '') + (L.sVar ? 'S' : '') + ' molto diverse da battito a battito: valore incerto, verificalo sul tracciato.');
     });
@@ -2136,7 +2157,7 @@
       digital, gridColor: GRID, upscale: upK, gridDark, pxOrig: pxO, jGlob: jGlobL,
       speed, gain, layout: profKey === 'auto' ? 'auto: ' + prof.nome : prof.nome, rows: rows.length,
       leads, rhythm, glob, overlay, warnings, leadsUnreliable, trace: traceInfo, machine: {}, textLines: [], rect, waves, ms: Date.now() - t0,
-      decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null } : null,
+      decurve: dc ? { applied: !!dc.applied, dev: +dc.dev.toFixed(1), n: dc.n, hv: hu ? +(hu.vari * 100).toFixed(1) : null, hv2: hw2 ? +(hw2 * 100).toFixed(1) : null } : null,
       debug: opts.debug ? { dc: dc && dc.tracks, dm: opts.debug === 2 ? dm : undefined, W: outW, H: outH, rows: rows.map(r => ({ y: r.y, th: r.th, pts: opts.debug === 3 ? r.pts : r.pts.filter((p, i) => i % 2 === 0) })), pulses: pulses.map(o => o.p), segs, dkThr: dk.thr, pulsesL, pulsesR, ori } : undefined
     };
 
@@ -2157,10 +2178,20 @@
       { const cp = src.map(o => o.p).filter(Boolean);
         // guadagno dagli impulsi letti senza griglia (caso 24 a 3272 px: linea spessa presa per il plateau → «4,9 mm», 5 mm/mV)
         if (cp.length >= 3) { const m = median(cp.map(o => o.h)) / pxmm, coh = cp.filter(o => Math.abs(o.h / pxmm - m) < m * 0.08).length, g = [5, 10, 20].reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a); if (coh >= 3 && Math.abs(m - g) / g < 0.12) { g2 = g; p2 = m; } if (opts.debug) console.log('impulsi sull\'inchiostro pulito', cp.length, m.toFixed(1), 'coerenti', coh, 'guadagno', g2); } }
-      const T = TR.trace(Q, src.map(o => ({ y: o.y, xS: xsOf(o) - pxmm * 0.8, xE: Math.min(outW - 4, xsOf(o) + 2 * half + pxmm) })), [sx, sx + half]);
-      const nr = src.map((o, i) => { const q = TR.toPoints(T, i); return Object.assign({}, o.r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(outW), xStart: xsOf(o) - pxmm }); });
-      const np = src.map((o, i) => ({ r: nr[i], p: o.p }));
-      resB = finish(nr, np, Q.rect, { metodo: 'griglia', ms: T.ms, tipici: T.info.tipici, secondo: T.info.alt, battiti: T.info.map(q => q.n + '/' + q.tpl), righe: own ? 'pulite' : 'precedenti' }, g2, p2);
+      const adv = (x, d) => hMap ? hMap.inv(hMap.fwd(x) + d) : x + d; // d px a passo uniforme (tempo) → ascissa sull'immagine
+      const T = TR.trace(Q, src.map(o => ({ y: o.y, xS: xsOf(o) - pxmm * 0.8, xE: Math.min(outW - 4, adv(xsOf(o), 2 * half + pxmm)) })), [sx, adv(sx, half)]);
+      let W2 = outW, rectB = Q.rect;
+      if (hMap) { rectB = hResample(Q.rect, outW, outH, u => hMap.f(u * outW), pxmm); W2 = rectB.width; }
+      const uni = q => { // colonne e punti sulla scala dei tempi uniforme
+        if (!hMap) return q; const c = new Array(W2).fill(null);
+        for (let u = 0; u < W2; u++) { const a = Math.floor(hMap.inv(u)), z = Math.max(a, Math.floor(hMap.inv(u + 1)) - 1); let v = null; for (let x = a; x <= z; x++) { const k = q.cols[x]; if (k) v = v ? [Math.min(v[0], k[0]), Math.max(v[1], k[1])] : k.slice(); } c[u] = v; }
+        return Object.assign({}, q, { cols: c, pts: q.pts.map(p => [hMap.fwd(p[0]), p[1]]) });
+      };
+      const fw = x => hMap ? hMap.fwd(x) : x;
+      const nr = src.map((o, i) => { const q = uni(TR.toPoints(T, i)); return Object.assign({}, o.r, { cols: q.cols, pts: q.pts, th: q.th, ext: rowExtent(q.cols, pxmm), merged: new Uint8Array(W2), xStart: fw(xsOf(o)) - pxmm }); });
+      const np = src.map((o, i) => ({ r: nr[i], p: o.p && hMap ? Object.assign({}, o.p, { xStart: fw(o.p.xStart), xEnd: fw(o.p.xEnd) }) : o.p }));
+      outW = W2;
+      resB = finish(nr, np, rectB, { metodo: 'griglia', ms: T.ms, tipici: T.info.tipici, secondo: T.info.alt, battiti: T.info.map(q => q.n + '/' + q.tpl), righe: own ? 'pulite' : 'precedenti' }, g2, p2);
     } catch (e) { if (opts.debug) console.log('ecgtrace', e && e.stack); }
     if (quick) {
       const sq = resB && resB.ok ? readScore(resB) : null;
