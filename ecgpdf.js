@@ -395,8 +395,9 @@
       for (let k = off + 2; k <= Math.min(n - 25, off + 40); k++) {
         if (s[k - 1] - s[k + 9] >= 0.2) continue;
         let mn = s[k]; for (let q = k; q <= k + 10; q++) mn = Math.min(mn, s[q]);
-        if (s[off] - s[k] >= 0.35 && s[k] - mn < 0.2 && s[k] >= base - 0.3) jt = k;
-        break;
+        if (s[off] - s[k] >= 0.35 && s[k] - mn < 0.2 && s[k] >= base - 0.3) { jt = k; break; }
+        // plateau del notch (caso 19 a 1800 px: 1,55 mm per 20 ms, poi 0,85 mm): si prosegue, salvo che il segnale risalga
+        if (s[k] > s[off] + 0.15) break;
       }
     }
     const st = s[jt] - base;

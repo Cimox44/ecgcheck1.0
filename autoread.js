@@ -117,7 +117,8 @@
        • RS in V5–V6 senza q: ammesso dall'AHA come transizione spostata a sinistra (caso 24: R/S < 1 in V5, picco della R
          31–41 ms in V5–V6, mentre I e aVL hanno R monofasiche a picco tardivo 59–72 ms) → segnalato a parte. */
     const limb = k => k === 'I' || k === 'aVL';
-    const latAHA = k => ok(k) && L[k].R != null && L[k].R >= (limb(k) ? 2 : 3) && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= 55;
+    const tR = A.source === 'foto' && A.pxOrig && A.pxOrig < 7 ? 50 : 55; // 1.8.0: sotto 7 px/mm un pixel vale ≥ 6 ms: tolleranza di un pixel sul picco della R (caso 24 a 1800 px)
+    const latAHA = k => ok(k) && L[k].R != null && L[k].R >= (limb(k) ? 2 : 3) && (L[k].S == null || L[k].S <= 0.3 * L[k].R) && !(L[k].Q >= 0.5) && L[k].rpt != null && L[k].rpt >= tR;
     const qLat = ['I', 'V5', 'V6'].filter(k => ok(k) && L[k].Q != null && L[k].Q >= 0.5);
     const qOk = !qLat.some(k => L[k].Q >= 1) && qLat.length < 2;
     const rsLat = ['V5', 'V6'].filter(k => ok(k) && L[k].R != null && L[k].R >= 1 && L[k].S != null && L[k].S >= 1 && L[k].S > 0.3 * L[k].R && !(L[k].Q >= 0.5));
@@ -134,7 +135,7 @@
       out.lbbb = true; out.lat = lat; out.prove.push('QS/rS in ' + v1neg.join(', '), 'R larghe senza q in ' + lat.join(', '));
     } else if (!v1neg.length && latForte.length >= 3 && qrs >= 130 && noBBD) {
       out.lbbb = true; out.lat = latForte; out.prove.push('R larghe a picco tardivo senza q né S in ' + latForte.join(', '), 'V1–V2 non leggibili: verifica QS/rS');
-    } else if (v1neg.length && noBBD && qOk) {
+    } else if (v1neg.length && qOk && !['V1', 'V2'].some(rsr) && !sWide('I') && !v1rLarga) { // 1.8.0: con QS/rS in V1 una S larga nella sola V6 è la transizione spostata, non un BBDx (caso 24 a 1800 px)
       // 1.7.2: BBS completo secondo AHA 2009 con R laterali «da BBS» in ≥ 2 tra I, aVL, V5, V6 (sostituisce la regola
       // della 1.7.1 con QRS ≥ 140 ms, caso 23: ora basta QRS ≥ 120 ms)
       const latA = ['I', 'aVL', 'V5', 'V6'].filter(latAHA);

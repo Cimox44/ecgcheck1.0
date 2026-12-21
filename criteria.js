@@ -1226,7 +1226,13 @@
         'Smith 2012; Meyers 2015; Dodd 2021', 'Con dolore toracico: ECG ripetuto (anche con derivazioni a guadagno 5 mm/mV per vedere tutta la S), troponina, valutazione medica immediata.', 'omiSosp');
       if (f) f.tabella = tab;
     }
-    if (!ctx.paced && barc.length && !hits.length) {
+    // 1.8.0 (caso 23 a 1800 px: ST di II −1,0 mm letto dalla foto, −0,7/−0,8 alle altre risoluzioni → falso «Barcellona positivo»):
+    // un solo elemento positivo entro 0,3 mm dalla soglia è dentro l'errore di lettura della foto → non conclusivo
+    const barcLim = d.fotoDaVerificare && barc.length === 1 && !hits.length && (() => { const l = LEADS.find(x => new RegExp('(^|[^A-Za-z0-9])' + x + '([^0-9A-Za-z]|$)').test(barc[0])); const v = l ? st(d, l) : null; return l && v !== null && Math.abs(v) < 1.3 && !(d.manual || {})['leads.' + l + '.st'] ? l : null; })();
+    if (!ctx.paced && barcLim) {
+      F.add(CAT.OMI, 'barcelona-lim', 'Algoritmo di Barcellona al limite in ' + barcLim + ' (' + f1(st(d, barcLim)) + ' mm letti dalla foto): ST da misurare', LIV.INFO,
+        barc.concat(['Unico elemento, entro l\'errore di lettura della foto (± 0,3 mm; soglia 1 mm): Smith-Sgarbossa negativo nelle altre derivazioni. Misura J in ' + barcLim + ' con lo strumento «ST»; con sintomi ECG seriati e troponina.']), 'Di Marco A et al. JAHA 2020; Lindow T et al. Int J Cardiol 2024');
+    } else if (!ctx.paced && barc.length && !hits.length) {
       F.add(CAT.OMI, 'barcelona', 'Algoritmo di Barcellona positivo (BBS)', LIV.CRIT,
         barc.concat(['Derivazione: sens. 93–95%, spec. 89–94% (Di Marco 2020); validazione esterna in PS: sens. 53%, spec. 82% (Lindow 2024) → confermare con ECG seriati, troponina ed ecocardiogramma.']),
         'Di Marco A et al. JAHA 2020; Lindow T et al. Int J Cardiol 2024', 'Discutere con emodinamista; considerare angiografia urgente.', 'omi');
@@ -1342,7 +1348,10 @@
     }
 
     // QRS largo senza morfologia definita: lo ST può essere secondario (BBDx/BBSx non indicati)
-    const wideUndef = m.qrs !== null && m.qrs >= 120 && !ctx.lbbb && !ctx.rbbb && !ctx.paced && !ctx.wpw;
+    // 1.8.0 (caso 4: QRS 117–121 letto, 134 stampato, asse −48°, rsr′s′ in V1): QRS di 110–119 ms letto dalla foto (errore ± 15 ms) con
+    // asse ≤ −45° = probabile blocco bifascicolare/ritardo di conduzione → ST valutato come con QRS largo
+    const qrsLimF = !!(d.fotoDaVerificare && m.qrs !== null && m.qrs >= 110 && m.qrs < 120 && m.asse !== null && m.asse !== undefined && m.asse <= -45 && m.asse >= -120 && !(d.manual || {})['intervalli.qrs']);
+    const wideUndef = m.qrs !== null && (m.qrs >= 120 || qrsLimF) && !ctx.lbbb && !ctx.rbbb && !ctx.paced && !ctx.wpw;
     if (wideUndef && nST) F.add(CAT.OMI, 'st-qrs-largo', 'QRS largo: valutazione dello ST da confermare', LIV.ALTO,
       ['QRS ' + r0(m.qrs) + ' ms senza morfologia indicata: le alterazioni dello ST potrebbero essere secondarie al disturbo di conduzione.',
         'Indica nella scheda Ritmo la morfologia (BBDx: rsR′ in V1; BBSx: QS/rS in V1 con R larghe laterali). Con BBSx si applicano Sgarbossa/Smith/Barcellona.'],
@@ -1555,10 +1564,13 @@
         const cont = CONTIG.some(c => std1.includes(c[0]) && std1.includes(c[1]));
         const soloStrain = (ctx.strain || ctx.strainNoVolt) && std1.every(l => (ctx.strainLeads || []).includes(l) || l === 'V4' || l === 'V3');
         if (cont && !F.has('stdmax-v14') && !F.has('stemi') && !soloStrain) {
-          F.add(CAT.OMI, 'std', 'Sottoslivellamento ST di tipo ischemico', LIV.ALTO,
+          // 1.8.0 (caso 4, blocco bifascicolare con QRS 134 stampato e STD 1,3–1,6 mm in V2–V4): con QRS ≥ 120 ms o BBDx lo STD può
+          // essere secondario (AHA/ACCF/HRS 2009 parte IV) → ischemia non escludibile, non «NSTEMI ad alto rischio»
+          const wideS = (wideUndef || ctx.rbbb) && Math.min.apply(null, std1.map(l => sD[l])) > -2;
+          F.add(CAT.OMI, 'std', wideS ? 'Sottoslivellamento ST con QRS largo: ischemia non escludibile' : 'Sottoslivellamento ST di tipo ischemico', LIV.ALTO,
             ['STD ≥ 1 mm in ' + std1.join(', ') + '.' + (ctx.lvh ? ' Possibile componente secondaria a IVS.' : ''),
               'Se massimo in V1–V4 valutare OMI posteriore; se diffuso e massimo in V4–V6/II considerare ischemia subendocardica.'],
-            'IV UDMI 2018; ESC 2023 ACS', 'Troponina hs seriata, ECG seriati.', 'nstemi');
+            'IV UDMI 2018; ESC 2023 ACS', 'Troponina hs seriata, ECG seriati.' + (wideS ? ' Confronto con ECG precedenti.' : ''), wideS ? 'omiSosp' : 'nstemi');
         }
       }
 
@@ -1615,11 +1627,11 @@
         if (det.length && pos && fuori) {
           F.add(CAT.QUALITA, 'formula-iva-fuori', 'Formula IVA positiva ma non applicabile: ' + fuori, LIV.INFO,
             det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.']), 'Driver 2017; Aslanger 2018; Smith SW');
-        } else if (det.length && pos && d.fotoDaVerificare && !ampInc && !F.has('stemi') && !F.has('stemi-gap') && !['deWinter', 'distorsioneTerminale', 'tIperAnt'].some(k => (d.pattern || {})[k]) && !recipSTD && v4F !== null && v4F < 20 && !(simF !== null && simF < 10)) {
+        } else if (det.length && pos && d.fotoDaVerificare && !ampInc && !F.has('stemi') && !F.has('stemi-gap') && !['deWinter', 'distorsioneTerminale', 'tIperAnt'].some(k => (d.pattern || {})[k]) && !recipSTD && v4F !== null && ((v4F < 20 && !(simF !== null && simF < 10)) || !['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= sogliaSTE(l, sesso, eta)))) {
           // 1.8.0 (caso 13: IM inferiore pregresso, V2 STE 1,1 mm sotto soglia, formula 19,2 letta dalla foto e 19,5 con il QT
           // stampato): valori tra 18,2 e 20 sono entro l'errore di lettura (QT ± 20 ms ≈ ± 1 punto, R/ST ± 1 mm ≈ ± 0,5) e la
           // specificità della formula è 88%: come unico elemento, senza criteri di STEMI né reciprocità → non conclusivo
-          F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva di poco (' + f1(v4F) + ', soglia 18,2) come unico elemento', LIV.ALTO,
+          F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula ' + (v4F < 20 ? 'positiva di poco' : 'positiva') + ' (' + f1(v4F) + ', soglia 18,2) come unico elemento', LIV.ALTO,
             det.concat(['Unico elemento a favore: nessun criterio di STEMI, nessuna reciprocità. Il valore è entro l\'errore di lettura dalla foto (QT ± 20 ms, ampiezze ± 1 mm): inserisci QT stampato, R/S di V2 e V4 e ST a 60 ms in V3.']), 'Driver 2017; Aslanger 2018; Smith SW', 'Con sintomi: ECG seriati, troponina, valutazione medica.', 'omiSosp');
         } else if (det.length && pos && ampInc) {
           F.add(CAT.OMI, 'formula-iva-inc', 'OMI della IVA non escludibile: formula positiva con ampiezze di V2/V4 incerte dalla foto', LIV.ALTO,
@@ -1736,6 +1748,19 @@
      Lee DH, Walsh B, Smith SW. Am J Emerg Med 2016;34:2182 (distorsione terminale V2–V3: 0/171 RP); Driver BE et al.
      J Electrocardiol 2017;50:561 (formula a 4 variabili ≥ 18,2: sens. 89%, spec. 95%); Aslanger E et al. Am J Cardiol
      2018;122:1303 (formula semplificata < 12: sens. 87%, spec. 92%); IV UDMI 2018 / V UDMI 2026. */
+  /* 1.8.0 – STE < 2 mm CON ONDE ATRIALI SOVRAPPOSTE (caso 10, flutter/tachicardia atriale: ST inferiore 1,1–1,2 mm con onde F di
+     1–2 mm): le onde F/f si sommano al tratto ST e lo spostano di 0,5–2 mm; dalla foto uno STE < 2 mm non è attribuibile con
+     certezza a una lesione → «non escludibile» (scheda Infarto «non conclusivo»), mai «negativo». STE ≥ 2 mm resta «alto» */
+  function steOndeAtriali(d, m, F, ctx) {
+    if (!d.fotoDaVerificare || ctx.lbbb || ctx.paced) return;
+    const irr = F.list.some(f => f.id === 'ritmo-nc' && /irregolare/.test(f.titolo));
+    if (['fa', 'flutter'].indexOf(ctx.ritmo) < 0 && !irr) return;
+    const omi = F.list.filter(f => f.tag === 'omi'); if (!omi.length || omi.some(f => ['stemi', 'stemi-gap', 'inf-avl', 'formula-iva'].indexOf(f.id) < 0)) return;
+    const man = d.manual || {}, ste = LEADS.filter(l => l !== 'aVR' && st(d, l) !== null && st(d, l) >= 1);
+    if (!ste.length || ste.some(l => st(d, l) >= 2 || man['leads.' + l + '.st'])) return;
+    if (['tIperAnt', 'tIperInf', 'tIperLat', 'distorsioneTerminale', 'deWinter', 'stConvesso'].some(k => (d.pattern || {})[k])) return;
+    omi.forEach((f, i) => { f.tag = 'omiSosp'; f.livello = i ? LIV.INFO : LIV.ALTO; if (!i) { f.titolo = 'STEMI non escludibile: ST sopraslivellato < 2 mm in ' + ste.join(', ') + ' con onde atriali (flutter/FA) sovrapposte'; f.dettagli.unshift('Le onde F del flutter o le onde f della FA si sommano al tratto ST: uno STE di 1–2 mm può essere solo apparente. Ripeti l\'ECG dopo rallentamento della conduzione AV (o ripristino del ritmo) e confronta con i tracciati precedenti.'); f.azione = 'Con dolore toracico o instabilità: valutazione medica immediata, ECG ripetuto, troponina hs seriata, ecocardiogramma.'; } });
+  }
   function ddxSTE(d, m, F, ctx) {
     if (ctx.lbbb || ctx.paced || ctx.wpw) return;
     const p = d.pattern || {};
@@ -1814,7 +1839,10 @@
     if (formulaNeg) varPatt.push('formula IVA negativa');
     if (pericSegni && diffuso) varPatt.push(prPeric ? 'PR alterato con STE diffuso (pericardite)' : 'segno di Spodick con STE diffuso');
     if (asseST) varPatt.push('STE sia in I sia in II senza reciprocità (ST diretto verso l\'apice, non un territorio coronarico)');
-    const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= 2 && !convessi.length && !recip.length && varPatt.length > 0;
+    // 1.8.0 (caso 7: «ECG ai limiti della norma», STE 2 mm in V3–V4 con onde J in II, V5, V6, R alte e T negativa solo in V4, FC 57):
+    // con onde J in ≥ 2 derivazioni inferolaterali, STE < 3 mm e R di V4 o V5 ≥ 15 mm basta 1 derivazione con ST concavo
+    const jForte = jWave && (d.autoER || []).length >= 2 && maxSte < 3 && Math.max(amp(d, 'V4', 'r') || 0, amp(d, 'V5', 'r') || 0) >= 15;
+    const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= (jForte ? 1 : 2) && !convessi.length && !recip.length && varPatt.length > 0;
     if (steVariante) { concl = (prPeric ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && rpPatt) { concl = 'Ripolarizzazione precoce possibile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – ECG seriati, troponina, confronto con ECG precedenti'; liv = LIV.ALTO; }
@@ -2132,6 +2160,9 @@
       F.add(CAT.QT, 'lqts', 'Sospetta sindrome del QT lungo', LIV.ALTO,
         det.concat(['ESC 2022: diagnosi con QTc ≥ 480 ms su ECG ripetuti, oppure score di Schwartz > 3; QTc ≥ 460 ms con sincope inspiegata.', 'Escludere forme acquisite (farmaci, ipoK+, ipoMg2+, ipoCa2+, bradicardia).']),
         'ESC 2022 VA', 'ECG seriati, test genetico se sospetto congenito.');
+    } else if (qtc >= lim && qtc < lim + 15 && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
+      // 1.8.0 (caso 27, QT 396–399 letti contro 386 stampati): errore di lettura del QT dalla foto ± 15 ms
+      F.add(CAT.QT, 'qt-lim', 'QTc ai limiti superiori della norma (' + r0(qtc) + ' ms, QT letto dalla foto)', LIV.INFO, det.concat(['Soglia ≥ ' + lim + ' ms: il valore è entro l\'errore di lettura della foto (± 15 ms). Inserisci il QT stampato o misuralo con il calibro.']), 'AHA/ACCF/HRS 2009');
     } else if (qtc >= lim) {
       F.add(CAT.QT, 'qt-lungo', 'QTc prolungato', LIV.MOD, det.concat(['Soglia ≥ ' + lim + ' ms (' + (sesso === 'F' ? 'donne' : 'uomini') + ').']), 'AHA/ACCF/HRS 2009');
     } else if ((m.qtcBazett || qtc) <= 360 && !m.qtcModificato && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
@@ -2227,6 +2258,7 @@
     } else if ((ctx.ritmoNcIrr || ctx.ritmo === 'irregolare' || ctx.ritmo === 'fa' || ctx.ritmo === 'flutter') && F.list.some(f => f.tag === 'omi')) {
       F.list.filter(f => f.tag === 'omi').forEach(f => f.dettagli.push('Ritmo irregolare senza P organizzate (FA/flutter?): le onde F/f possono contribuire al sopraslivellamento (pseudo-STE) – verifica J e J+60 tra le onde F, ma un OMI NON è escluso.'));
     }
+    steOndeAtriali(d, m, F, ctx);
     ddxSTE(d, m, F, ctx); // 1.7.0: diagnosi differenziale STEMI/OMI – ripolarizzazione precoce – pericardite
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche

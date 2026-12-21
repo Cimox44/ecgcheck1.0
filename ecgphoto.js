@@ -2006,10 +2006,10 @@
       const ev = []; segs.forEach(sg => { const L = leads[sg.name]; if (!L || L.unrel) return; const o = offOf(sg.name) / pxmm / speed * 1000, ms = i => L.toX(i) / speed * 1000 - o; L.beats.forEach(b => { if (b.complete && (b.R || 0) + (b.S || 0) >= 1.5) ev.push({ n: sg.name, t: ms(b.c), on: ms(b.on) + 4, off: ms(b.off) - 4, te: b.tEnd != null && Math.abs(b.T) >= 1 ? ms(b.tEnd) : null }); }); });
       ev.sort((p, q) => p.t - q.t); const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c[0].t <= 110 && !c.some(x => x.n === e.n)) c.push(e); else cl.push([e]); });
       const g = cl.filter(c => c.length >= 4), q1 = [], tq = [], dP = [], rN = pInfo && pInfo.src ? pInfo.src : 'II';
-      g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), off = c.map(e => e.off).sort((p, q) => q - p); q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) tq.push(te[1] - on[1]); const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
+      g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), off = c.map(e => e.off).sort((p, q) => q - p); q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) tq.push(Math.min(te[1], median(te) + 20) - on[1]); /* mai oltre 20 ms dopo la fine mediana della T: una P o un'onda U in una derivazione non allunga il QT (caso 13) */ const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
       if (g.length >= 4) {
         const q0 = glob.qrs, t0g = glob.qt;
-        if (q0 != null) glob.qrs = Math.round((q0 + median(q1)) / 2);
+        if (q0 != null && pxmm / upK >= 4.5) glob.qrs = Math.round((q0 + median(q1)) / 2);
         if (tq.length >= 3) glob.qt = Math.round(median(tq));
         if (glob.pr != null && glob.qrs >= 120 && dP.length >= 3) { const d = median(dP); if (d > 0 && d <= 40) { glob.pr = Math.round(glob.pr - d); if (rhythm) rhythm.pr = glob.pr; } }
         if (opts.debug) console.log('intervalli globali: QRS', q0, '→', glob.qrs, 'QT', t0g, '→', glob.qt, 'PR', glob.pr);

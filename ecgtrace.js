@@ -10,17 +10,24 @@
 
   /* fondo carta: 82° percentile in celle di 5 mm, interpolato (ombre e luce non uniforme) */
   function paperLevel(ch, W, H, mm) {
-    const B = Math.max(8, Math.round(mm * 5)), nx = Math.max(2, Math.ceil(W / B)), ny = Math.max(2, Math.ceil(H / B));
+    // livello generale (celle di 5 mm); dove una fascia d'ombra stretta è più scura di oltre l'8% vale il livello locale
+    const a = paperGrid(ch, W, H, mm, false), b = paperGrid(ch, W, H, mm, true), t = new Float32Array(W);
+    return (y, out) => { a(y, out); b(y, t); for (let x = 0; x < W; x++) { const v = t[x] / 0.92; if (v < out[x]) out[x] = v; } };
+  }
+  function paperGrid(ch, W, H, mm, fine) {
+    // celle basse e larghe (5 × 2 mm) e mediana solo in orizzontale: le ombre delle pieghe del foglio sono fasce orizzontali strette
+    // (caso 11: con celle di 5 mm la traccia di aVF nell'ombra si perdeva e l'IM inferiore non veniva riconosciuto)
+    const B = Math.max(8, Math.round(mm * 5)), Y = fine ? Math.max(6, Math.round(mm * 2)) : B, nx = Math.max(2, Math.ceil(W / B)), ny = Math.max(2, Math.ceil(H / Y));
     const g = new Float32Array(nx * ny), hist = new Uint32Array(256);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      hist.fill(0); let n = 0; const x1 = Math.min(W, (i + 1) * B), y1 = Math.min(H, (j + 1) * B);
-      for (let y = j * B; y < y1; y += 2) for (let x = i * B; x < x1; x += 2) { hist[ch[y * W + x]]++; n++; }
+      hist.fill(0); let n = 0; const x1 = Math.min(W, (i + 1) * B), y1 = Math.min(H, (j + 1) * Y);
+      for (let y = j * Y; y < y1; y += fine ? 1 : 2) for (let x = i * B; x < x1; x += 2) { hist[ch[y * W + x]]++; n++; }
       let c = 0, k = 255; const t = n * 0.18; while (k > 0 && c < t) { c += hist[k]; k--; } g[j * nx + i] = k + 1;
     }
     const m = new Float32Array(nx * ny);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < nx && jj < ny) v.push(g[jj * nx + ii]); } m[j * nx + i] = pct(v, 0.5); }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = []; if (fine) for (let a = -2; a <= 2; a++) { const ii = i + a; if (ii >= 0 && ii < nx) v.push(g[j * nx + ii]); } else for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < nx && jj < ny) v.push(g[jj * nx + ii]); } m[j * nx + i] = pct(v, 0.5); }
     // riga per riga (interpolazione bilineare)
-    return (y, out) => { const fy = Math.min(ny - 1.001, Math.max(0, (y + 0.5) / B - 0.5)), j = fy | 0, b = fy - j; for (let x = 0; x < W; x++) { const fx = Math.min(nx - 1.001, Math.max(0, (x + 0.5) / B - 0.5)), i = fx | 0, a = fx - i; out[x] = (m[j * nx + i] * (1 - a) + m[j * nx + i + 1] * a) * (1 - b) + (m[(j + 1) * nx + i] * (1 - a) + m[(j + 1) * nx + i + 1] * a) * b; } };
+    return (y, out) => { const fy = Math.min(ny - 1.001, Math.max(0, (y + 0.5) / Y - 0.5)), j = fy | 0, b = fy - j; for (let x = 0; x < W; x++) { const fx = Math.min(nx - 1.001, Math.max(0, (x + 0.5) / B - 0.5)), i = fx | 0, a = fx - i; out[x] = (m[j * nx + i] * (1 - a) + m[j * nx + i + 1] * a) * (1 - b) + (m[(j + 1) * nx + i] * (1 - a) + m[(j + 1) * nx + i + 1] * a) * b; } };
   }
   // mediana mobile (istogramma) lungo le righe (step = 1) o le colonne (step = W)
   function runMedian(src, out, start, step, n, r) {
