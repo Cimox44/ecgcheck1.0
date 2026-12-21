@@ -111,7 +111,7 @@
 
   function render(el, d, H) {
     const A = state(d);
-    const misure = (H.misure && H.misure()) || {};
+    let misure = (H.misure && H.misure()) || {};
     const o = A.onda, qrsRQS = o === 'qrs' && A.modo !== 'netto';
     const cell = (l, k, ph) => '<input inputmode="decimal" data-ax="' + o + '.' + l + '.' + k + '" value="' + esc(A[o][l][k] == null ? '' : A[o][l][k]) + '" placeholder="' + esc(ph || '') + '" aria-label="' + l + ' ' + k + '">';
     let h = '<div class="card" id="axManCard"><h3>🧭 Asse elettrico – calcolo manuale</h3>' +
@@ -133,6 +133,7 @@
     let last = null;
 
     const upd = () => {
+      misure = (H.misure && H.misure()) || {}; // 1.8.0: riletto a ogni aggiornamento (dopo «Torna al calcolo automatico» restava il valore inserito)
       const R = calcola(o, A.modo, A[o]);
       A.ris[o] = R.asse;
       LIMB.forEach(l => { const c = $q('[data-net="' + l + '"]'); if (c) c.textContent = qrsRQS ? (R.nets[l] == null ? '—' : (R.nets[l] > 0 ? '+' : '') + f(R.nets[l], 1)) : (R.iso && R.iso.lead === l ? 'isodifasica' : ''); });
