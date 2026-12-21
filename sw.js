@@ -1,5 +1,5 @@
 /* ECGcheck service worker — offline + aggiornamenti */
-const VERSION = 'ecgcheck-v1.8.0';
+const VERSION = 'ecgcheck-v1.8.1';
 const CORE = [
   './', './index.html', './style.css', './app.js', './culprit.js', './criteria.js', './tools.js', './asse.js', './criteri.js', './minipdf.js', './ecgpdf.js', './ecgtrace.js', './ecgphoto.js', './autoread.js', './twave.js', './ddx.js', './lvfunc.js', './ecgview.js', './manifest.json',
   './lib/pdf.min.mjs', './lib/pdf.worker.min.mjs',
@@ -9,7 +9,8 @@ const CORE = [
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSION);
-    await c.addAll(CORE);
+    // 1.8.1: file scaricati dal server, mai dalla cache HTTP del browser (GitHub Pages: max-age 10 min → versione vecchia in cache)
+    await c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })));
   })());
 });
 
@@ -31,7 +32,9 @@ self.addEventListener('fetch', e => {
     // rete prima (per ricevere subito le revisioni), cache come riserva
     e.respondWith((async () => {
       try {
-        const r = await fetch(req);
+        // 1.8.1: sempre riconvalidato con il server (risposta 304 se invariato): dopo un aggiornamento non restano file vecchi
+        const nreq = req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' });
+        const r = await fetch(nreq);
         if (r.ok) { const c = await caches.open(VERSION); c.put(req, r.clone()); }
         return r;
       } catch (err) {
