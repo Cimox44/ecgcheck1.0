@@ -1565,7 +1565,7 @@
         overlay.push({ t: 'label', x: a + pxmm, y: r.y - pxmm * 9, s: nm.replace('*', '') });
         if (nm.endsWith('*')) { if (!rhythmPts) { rhythmPts = pts; rhythmName = nm.replace('*', '') + ' (striscia)'; } return; }
         if (pts.length < pxmm * 20 || leads[nm]) return;
-        let L = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
+        let L = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true, ink: !!traceInfo });
         // 1.5.0 – BATTITI DI CONSENSO anche per la MISURA: se la derivazione ha riconosciuto meno QRS di quelli
         // sincroni delle altre derivazioni della stessa colonna, i QRS si cercano alle ascisse di consenso
         if (hints && hints[ci] && hints[ci].length >= 2) {
@@ -1575,7 +1575,7 @@
           // ALLINEATI ai QRS sincroni (± 2 mm = 80 ms); se sono meno dell'80% si rianalizza sulle ascisse di consenso
           const aligned = L.beats.filter(bt => bt.complete && hx.some(x => Math.abs(L.toX(bt.c) * pxmm - x) <= pxmm * 2)).length;
           if (hx.length >= 2 && (good0 < hx.length * 0.8 || aligned < hx.length * 0.8)) {
-            const L2 = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) });
+            const L2 = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true, ink: !!traceInfo, hintX: hx.map(x => x / pxmm) });
             const g2 = L2.beats.filter(bt => bt.complete).length;
             if (g2 > good0 || (aligned < good0 * 0.8 && g2 >= good0)) { L = L2; L.consenso = true; }
           }
@@ -1763,13 +1763,13 @@
     // 1.6.2: battiti ectopici esclusi dalla ricerca delle onde P (nessuna P sinusale prima di un'extrasistole ventricolare)
     const dropEct = (L, src) => { const et = src.ci != null ? ectopic.times[src.ci] : null; if (!L || !et || !et.length) return L; const oMs = offOf(src.name) / pxmm / speed * 1000; const keep = L.beats.filter(b => !et.some(u => Math.abs(L.toX(b.c) / speed * 1000 - oMs - u) <= 110)); return keep.length >= 2 && keep.length < L.beats.length ? Object.assign({}, L, { beats: keep }) : L; };
     rhythmSources.forEach((src, k) => {
-      let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true });
+      let L = S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, ink: !!traceInfo });
       if (k === 0 && rhythmPts) stripL = L;
       L = dropEct(L, src);
       let rr = S.analyzeRhythm(L);
       const hx = consX && src.ci != null && consX[src.ci] ? consX[src.ci].map(x => x + offOf(src.name)).filter(x => x >= src.x0 + pxmm * 2 && x <= src.x1 - pxmm * 2) : null;
       if (hx && hx.length >= 3) {
-        const L2 = dropEct(S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, hintX: hx.map(x => x / pxmm) }), src);
+        const L2 = dropEct(S.analyzeLead(src.pts, pxmm, speed, gain, { smooth: 5, jSharp: true, ink: !!traceInfo, hintX: hx.map(x => x / pxmm) }), src);
         const rr2 = S.analyzeRhythm(L2);
         // per le P si tiene la lettura con P presenti e PR più coerente; gli RR irregolari della riga sono corretti
         // più sotto con i QRS sincroni (consenso) se questi sono regolari
@@ -1975,7 +1975,7 @@
         // 1.5.8: prima di scartare lo ST si misura sul BATTITO MEDIANO (battiti allineati sul QRS): accettato se i
         // singoli battiti, misurati allo stesso punto J, sono coerenti (IQR J ≤ 0,6 mm, J+60 ≤ 0,8 mm) – caso 18
         // non con QRS larghi (BBS/BBDx: ST secondario, rapporti ST/S instabili dalla foto – caso 14, falso Sgarbossa)
-        const mb = S.medianBeat && GQ != null && GQ < 120 ? S.medianBeat(L, { cut: 2 }) : null;
+        const mb = S.medianBeat && GQ != null && GQ < 120 ? S.medianBeat(L, { cut: 2, ink: !!traceInfo }) : null;
         if (opts.debug) console.log('medianBeat', k, mb && JSON.stringify({ st: +mb.st.toFixed(2), st60: mb.st60 != null ? +mb.st60.toFixed(2) : null, d: mb.dSt, d6: mb.dSt60, nB: mb.nB, qrs: mb.qrs }));
         // sottoslivellamenti in V1–V4 NON recuperati (BBDx con QRS sottostimato dalla foto, caso 4: falso OMI posteriore)
         if (mb && !(/^V[1-4]$/.test(k) && mb.st <= -0.5) && mb.nB >= 2 && mb.dSt != null && mb.dSt <= 0.6 && (mb.dSt60 == null || mb.dSt60 <= 0.8) && mb.qrs >= 50 && mb.qrs <= 200) {
@@ -2009,7 +2009,7 @@
       g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), off = c.map(e => e.off).sort((p, q) => q - p); q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) tq.push(Math.min(te[1], median(te) + 20) - on[1]); /* mai oltre 20 ms dopo la fine mediana della T: una P o un'onda U in una derivazione non allunga il QT (caso 13) */ const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
       if (g.length >= 4) {
         const q0 = glob.qrs, t0g = glob.qt;
-        if (q0 != null && pxmm / upK >= 4.5) glob.qrs = Math.round((q0 + median(q1)) / 2);
+        if (q0 != null && pxmm / upK >= 4.5) glob.qrs = Math.round(0.7 * q0 + 0.3 * median(q1));
         if (tq.length >= 3) glob.qt = Math.round(median(tq));
         if (glob.pr != null && glob.qrs >= 120 && dP.length >= 3) { const d = median(dP); if (d > 0 && d <= 40) { glob.pr = Math.round(glob.pr - d); if (rhythm) rhythm.pr = glob.pr; } }
         if (opts.debug) console.log('intervalli globali: QRS', q0, '→', glob.qrs, 'QT', t0g, '→', glob.qt, 'PR', glob.pr);

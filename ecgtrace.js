@@ -707,7 +707,7 @@
     const bts = [].concat.apply([], beatsU).filter(b => b - hw > 4 && b + hw < W - 5), g0 = (r, x) => paths[r].x0 <= x && paths[r].x1 >= x && paths[r].yo[x] >= 0 ? [paths[r].yi[x], paths[r].yo[x]] : null;
     const S0 = bts.map(b => winScore(Q, g0, nR, b - hw, b + hw, y0, y1, lv, mm, Z));
     const sosp = S0.filter(s => s.un > mm * mm * 6 || s.rev > 0).length;
-    if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('  QRS con inchiostro non spiegato', sosp + '/' + bts.length, S0.map(s => s.un + ':' + s.waste + ':' + s.rev).join(' '));
+    if (DBG) console.log('  QRS con inchiostro non spiegato', sosp + '/' + bts.length, S0.map(s => s.un + ':' + s.waste + ':' + s.rev).join(' '));
     if (sosp < 2) return 0;
     const xa = Math.max(3, Math.min.apply(null, paths.map(p => p.x0))), xb = Math.min(W - 5, Math.max.apply(null, paths.map(p => p.x1))), A = Alt.solve(Q, RU.map(r => r.y), mm, xa, xb), g1 = (r, x) => x >= A[r].xa && x <= A[r].xb && g0(r, x) ? [A[r].entry[x - A[r].xa], A[r].exit[x - A[r].xa]] : null;
     /* scelta per colonna del foglio (battiti simultanei): la soluzione giusta è RIPETIBILE da un battito all'altro (stessa R e stessa
@@ -721,8 +721,8 @@
           if (U.length < 4) continue; sp += pct(U, 0.8) - pct(U, 0.2) + pct(D, 0.8) - pct(D, 0.2); am += pct(U, 0.5) + pct(D, 0.5); }
         B.forEach(b => { rv += winScore(Q, g, nR, b - hw, b + hw, y0, y1, lv, mm, Z).rev; }); return { sp, am, rv: rv / B.length };
       };
-      const a = stat(g0), z = stat(g1); if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('   colonna', B[0], JSON.stringify(a), '→', JSON.stringify(z));
-      if (!(z.sp + 2 * z.rv < a.sp + 2 * a.rv - 3 && z.sp < a.sp && z.am >= 0.92 * a.am)) return;
+      const a = stat(g0), z = stat(g1); if (DBG) console.log('   colonna', B[0], JSON.stringify(a), '→', JSON.stringify(z));
+      if (!(z.sp + 2 * z.rv < a.sp + 2 * a.rv - 3 && z.sp < a.sp && z.am >= 0.88 * a.am)) return;
       B.forEach(b => { n++; paths.forEach((p, r) => { for (let x = b - hw; x <= b + hw; x++) { const q = g1(r, x); if (q) { p.yi[x] = q[0]; p.yo[x] = q[1]; } } }); });
     });
     return n;
@@ -764,7 +764,7 @@
           for (let dy = -DY; dy <= DY; dy += 2) for (let dx = -DX; dx <= DX; dx += 2) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
           for (let dy = best[2] - 1, d2 = best[2] + 1; dy <= d2; dy++) for (let dx = best[1] - 1; dx <= best[1] + 1; dx++) { const v = inkOf(dx, dy); if (v > best[0]) best = [v, dx, dy]; }
           let c0 = 0, n0 = 0; for (let j = 1; j < N; j++) { const x = xi(k, j); if (!okx(x)) continue; const [u, m] = seg(p.yi[x], p.yo[x], x); c0 += u; n0 += m; }
-          const cur = n0 ? c0 / n0 : 0; if (DBG || (typeof process !== 'undefined' && process.env.TB)) console.log('  battito tipico riga', r, 'x', B[k], 'scarto mm', (mx / mm).toFixed(1), 'inchiostro', cur.toFixed(2), '→', best[0].toFixed(2));
+          const cur = n0 ? c0 / n0 : 0; if (DBG) console.log('  battito tipico riga', r, 'x', B[k], 'scarto mm', (mx / mm).toFixed(1), 'inchiostro', cur.toFixed(2), '→', best[0].toFixed(2));
           if (best[0] < 0.6 || best[0] < cur - 0.05) return;
           nFix++; const [, dx, dy] = best, w = Math.round(mm * 0.9); let prev = null;
           for (let j = 0; j < N; j++) {

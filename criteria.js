@@ -1629,7 +1629,7 @@
         // validata con voltaggi da ipertrofia (R V5 o V6 ≥ 26 mm, AHA 2009) né con PR sottoslivellato e STE anche in II
         // (pericardite): in questi casi un risultato positivo è dichiarato come non applicabile, non come segno di occlusione
         const rv56 = Math.max(amp(d, 'V5', 'r') || 0, amp(d, 'V6', 'r') || 0), pPer = !!((d.pattern || {}).prDep) && stv.II !== null && stv.II >= 1;
-        const fuori = rv56 >= 26 ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' : null;
+        const fuori = rv56 >= (d.fotoDaVerificare ? 25 : 26) ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' : null;
         if (det.length && pos && fuori) {
           F.add(CAT.QUALITA, 'formula-iva-fuori', 'Formula IVA positiva ma non applicabile: ' + fuori, LIV.INFO,
             det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.']), 'Driver 2017; Aslanger 2018; Smith SW');
@@ -1761,7 +1761,7 @@
     if (!d.fotoDaVerificare || ctx.lbbb || ctx.paced) return;
     const irr = F.list.some(f => f.id === 'ritmo-nc' && /irregolare/.test(f.titolo));
     if (['fa', 'flutter'].indexOf(ctx.ritmo) < 0 && !irr) return;
-    const omi = F.list.filter(f => f.tag === 'omi'); if (!omi.length || omi.some(f => ['stemi', 'stemi-gap', 'inf-avl', 'formula-iva'].indexOf(f.id) < 0)) return;
+    const omi = F.list.filter(f => f.tag === 'omi'); if (!omi.length || omi.some(f => ['stemi', 'stemi-gap', 'inf-avl', 'formula-iva', 'peric-vs-omi'].indexOf(f.id) < 0)) return;
     const man = d.manual || {}, ste = LEADS.filter(l => l !== 'aVR' && st(d, l) !== null && st(d, l) >= 1);
     if (!ste.length || ste.some(l => st(d, l) >= 2 || man['leads.' + l + '.st'])) return;
     if (['tIperAnt', 'tIperInf', 'tIperLat', 'distorsioneTerminale', 'deWinter', 'stConvesso'].some(k => (d.pattern || {})[k])) return;
@@ -1847,7 +1847,7 @@
     if (asseST) varPatt.push('STE sia in I sia in II senza reciprocità (ST diretto verso l\'apice, non un territorio coronarico)');
     // 1.8.0 (caso 7: «ECG ai limiti della norma», STE 2 mm in V3–V4 con onde J in II, V5, V6, R alte e T negativa solo in V4, FC 57):
     // con onde J in ≥ 2 derivazioni inferolaterali, STE < 3 mm e R di V4 o V5 ≥ 15 mm basta 1 derivazione con ST concavo
-    const jForte = jWave && (d.autoER || []).length >= 2 && maxSte < 3 && Math.max(amp(d, 'V4', 'r') || 0, amp(d, 'V5', 'r') || 0) >= 15;
+    const jForte = Math.max((d.autoER || []).length, (d.autoJW || []).length) >= 2 && maxSte < 3 && Math.max(amp(d, 'V4', 'r') || 0, amp(d, 'V5', 'r') || 0) >= 15;
     const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= (jForte ? 1 : 2) && !convessi.length && !recip.length && varPatt.length > 0;
     if (steVariante) { concl = (prPeric ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }

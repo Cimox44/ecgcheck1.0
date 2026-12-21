@@ -272,7 +272,9 @@
     let maxSl = 0;
     for (let k = Math.max(1, c - 40); k < Math.min(n - 1, c + 40); k++) maxSl = Math.max(maxSl, Math.abs(slope(s, k)));
     // inizio/fine del QRS: prima/ultima deflessione significativa (> 7% della pendenza massima)
-    const thr = maxSl * 0.07;
+    // 1.8.0: con R e S lette per intero (branche molto ripide) la soglia proporzionale tagliava i tratti lenti iniziali e finali
+    // del QRS (durate 15–25 ms più corte dello stampato, J sul nadir della S: caso 5, falso ST −2,5 mm in V4): soglia massima assoluta
+    const thr = mo && mo.ink ? Math.min(maxSl * 0.07, 0.05) : maxSl * 0.07;
     let on = null, off = null;
     for (let k = Math.max(2, c - 60); k <= c; k++) if (Math.abs(slope(s, k)) > thr) { on = k - 3; break; }
     for (let k = Math.min(n - 2, c + 60); k >= c; k--) if (Math.abs(slope(s, k)) > thr) { off = k + 3; break; }
@@ -345,7 +347,10 @@
     }
     // 1.3.1: il punto J non deve cadere sulla branca ripida della S/R (immagini a bassa risoluzione):
     // si avanza finché la pendenza scende sotto il 12% della massima (al massimo 40 ms)
-    { const off0 = off; while (off < n - 2 && off - off0 < 20 && Math.abs(slope(s, off)) > maxSl * 0.12) off++; }
+    // 1.8.0: il limite non supera la pendenza propria dello ST (misurata 30–70 ms dopo)
+    { const off0 = off; let lim = maxSl * 0.12;
+      if (mo && mo.ink) { const v = []; for (let k = off0 + 15; k <= off0 + 35 && k < n - 1; k++) v.push(Math.abs(slope(s, k))); lim = Math.min(lim, Math.max(0.045, 1.5 * (v.length ? median(v) : 0) + 0.02)); }
+      while (off < n - 2 && off - off0 < 20 && Math.abs(slope(s, off)) > lim) off++; }
     // 1.5.8 (foto, caso 18: QRS piccolo seguito da ST sopraslivellato a rampa, «distorsione terminale»): il punto J
     // finiva sulla branca ascendente della T (QRS 240 ms, ST misurato sulla T). Se dopo l'ultima deflessione RAPIDA
     // del QRS (pendenza > 25% della massima) il segnale è già alla linea di base o sopra e SALE in modo monotono e
@@ -505,7 +510,8 @@
       const z = Math.min(n - 30, off + 15);
       for (let k = rI + 2; k < z; k++) {
         if (s[k] - base < -0.2) break;
-        if (k < off - 15) continue;
+        // 1.8.0: la fine del QRS comprende ora tutta l'onda J → il notch si cerca nella seconda parte della branca discendente
+        if (k < Math.min(off - 15, rI + Math.round((off - rI) * 0.35))) continue;
         const sl = (s[k + 2] - s[k - 2]) / 4;
         if (sl < -0.01 || s[rI] - s[k] < 3 || s[k] - base < 1) continue;
         let e = k; while (e < z + 10 && (s[e + 2] - s[e - 2]) / 4 >= -0.01) e++;
@@ -566,7 +572,7 @@
     const beats = [];
     // la media mobile (foto) allarga il QRS di ~(w−1)/2 campioni per lato: correzione della sola durata (ST e ampiezze invariati)
     const cut = opts.smooth > 1 ? Math.min(2, (opts.smooth | 0) >> 1) : 0;
-    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut, { jSharp: !!opts.jSharp, morph: opts.morph }); if (b) beats.push(b); });
+    peaks.forEach((c, i) => { const b = measureBeat(sig, c, peaks[i - 1], peaks[i + 1], raw, cut, { jSharp: !!opts.jSharp, ink: !!opts.ink, morph: opts.morph }); if (b) beats.push(b); });
     // spike di stimolazione: deflessione strettissima (≤ 14 ms a metà ampiezza, ≥ 2,5 mm) che torna al livello di
     // partenza entro 12 ms, da 80 ms prima a 80 ms dopo l'inizio del QRS; se presente in ≥ 2 battiti e ≥ 60% dei battiti
     // la derivazione viene riletta con gli spike cancellati (spike reali < 0,5 ms: Kligfield 2007; nella foto/PDF una
@@ -650,7 +656,7 @@
     const tS = med(sigs), tR = med(raws);
     const rr = []; for (let i = 1; i < (L.beats || []).length; i++) rr.push(L.beats[i].c - L.beats[i - 1].c);
     const rrS = rr.length ? median(rr) : null;
-    const m = measureBeat(tS, PRE, rrS ? PRE - rrS : null, rrS ? PRE + Math.min(rrS, POST) : null, tR, opts.cut || 0, { jSharp: opts.jSharp !== false });
+    const m = measureBeat(tS, PRE, rrS ? PRE - rrS : null, rrS ? PRE + Math.min(rrS, POST) : null, tR, opts.cut || 0, { jSharp: opts.jSharp !== false, ink: !!opts.ink });
     if (!m) return null;
     const j = (m.jt != null ? m.jt : m.off) - PRE, j60 = j + 30, b0 = (m.onB != null ? m.onB : m.on) - PRE;
     const at = (a, k) => { const bl = median(a.slice(Math.max(0, b0 + PRE - 20), Math.max(1, b0 + PRE - 4))); return a[k + PRE] - bl; };

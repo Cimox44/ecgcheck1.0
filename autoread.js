@@ -366,12 +366,13 @@
            contigue inferiori o laterali (I, aVL, V4–V6, II, III, aVF; esclude V1–V3), QRS < 120 ms;
          • ST concavo / convesso: forma prevalente nelle derivazioni con ST ≥ 0,8 mm (≥ 2 derivazioni concordi);
          • segno di Spodick: TP discendente ≥ 0,8 mm (≤ 3 mm) in ≥ 3 derivazioni tra I, II, aVF, V2–V6 */
-      delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
+      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
       if (!unrel) {
         const LL = A.leads || {};
         const qG = (A.glob || {}).qrs;
         const jw = k => LL[k] && !LL[k].unrel && LL[k].jw >= 1 && stEsclusi.indexOf(k) < 0;
         const CTG = [['I', 'aVL'], ['II', 'III'], ['II', 'aVF'], ['III', 'aVF'], ['V4', 'V5'], ['V5', 'V6'], ['I', 'V6'], ['V6', 'II']];
+        data.autoJW = ['I', 'II', 'aVL', 'III', 'aVF', 'V4', 'V5', 'V6'].filter(jw); // 1.8.0: derivazioni con notch terminale (anche non contigue)
         const erPairs = CTG.filter(c => jw(c[0]) && jw(c[1]));
         const qNoJ = (() => { const v = LEADS.map(k => LL[k]).filter(l => l && !l.unrel && !(l.jw > 0) && l.qrs).map(l => l.qrs).sort((a, b) => a - b); return v.length >= 4 ? v[v.length >> 1] : null; })();
         if (erPairs.length && (qG == null || qG < 120 || (qNoJ != null && qNoJ < 120))) {
