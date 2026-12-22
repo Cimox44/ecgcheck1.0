@@ -1,4 +1,4 @@
-# ECGcheck 1.8.1 — Analisi ECG assistita (PWA)
+# ECGcheck 1.8.2 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,18 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.8.2 (22/12/2026)
+
+Daily ECG 28 di Cimox (ELI 280 6×2; stampato «ritmo sinusale, intervallo QT allungato, ECG anormale»: FC 60, PR 158, QRS 97, QT/QTc 463/465, assi P-R-T 54/5/41). L'app 1.8.1 diceva «alterazioni aspecifiche della ripolarizzazione (T piatte in aVL, V6)» e «ECG ai limiti della norma», con il QTc ai limiti solo tra i reperti.
+
+| Area | Prima | Ora |
+|---|---|---|
+| T piatta dalla foto | Soglia 0,75 mm (T lette 0,6 in aVL e 0,7 in V6; reali ≈ 0,5 e 1,0 mm) | Dalla foto «piatta» solo se \|T\| < 0,5 mm (errore di lettura ± 0,5 mm); T bassa dalla foto solo se T + 0,5 mm < 10% della R |
+| aVL | Contata con R > 3,5 mm | Derivazione a T variabile (AHA 2009): valutata solo con R ≥ 5 mm (Minnesota 5-3; 5,5 mm dalla foto) e solo a supporto – non conta tra le 2 derivazioni richieste |
+| QTc ai limiti dalla foto | Solo nota nei reperti | Nella conclusione: «QTc ai limiti superiori (… ms, QT letto dalla foto): possibile QT lungo, verifica il QT stampato»; classe «ai limiti della norma»; con il QT stampato inserito «QTc prolungato» |
+| Caso 28 | Alterazioni aspecifiche (aVL, V6) | «Ritmo sinusale · QTc ai limiti superiori (455–461 ms) · ECG ai limiti della norma» a 1800–4000 px |
+| Test | — | criteria_test 121/121 (+5); regressione: casi 1, 8, 10, 12, 16–26 invariati; 13 e 27 aggiungono la riga del QTc ai limiti; 27 mantiene le T piatte in I |
 
 ## Novità 1.8.1 (21/12/2026)
 

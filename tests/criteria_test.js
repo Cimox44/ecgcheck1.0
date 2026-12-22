@@ -385,5 +385,23 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   d = mk(); ['I', 'II', 'III', 'aVL', 'aVF'].forEach(l => { d.leads[l].t = '0.3'; }); d.leads.aVR.t = '-0.3'; r = C.analizza(d);
   t('… T < 0,8 mm in tutte le periferiche → asse della T indeterminato (nessun valore inventato)', r.misure.asseT === undefined && ids(r).includes('asse-t-ind'));
 }
+// 1.8.2 – Daily ECG 28: niente «T piatte in aVL, V6» per T di 0,6–0,7 mm lette dalla foto; aVL solo a supporto; QTc ai limiti in conclusione
+{
+  const mk = () => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '61', rr: '988' }; d.intervalli = { pr: '148', qrs: '103', qt: '440' }; d.asse = { gradi: '4' };
+    d.leads = Object.assign(normali(), { I: lead(7, 0.3, 0.1, 0.1, 1.2), II: lead(5.7, 1.9, 0.1, 0.1, 1.5), III: lead(0, 2.6, 0, -0.1, 0.3), aVR: lead(1.2, 0.1, -0.1, -0.2, -1.4), aVL: lead(4.9, 0, 0.2, 0, 0.6), aVF: lead(2.5, 2.1, 0.1, 0, 1),
+      V4: lead(12, 4.6, -0.1, 0.1, 2.6), V5: lead(8.8, 2.2, -0.2, -0.1, 1.3), V6: lead(6.6, 1.4, -0.2, -0.2, 0.7) });
+    d.fotoDaVerificare = true; d.lowConf = {}; return d; };
+  let d = mk(); let r = C.analizza(d);
+  t('1.8.2 caso 28 dalla foto: T 0,6 mm in aVL (R 4,9) e 0,7 mm in V6 → nessuna «alterazione aspecifica della ripolarizzazione»', !ids(r).includes('st-t-aspec'));
+  d = mk(); d.fotoDaVerificare = false; d.leads.V6.t = '0.7'; d.leads.I.t = '0.6'; d.leads.aVL = lead(6, 0, 0, 0, 0.4); r = C.analizza(d);
+  const f = r.reperti.find(x => x.id === 'st-t-aspec');
+  t('… valori inseriti a mano: T 0,6 in I e 0,7 in V6 → alterazioni aspecifiche (I, V6) con aVL (R 6) citata solo a supporto', !!f && /I, V6, aVL/.test(f.breve));
+  d = mk(); d.fotoDaVerificare = false; d.leads.V6.t = '0.7'; d.leads.aVL = lead(6, 0, 0, 0, 0.4); r = C.analizza(d);
+  t('… T piatta in V6 + aVL soltanto → aVL non basta come seconda derivazione: nessuna alterazione aspecifica', !ids(r).includes('st-t-aspec'));
+  d = mk(); d.lowConf = { 'intervalli.qt': true }; d.intervalli.qt = '455'; r = C.analizza(d);
+  t('… QT 455 dalla foto (QTc ≈ 457, soglia 450) → «QTc ai limiti superiori … verifica il QT stampato» nella conclusione e classe «ai limiti»', ids(r).includes('qt-lim') && r.sintesi.conclusione.some(c => /QTc ai limiti superiori/.test(c)) && r.sintesi.classe !== 'normale');
+  d.manual = { 'intervalli.qt': true }; d.intervalli.qt = '463'; r = C.analizza(d);
+  t('… QT stampato 463 inserito → «QTc prolungato»', ids(r).includes('qt-lungo'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

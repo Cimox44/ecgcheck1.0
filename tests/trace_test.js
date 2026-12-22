@@ -50,7 +50,8 @@ const V6 = ['V1', 'V2', 'V3', 'V4', 'V5', 'V6'];
   t('… nessun STEMI/OMI, ST in ≥ 10/12, nessun basso voltaggio', !omi(o) && o.r.sintesi.nLette >= 10 && !o.r.reperti.some(f => f.id === 'bassi-volt'), 'ST ' + o.r.sintesi.nLette + '/12 ' + omi(o));
 }
 { // 2) traccia chiara e sottile, I a basso voltaggio, T piatte con asse della T noto (T: I 0,2 e II 1,5 mm → asse ≈ 84°)
-  const L = Object.assign(limb(RS(3.5, 0.5, { T: 0.2 }), RS(9, 0.5, { T: 1.5 })), { V1: RS(1, 9, { T: -0.5 }), V2: RS(3, 13, { T: 2 }), V3: RS(6, 12, { T: 1.5 }), V4: RS(8.5, 8, { T: 0.7 }), V5: RS(13, 3, { T: 0.6 }), V6: RS(14.5, 0.5, { T: 0.7 }) });
+  // 1.8.2: T piatte di V4–V5 portate a 0,3 e 0,25 mm (dalla foto «piatta» solo se |T| < 0,5 mm, errore di lettura)
+  const L = Object.assign(limb(RS(3.5, 0.5, { T: 0.2 }), RS(9, 0.5, { T: 1.5 })), { V1: RS(1, 9, { T: -0.5 }), V2: RS(3, 13, { T: 2 }), V3: RS(6, 12, { T: 1.5 }), V4: RS(8.5, 8, { T: 0.3 }), V5: RS(13, 3, { T: 0.25 }), V6: RS(14.5, 0.5, { T: 0.7 }) });
   const ax = Math.round(Math.atan2((2 * 1.5 - 0.2) / Math.sqrt(3), 0.2) * 180 / Math.PI);
   const o = read(blob(SL.render({ px: 8, hr: 95, leads: L, einthoven: true, ink: [96, 92, 104], thick: 0.7 }), 8));
   t('Traccia chiara e sottile + quadrato scuro e testo sotto l\'ultima riga: 6 righe, FC 95 ± 4', o.res.rows === 6 && Math.abs(o.r.misure.fc - 95) <= 4, 'FC ' + Math.round(o.r.misure.fc));

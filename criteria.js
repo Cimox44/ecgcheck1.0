@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.8.1',
-    criteriaVersion: '2026.12.21a',
+    version: '1.8.2',
+    criteriaVersion: '2026.12.22a',
     lastReview: '2026-12-21',
     nextReview: '2026-12-28',
     riferimenti: [
@@ -2050,19 +2050,26 @@
     const p = d.pattern || {};
     if (p.deWinter || p.wellensA || p.wellensB || p.tIperacute) return;
     const sosp = ctx.qrsSosp || [];
-    const flat = [], low = [], neg = [], stm = [], det = [];
+    const flat = [], low = [], neg = [], stm = [], det = [], auxF = [], auxL = [];
     ['I', 'II', 'aVL', 'aVF', 'V2', 'V3', 'V4', 'V5', 'V6'].forEach(l => {
       const t = amp(d, l, 't'), r = amp(d, l, 'r') || 0, s = amp(d, l, 's') || 0;
       // 1.8.0 (caso 26, ECG normale: T di I 0,8 mm e di aVL 0,4 mm con R di aVL 3,1 mm): margine di lettura della foto 0,25 mm sulla
       // T piatta e 0,5 mm sulla R di aVL
-      const fT = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.t'], tFl = fT ? 0.75 : 1, rVL = fT ? 3.5 : 3;
+      // 1.8.2 (Daily ECG 28, ELI 280 «ritmo sinusale, QT allungato», nessuna anomalia di ST-T stampata: «T piatte in aVL, V6» con
+      // T lette 0,6 e 0,7 mm, reali ≈ 0,5 e 1,0 mm – osservazione di Cimox: «in aVL la T può essere positiva o piatta»):
+      //  • margine della foto portato a 0,5 mm, cioè l'errore di lettura dichiarato nel referto: dalla foto la T è «piatta» solo
+      //    se |T| < 0,5 mm (sicuramente < 1 mm); tra 0,5 e 1 mm non viene contata; T bassa dalla foto solo se T + 0,5 < 10% R;
+      //  • aVL è una derivazione a T variabile (AHA 2009: «upright or inverted in aVL, III, V1»): T piatta o bassa in aVL
+      //    valutata solo con R ≥ 5 mm (Minnesota 5-3/5-4; ≥ 5,5 mm dalla foto) e SOLO A SUPPORTO – non conta tra le 2
+      //    derivazioni richieste, viene citata solo se il criterio è già soddisfatto da I, II, V4–V6
+      const fT = d.fotoDaVerificare && !(d.manual || {})['leads.' + l + '.t'], tFl = fT ? 0.5 : 1, rVL = fT ? 5.5 : 5, tM = fT ? 0.5 : 0;
       if (t !== null) {
-        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r > rVL);
+        const flatOk = ['I', 'II', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r >= rVL);
         const negOk = ['I', 'II', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0 || (l === 'aVL' && r >= 5) || (l === 'aVF' && r >= 3 && r > s);
         if (t <= -1 && t > -5 && negOk) { neg.push(l); det.push(l + ': T ' + f1(t) + ' mm (negativa, Minnesota 5-2)'); }
-        else if (t > -1 && t < tFl && flatOk) { flat.push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm)'); }
-        else if (t >= 1 && r >= 10 && t < 0.1 * r && sosp.indexOf(l) < 0 && flatOk) {
-          low.push(l); det.push(l + ': T ' + f1(t) + ' mm con R ' + f1(r) + ' mm (T/R ' + Math.round(100 * t / r) + '% < 10%: bassa' + (t < r / 20 ? '; < 1/20 = Minnesota 5-4' : '') + ')');
+        else if (t > -1 && t < tFl && flatOk) { (l === 'aVL' ? auxF : flat).push(l); det.push(l + ': T ' + f1(t) + ' mm (piatta: tra −1 e +1 mm' + (fT ? '; dalla foto < 0,5 mm' : '') + ')' + (l === 'aVL' ? ' – solo a supporto (T variabile in aVL)' : '')); }
+        else if (t >= 1 && r >= 10 && t + tM < 0.1 * r && sosp.indexOf(l) < 0 && flatOk) {
+          (l === 'aVL' ? auxL : low).push(l); det.push(l + ': T ' + f1(t) + ' mm con R ' + f1(r) + ' mm (T/R ' + Math.round(100 * t / r) + '% < 10%: bassa' + (t < r / 20 ? '; < 1/20 = Minnesota 5-4' : '') + ')' + (l === 'aVL' ? ' – solo a supporto' : ''));
         }
       }
       if (l === 'V2' || ['I', 'II', 'aVL', 'aVF', 'V3', 'V4', 'V5', 'V6'].indexOf(l) >= 0) {
@@ -2075,6 +2082,7 @@
     });
     const tAb = flat.concat(low, neg);
     if (!(tAb.length >= 2 || (stm.length >= 1 && tAb.length >= 1) || stm.length >= 2)) return;
+    flat.push.apply(flat, auxF); low.push.apply(low, auxL); // aVL citata solo a supporto (1.8.2)
     ctx.stTAspec = { flat, low, neg, st: stm };
     const parts = [];
     if (flat.length) parts.push('T piatte in ' + flat.join(', '));
@@ -2180,7 +2188,9 @@
         'ESC 2022 VA', 'ECG seriati, test genetico se sospetto congenito.');
     } else if (qtc >= lim && qtc < lim + 15 && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
       // 1.8.0 (caso 27, QT 396–399 letti contro 386 stampati): errore di lettura del QT dalla foto ± 15 ms
-      F.add(CAT.QT, 'qt-lim', 'QTc ai limiti superiori della norma (' + r0(qtc) + ' ms, QT letto dalla foto)', LIV.INFO, det.concat(['Soglia ≥ ' + lim + ' ms: il valore è entro l\'errore di lettura della foto (± 15 ms). Inserisci il QT stampato o misuralo con il calibro.']), 'AHA/ACCF/HRS 2009');
+      // 1.8.2 (caso 28: QTc 457 dalla foto, stampato QT/QTc 463/465 «INTERVALLO QT ALLUNGATO»): nella conclusione, non solo nei
+      // reperti – il QT dalla foto può essere sottostimato quanto sovrastimato (casi 23–25 e 27)
+      F.add(CAT.QT, 'qt-lim', 'QTc ai limiti superiori (' + r0(qtc) + ' ms, QT letto dalla foto): possibile QT lungo, verifica il QT stampato', LIV.INFO, det.concat(['Soglia ≥ ' + lim + ' ms' + (sesso ? '' : ' (sesso non indicato: soglia maschile; nelle donne ≥ 460 ms)') + ': il valore è entro l\'errore di lettura della foto (± 15 ms), quindi può essere normale o prolungato. Inserisci il QT stampato o misuralo con il calibro: con il valore stampato il referto dirà «QTc prolungato» o «nei limiti».']), 'AHA/ACCF/HRS 2009');
     } else if (qtc >= lim) {
       F.add(CAT.QT, 'qt-lungo', 'QTc prolungato', LIV.MOD, det.concat(['Soglia ≥ ' + lim + ' ms (' + (sesso === 'F' ? 'donne' : 'uomini') + ').']), 'AHA/ACCF/HRS 2009');
     } else if ((m.qtcBazett || qtc) <= 360 && !m.qtcModificato && d.fotoDaVerificare && (d.lowConf || {})['intervalli.qt'] && !(d.manual || {})['intervalli.qt']) {
@@ -2339,7 +2349,7 @@
     const MINORI = ['st-t-aspec', 'rp', 'std-iso', 'std-asc', 'bassi-volt-lim', 'scarsa-r', 'ivd-poss', 'pr-corto'];
     const sinNorm = ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF;
     const anom = F.list.some(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && f.id !== 'ddx-ste' && [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 && MINORI.indexOf(f.id) < 0);
-    const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
+    const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim', 'qt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
     // 1.8.0 (caso 11, screenshot: III, aVF e V6 non lette → «ECG normale» con Q inferiori non valutate): nessuna classificazione
     // complessiva se dalla foto mancano due derivazioni contigue o più di 2 derivazioni
     const nlT = d.fotoDaVerificare ? nonLette : [], territ = nlT.length > 2 || CONTIG.some(c => nlT.indexOf(c[0]) >= 0 && nlT.indexOf(c[1]) >= 0);
@@ -2356,7 +2366,7 @@
         // 1.5.3: CONCLUSIONE immediata (richiesta di Cimox 27/11): diagnosi principali in una riga, in ordine di
         // gravità, come la lettura stampata dall'elettrocardiografo; l'operatore conferma o corregge
         conclusione: [ritmoT].concat(F.list.filter(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && noConcl.indexOf(f.id) < 0 &&
-          f.id !== 'ddx-ste' && ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas', 'st-t-aspec'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
+          f.id !== 'ddx-ste' && ([LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 || ['ripol-sec-bbs', 'ripol-sec-bbd', 'ivs', 'ivs-bbs', 'ivs-bbs-poss', 'ivd', 'ivd-poss', 'pr-corto', 'eas', 'st-t-aspec', 'qt-lim'].indexOf(f.id) >= 0) && !(f.id === 'eas' && F.has('bifasc')))
           .sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]).map(f => f.titolo + (f.breve ? ' (' + f.breve + ')' : '') + (arteria && f === omiF.find(o => [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(o.livello) >= 0) ? ' – ' + arteria.breve : ''))).filter(Boolean).slice(0, 8)
           .concat(classe ? [classe === 'normale' ? 'ECG normale' : 'ECG ai limiti della norma'] : []),
         classe,
