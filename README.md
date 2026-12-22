@@ -1,4 +1,4 @@
-# ECGcheck 1.8.2 — Analisi ECG assistita (PWA)
+# ECGcheck 1.8.3 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,24 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.8.3 (22/12/2026)
+
+Richiesta di Cimox (Daily ECG 29: ELI 280 «bradicardia sinusale, anomalie dell'onda T aspecifiche, ECG ai limiti della norma», T alte in V2–V3): **modulo «Onda T» con classificazione automatica e spiegazione** nella schermata iniziale e nel referto.
+
+| Classe | Criteri principali | Fonti |
+|---|---|---|
+| T iperacute | T voluminose (area della T / ampiezza del QRS) e simmetriche (picco ≤ 67% di J–fine T) in ≥ 2 derivazioni contigue, QRS ≤ 110 ms; de Winter; T iperacute indicate | IV UDMI 2018; Meyers/Smith JACC Adv 2025; Koechlin Ann Emerg Med 2023 |
+| T patologiche | T negative ≥ 1 mm in ≥ 2 contigue con R prominente; T negative anteriori V2–V4 con QRS stretto; Wellens; T negative profonde/giganti; iperkaliemia; onde U; digitale; sovraccarico destro; Brugada | IV UDMI 2018; AHA 2009; criteri dell'atleta 2017/IC25; Task Force ARVC 2010 / Padova 2020 |
+| Alterazioni secondarie | QRS ≥ 120 ms, blocchi di branca, stimolazione, WPW, strain da IVS | AHA 2009 parte IV |
+| Alterazioni aspecifiche | T piatte o basse in ≥ 2 tra I, II, V4–V6 senza causa specifica | AHA 2009; Minnesota Code |
+| Variante normale | T ampie ma asimmetriche e proporzionate al QRS; ripolarizzazione precoce; pattern giovanile | AHA 2009; Macfarlane 2015 |
+| T normale | polarità, ampiezza (V2 ≤ 1,4 mV uomo / 1,0 mV donna), T ≥ 10% della R, forma asimmetrica | AHA 2009 |
+
+- Nuove misure della lettura automatica: simmetria (posizione del picco), area, base e bifasicità della T, ampiezza totale del QRS (`ecgpdf.js` → `autoread.js` → `d.autoT`).
+- Nuovi reperti: `tiper-morf` (possibili T iperacute dalla morfologia, soglie operative non validate) e `t-neg-ant` (T negative anteriori); reperto informativo `onda-t`.
+- Segni da confrontare: TV1 > TV6, limite femminile con sesso non indicato, T positiva in aVR, asse della T, QT, post-cardiochirurgia.
+- Test: `tests/ondat_test.js` 30/30; suite esistenti invariate.
 
 ## Novità 1.8.2 (22/12/2026)
 

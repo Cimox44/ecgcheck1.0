@@ -400,3 +400,24 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .ax-h { margin: 18px 4px 6px; font-size: 17px; }
 #axOut .meas td:last-child { text-align: right; }
 #axOut .actions .btn[disabled] { opacity: .5; }
+/* 1.8.3 – modulo «Onda T» */
+.t-head { display: flex; align-items: center; gap: 8px; font-size: 19px; }
+.t-head .dot { margin-top: 0; width: 13px; height: 13px; }
+.dot.info { background: var(--info); }
+.t-tit { font-size: 15px; color: var(--ink); }
+.t-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 10px 0 4px; }
+.t-scale span { text-align: center; font-size: 11.5px; line-height: 1.2; padding: 6px 2px; border-radius: 8px; background: var(--field); color: var(--muted); border: 1px solid var(--line); }
+.t-scale span.on { color: #fff; font-weight: 600; border-color: transparent; }
+.t-scale .normale.on, .t-scale .variante.on { background: var(--norm); }
+.t-scale .aspecifiche.on { background: var(--mod); color: #1b1b1b; }
+.t-scale .patologiche.on { background: var(--alto); }
+.t-scale .iperacute.on { background: var(--crit); }
+.t-det { margin-top: 10px; }
+.t-det summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink); }
+.t-per td small { color: var(--muted); }
+.t-per tr.tc-warn td:last-child { color: #b45309; font-weight: 600; }
+.t-per tr.tc-bad td:last-child { color: var(--alto); font-weight: 600; }
+.t-per tr.tc-crit td:last-child { color: var(--crit); font-weight: 700; }
+.t-per tr.tc-sec td:last-child, .t-per tr.tc-var td:last-child { color: var(--muted); }
+.t-per tr.tc-nd td { opacity: .6; }
+#ondaTBox .actions, #ondaTCard .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }

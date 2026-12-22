@@ -370,9 +370,13 @@
            contigue inferiori o laterali (I, aVL, V4–V6, II, III, aVF; esclude V1–V3), QRS < 120 ms;
          • ST concavo / convesso: forma prevalente nelle derivazioni con ST ≥ 0,8 mm (≥ 2 derivazioni concordi);
          • segno di Spodick: TP discendente ≥ 0,8 mm (≤ 3 mm) in ≥ 3 derivazioni tra I, II, aVF, V2–V6 */
-      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick;
+      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick; delete data.autoT;
       if (!unrel) {
         const LL = A.leads || {};
+        // 1.8.3 – modulo «Onda T»: morfologia della T per derivazione (simmetria, area, base, bifasicità, ampiezza del QRS)
+        const aT = {};
+        LEADS.forEach(k => { const l = LL[k]; if (!l || l.unrel || l.tSym == null) return; aT[k] = { sym: l.tSym, area: l.tArea, w50: l.tW50, up: l.tUp, down: l.tDown, qpp: l.qPP, bif: l.tBif || null }; });
+        if (Object.keys(aT).length) data.autoT = aT;
         const qG = (A.glob || {}).qrs;
         const jw = k => LL[k] && !LL[k].unrel && LL[k].jw >= 1 && stEsclusi.indexOf(k) < 0;
         const CTG = [['I', 'aVL'], ['II', 'III'], ['II', 'aVF'], ['III', 'aVF'], ['V4', 'V5'], ['V5', 'V6'], ['I', 'V6'], ['V6', 'II']];

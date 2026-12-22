@@ -1,7 +1,7 @@
 /* =====================================================================
    ECGcheck — Pagina «Criteri»: testo di consultazione (offline)
    Tabelle sinottiche con fonte e data di ogni sezione.
-   Revisione: 14/12/2026 (criteri 2026.12.14; 1.7.0: lettura automatica di Smith-Sgarbossa, Cabrera/Chapman e DD STEMI–RP–pericardite)
+   Revisione: 22/12/2026 (criteri 2026.12.22b; 1.8.3: modulo «Onda T» con classificazione automatica)
    ===================================================================== */
 (function (root) {
   'use strict';
@@ -72,15 +72,36 @@
         ]) + '<p class="hint">Punteggio CDx di Almansori (2010): STE aVF > 1 mm +1; STD aVL > 1 mm +1; STD in I +2; STD in V6 +1; STD in V1 −1; STD in V3 −1 (alto > 2, medio 1–2, basso ≤ 0). L\'app aggiunge +1 per STE III > II e −1 per STE II ≥ III, STE I/aVL o V5–V6.</p>'
     },
     {
-      id: 'ondat', titolo: 'Onda T: iperacuta, ischemica o di altra eziologia (calcolatore «Onda T»)', data: '11/2026',
-      fonte: 'Meyers HP, Smith SW et al. JACC Adv 2025 (doi:10.1016/j.jacadv.2025.102120) e JACC 2025 (ACC.25, doi:10.1016/S0735-1097(25)02430-1); Ann Emerg Med 2023;82:194-202; de Winter NEJM 2008; de Zwaan Am Heart J 1982; Rautaharju AHA/ACCF/HRS 2009 Part IV; Kosuge JACC 2010; Marcus Circulation 2010; Montague CJASN 2008; ESC 2023 ACS; ESC 2025 Pericarditi',
-      html: '<p>Le <b>T iperacute</b> sono un OMI-equivalente (ACC 2022 ECDP): T <b>voluminose rispetto al QRS</b> (area/ampiezza), <b>larghe alla base</b> e <b>simmetriche</b>, in ≥ 2 derivazioni contigue, spesso con reciprocità e ST «dritto». Esiste una definizione oggettiva pubblicata ma <b>le soglie per derivazione non sono pubblicate</b>: ECGcheck usa una soglia OPERATIVA dichiarata come non validata e propone solo «sospetto – verifica».</p>' +
+      id: 'ondat', titolo: 'Onda T: classificazione automatica (normale, variante, aspecifiche, patologiche, iperacute, secondarie) e calcolatore «Onda T»', data: '12/2026',
+      fonte: 'Rautaharju PM et al. AHA/ACCF/HRS 2009 Part IV (Circulation 2009;119:e241); Thygesen K et al. IV UDMI 2018 (Eur Heart J 2019;40:237); Meyers HP, Smith SW et al. JACC Adv 2025;4:102120 (doi:10.1016/j.jacadv.2025.102120) e JACC 2025 (ACC.25, doi:10.1016/S0735-1097(25)02430-1); Koechlin L et al. Ann Emerg Med 2023;82:194-202; Kontos MC et al. ACC 2022 ECDP; de Winter NEJM 2008; de Zwaan Am Heart J 1982; Sharma S, Drezner JA et al. criteri internazionali dell\'ECG dell\'atleta (Eur Heart J 2018; Br J Sports Med 2017) e IC25 (2025 International Summit, analisi ACC 10/2026); Mansouri MH et al. ARYA Atheroscler 2021 (TV1 > TV6); Kosuge JACC 2010; Marcus Circulation 2010; Corrado Int J Cardiol 2020; Montague CJASN 2008; Macfarlane JACC 2015; Ommen Circulation 2024 (CMI); ESC 2023 ACS; ESC 2025 Pericarditi',
+      html: '<p><b>MODULO «ONDA T» (1.8.3)</b>: nella schermata iniziale e nel referto l\'onda T viene classificata automaticamente con la spiegazione, una tabella per derivazione (ampiezza, rapporto T/QRS, forma, posizione del picco, giudizio), i segni da confrontare, la diagnosi differenziale e le azioni. Le classi sono valutate in quest\'ordine di priorità:</p>' +
+        T(['Classe', 'Criteri (ECGcheck)', 'Significato'], [
+          ['T iperacute', 'T voluminose e simmetriche in ≥ 2 derivazioni contigue (regola morfologica o di ampiezza, sotto), pattern de Winter o T iperacute indicate', 'OMI-equivalente: ECG seriati, troponina, valutazione immediata'],
+          ['T patologiche', 'T negative ≥ 1 mm in ≥ 2 contigue con R prominente (IV UDMI); T negative anteriori V2–V4 con QRS stretto; Wellens A/B; T negative profonde (≥ 5 mm) o giganti (≥ 10 mm); iperkaliemia; onde U; digitale; sovraccarico destro; Brugada', 'ischemia/riperfusione o altra causa specifica (vedi tabella delle T negative)'],
+          ['Alterazioni secondarie', 'QRS ≥ 120 ms, BBS, BBDx, stimolazione, WPW, strain da IVS', 'T discordanti al QRS attese; con BBS/stimolazione una T concordante può essere primaria (Smith-Sgarbossa)'],
+          ['Alterazioni aspecifiche', 'T piatte (±1 mm; ±0,5 mm dalla foto) o basse (< 10% della R) in ≥ 2 tra I, II, V4–V6 (aVL solo a supporto), T negative minori isolate, ST minore, senza causa specifica', 'reperto aspecifico (sezione ST-T)'],
+          ['Variante normale', 'T ampie in V2–V4 (≥ 70% del limite superiore) ma asimmetriche e proporzionate al QRS (T/QRS < 0,75); ripolarizzazione precoce senza rischio; T negative V1–V3 sotto i 16 anni', 'vagotonia, giovani, atleti'],
+          ['T normale', 'positiva in I, II, V3–V6; negativa in aVR; variabile in aVL, III, V1; ampiezza nei limiti; T ≥ 10% della R; asimmetrica', '—'],
+          ['Non valutabile', 'T lette in < 8 derivazioni o lettura insufficiente', 'completa le T nella scheda Derivazioni']
+        ]) +
+        T(['Valori normali dell\'onda T (adulto)', 'Valore', 'Fonte'], [
+          ['Polarità', 'positiva in I, II, V3–V6; negativa in aVR; variabile in aVL, III, V1 (e aVF con QRS negativo; V2 negativa isolata ammessa)', 'AHA/ACCF/HRS 2009 parte IV'],
+          ['Ampiezza massima in V2', 'uomo 1,0–1,4 mV (fino a 1,6 mV tra 18 e 29 anni); donna 0,7–1,0 mV; ≈ 25% più bassa nella donna, diminuisce con l\'età', 'AHA 2009; Gambill J Electrocardiol 1995'],
+          ['T piatta / bassa', 'tra −1 e +1 mm (I, II, aVL con R > 3 mm, V4–V6) / < 10% della R', 'AHA 2009; Minnesota Code 4-x, 5-x'],
+          ['Forma', 'asimmetrica: salita lenta, discesa rapida (picco ≈ 70–80% dell\'intervallo J–fine T); simmetrica ≤ 67%', 'Meyers/Smith 2025'],
+          ['Asse della T / angolo QRS-T', '+15°/+75°; angolo ≤ 45° (vedi sezione ST-T)', 'Kors 1998; Chua 2016'],
+          ['T negative normali (criteri dell\'atleta)', 'limitate a V1–V2; V1–V3 sotto i 16 anni (pattern giovanile); V1–V4 precedute da sopraslivellamento del punto J/ST (ripolarizzazione precoce anteriore); anormali se ≥ 1 mm in ≥ 2 contigue escluse aVR, III e V1', 'Sharma/Drezner 2017; IC25 2025'],
+          ['T in V1 > T in V6', '«perdita del bilanciamento precordiale» (Marriott): Sp 84–96%, Se 16–73% per coronaropatia; significativa se NUOVA; anche IVS, BBS, elettrodi mal posizionati', 'Mansouri 2021; Barthwal 1993; Nalbantgil'],
+          ['Sola ampiezza', 'T oltre il 95° percentile NON è utile per la diagnosi di IMA', 'Koechlin, Ann Emerg Med 2023']
+        ]) +
+        T(['Regola morfologica delle T iperacute (1.8.3, OPERATIVA, non validata)', 'Valore'], [['Misure (dal battito letto)', 'area della T dal punto J alla fine / ampiezza totale del QRS (ms); posizione del picco nell\'intervallo J–fine T'], ['Per derivazione', 'T ≥ 2 mm (periferiche) / ≥ 3 mm (precordiali); T/QRS ≥ 0,75; area/QRS ≥ 80 ms; picco ≤ 67% (≤ 72% dalla foto: la tangente anticipa la fine della T); non bifasica; non aVR né V1'], ['Per ECG', '≥ 2 derivazioni contigue; QRS ≤ 110 ms; niente BBS/stimolazione/WPW/IVS'], ['Taratura', 'OMI anteriore (caso 18) riconosciuto; nessun falso positivo sulle T alte da variante (casi 1, 19, 25, 28, 29) a 1800–3200 px'], ['Esito', '«Possibili onde T iperacute – OMI da escludere» (sospetto, mai «OMI positivo»)']]) +
+        '<p>Le <b>T iperacute</b> sono un OMI-equivalente (ACC 2022 ECDP): T <b>voluminose rispetto al QRS</b> (area/ampiezza), <b>larghe alla base</b> e <b>simmetriche</b>, in ≥ 2 derivazioni contigue, spesso con reciprocità e ST «dritto». Esiste una definizione oggettiva pubblicata ma <b>le soglie per derivazione non sono pubblicate</b>: ECGcheck usa una soglia OPERATIVA dichiarata come non validata e propone solo «sospetto – verifica».</p>' +
         T(['Studio', 'Definizione', 'Accuratezza', 'Limiti'], [
           ['Meyers, Smith et al. JACC Adv 2025', 'area della T / ampiezza del QRS + simmetria (picco→fine vs inizio→picco), ≥ 2 contigue, punteggio medio ≥ 0,7; QRS < 110 ms', 'senza STEMI (n = 1300): Sp 98,4%, Se 20,7%, VPP 47,4%, LR+ 12,5', 'retrospettivo, 5 centri; soglie per derivazione non pubblicate; esclusi QRS ≥ 110 ms'],
           ['Meyers et al. JACC 2025 (abstract ACC.25)', 'area T/QRS con soglie per derivazione + simmetria (picco ≤ 67% di J–T)', 'Se 37%, Sp 98% (tutti); Se 23%, Sp 98% senza STEMI', 'abstract; validazione prospettica necessaria'],
           ['Ann Emerg Med 2023;82:194', 'sola AMPIEZZA della T > 95° percentile per derivazione', 'NON utile (LR+ significativi solo in III, aVR, V1)', 'la sola ampiezza non basta']
         ]) +
-        T(['Soglia operativa ECGcheck (NON validata)', 'Valore'], [['Periferiche (escl. aVR)', 'T ≥ 2,5 mm e T/(R+|S|) ≥ 0,75'], ['Precordiali', 'T ≥ 6 mm e T/(R+|S|) ≥ 1,0'], ['Condizioni', '≥ 2 contigue; QRS < 110 ms; niente BBS/pacing/WPW/IVS'], ['Esito', '«Possibili T iperacute – OMI da escludere» (mai «OMI positivo»)']]) +
+        T(['Regola di ampiezza ECGcheck (1.5.0, NON validata)', 'Valore'], [['Periferiche (escl. aVR)', 'T ≥ 2,5 mm e T/(R+|S|) ≥ 0,75'], ['Precordiali', 'T ≥ 6 mm e T/(R+|S|) ≥ 1,0'], ['Condizioni', '≥ 2 contigue; QRS < 110 ms; niente BBS/pacing/WPW/IVS'], ['Esito', '«Possibili T iperacute – OMI da escludere» (mai «OMI positivo»)']]) +
         T(['T alte: diagnosi differenziale', 'Elementi distintivi'], [
           ['T iperacute (OMI)', 'larghe alla base, simmetriche, sproporzionate al QRS, reciprocità (aVL nelle inferiori), evoluzione dinamica'],
           ['Iperkaliemia', 'strette, appuntite «a tenda», base stretta; P piatte, QRS largo; l\'ECG può essere normale con K alto'],

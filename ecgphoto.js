@@ -1759,7 +1759,7 @@
         L.beatsEct = L.beats.filter(isE); L.beats = keep;
         const good = keep.filter(b => b.complete), use = good.length ? good : keep;
         const pick = k => { const v = use.map(b => b[k]).filter(v => v !== null && v !== undefined && isFinite(v)); return v.length ? median(v) : null; };
-        ['R', 'S', 'Q', 'rpt', 'rW', 'qW', 'Rp', 'sW', 'st', 'st60', 'T', 'qrs', 'qt', 'prDep', 'stTP'].forEach(k => { L[k] = pick(k); });
+        ['R', 'S', 'Q', 'rpt', 'rW', 'qW', 'Rp', 'sW', 'st', 'st60', 'T', 'qrs', 'qt', 'prDep', 'stTP', 'tSym', 'tArea', 'tW50', 'tUp', 'tDown', 'qPP'].forEach(k => { L[k] = pick(k); });
         L.n = use.length;
       });
     }
