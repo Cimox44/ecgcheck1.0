@@ -450,8 +450,31 @@
     }
     if (S >= 0.5) { let sI3 = on; for (let k = on; k <= off; k++) if (raw[k] < raw[sI3]) sI3 = k; const h = baseR - S * 0.5; let a = sI3, z = sI3; while (a > on && raw[a] < h) a--; while (z < off && raw[z] < h) z++; sW = (z - a) * DT; }
     const mf = mo && mo.morph === false ? null : morfQRS(s, on, off, rI, base, R, S, tI, (off - on - 2 * cut) * DT, cut, mo && mo.ink);
+    // 1.8.3 – MORFOLOGIA DELL'ONDA T (modulo «Onda T», richiesta di Cimox del 22/12), dal punto J (jt) alla fine della T (tEnd):
+    //  tSym = posizione del picco nell'intervallo J–fine T (0–1): T normale asimmetrica (salita lenta, discesa rapida) ≈ 0,7–0,8;
+    //         T simmetrica ≤ 0,67 (definizione di simmetria delle T iperacute: Meyers HP, Smith SW et al., JACC 2025, abstract
+    //         ACC.25, doi:10.1016/S0735-1097(25)02430-1); tArea = area sotto la T dal J alla fine (mm·ms, con segno);
+    //  tW50 = durata della T sopra il 50% della sua ampiezza (ms, «base» della T); tBif = T bifasica ('+-' = positiva poi
+    //  negativa, Wellens A; '-+' = negativa poi positiva) con lobo opposto ≥ 0,5 mm e ≥ 25% dell'ampiezza; qPP = ampiezza totale
+    //  del QRS (massimo − minimo, mm), denominatore della «magnitudine» delle T iperacute (area T / ampiezza QRS)
+    let tSym = null, tArea = null, tW50 = null, tBif = null, tUp = null, tDown = null;
+    if (tI !== null && tEnd !== null && Math.abs(tV) > 0.3 && tI > jt) {
+      const e = Math.min(n - 1, Math.round(tEnd));
+      if (e - jt >= 20) {
+        tSym = (tI - jt) / (tEnd - jt); tUp = (tI - jt) * DT; tDown = (tEnd - tI) * DT;
+        let a = 0; for (let k = jt; k <= e; k++) a += (s[k] - base) * DT; tArea = a;
+        const h = Math.abs(tV) * 0.5, sg = Math.sign(tV); let lo = tI, hi = tI;
+        while (lo > jt && sg * (s[lo] - base) > h) lo--; while (hi < e && sg * (s[hi] - base) > h) hi++;
+        tW50 = (hi - lo) * DT;
+        const zB = Math.min(n - 1, e + 50, nextC ? nextC - 100 : n - 1);
+        let opp = 0, oI = null; for (let k = jt + 20; k <= zB; k++) { const v = -sg * (s[k] - base); if (v > opp) { opp = v; oI = k; } }
+        if (oI !== null && opp >= 0.5 && opp >= 0.25 * Math.abs(tV)) tBif = (sg > 0 ? oI > tI : oI < tI) ? '+-' : '-+';
+      }
+    }
+    let qMx = -Infinity, qMn = Infinity; for (let k = Math.max(0, on); k <= Math.min(n - 1, off); k++) { qMx = Math.max(qMx, raw[k]); qMn = Math.min(qMn, raw[k]); }
     return { rpt, rW, Rp, sW, qW, on, onB, off, jt, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
-      nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null };
+      nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null,
+      tSym, tArea, tW50, tBif, tUp, tDown, qPP: isFinite(qMx - qMn) ? qMx - qMn : null };
   }
 
   /* 1.7.0 – MORFOLOGIA FINE DEL QRS E DELLO ST (richieste B e C di Cimox del 07/12), dal segnale della derivazione:
@@ -639,6 +662,9 @@
       sig, raw, start, x0, dxmm, peaks, beats,
       R: pick('R'), S: pick('S'), Q: pick('Q'), rpt: pick('rpt'), rW: pick('rW'), qW: pick('qW'), Rp: pick('Rp'), sW: pick('sW'), st: pick('st'), st60: pick('st60'), T: pick('T'), qrs: pick('qrs'), qt: pick('qt'), prDep: pick('prDep'), stTP: pick('stTP'),
       n: use.length, spikes, nSpike: spikes.length, tpDrop: pick('tpDrop'),
+      // 1.8.3: morfologia della T (mediana dei battiti; bifasica se riprodotta in ≥ 2 battiti e ≥ 60%)
+      tSym: pick('tSym'), tArea: pick('tArea'), tW50: pick('tW50'), tUp: pick('tUp'), tDown: pick('tDown'), qPP: pick('qPP'),
+      tBif: (() => { const c = {}; use.forEach(b => { if (b.tBif) c[b.tBif] = (c[b.tBif] || 0) + 1; }); const k = Object.keys(c).sort((p, q) => c[q] - c[p])[0]; return k && c[k] >= 2 && c[k] >= use.length * 0.6 ? k : null; })(),
       // incisure e onda J riprodotte nei battiti (conteggio e durata mediana), forma dello ST prevalente
       notch: (() => { const agg = key => { const v = use.filter(b => b[key]); return { n: v.length, of: use.length, dur: v.length ? median(v.map(b => b[key].dur)) : null, lvl: v.length ? median(v.map(b => b[key].lvl)) : null }; }; return { s: agg('nS'), r: agg('nR') }; })(),
       jw: (() => { const v = use.filter(b => b.jw > 0); return v.length >= 2 && v.length >= use.length * 0.6 ? median(v.map(b => b.jw)) : 0; })(),

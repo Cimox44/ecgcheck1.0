@@ -8,11 +8,15 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.8.2',
-    criteriaVersion: '2026.12.22a',
-    lastReview: '2026-12-21',
+    version: '1.8.3',
+    criteriaVersion: '2026.12.22b',
+    lastReview: '2026-12-22',
     nextReview: '2026-12-28',
     riferimenti: [
+      'Meyers HP, Simančík F, Herman R et al., Smith SW. Hyperacute T waves are specific for occlusion myocardial infarction, even without diagnostic ST-segment elevation. JACC Adv 2025;4:102120 (definizione oggettiva delle T iperacute: area della T / ampiezza del QRS + simmetria; modulo «Onda T» 1.8.3)',
+      'Koechlin L et al. Hyperacute T wave in the early diagnosis of acute myocardial infarction. Ann Emerg Med 2023;82:194-202 (la sola ampiezza della T non è utile)',
+      'Sharma S, Drezner JA et al. International recommendations for electrocardiographic interpretation in athletes. Eur Heart J 2018;39:1466-1480; IC25 International Summit 2025 (T negative normali e patologiche)',
+      'Mansouri MH et al. Positive T wave in lead V1 and TV1 > TV6 pattern in predicting significant coronary artery disease. ARYA Atheroscler 2021 (perdita del bilanciamento precordiale della T)',
       'Surawicz B et al. AHA/ACCF/HRS Recommendations Part III: intraventricular conduction disturbances. Circulation 2009;119:e235-e240 (BBDx, EAS, blocco bifascicolare, ritardo aspecifico QRS > 110 ms)',
       'Glikson M et al. 2021 ESC Guidelines on cardiac pacing and cardiac resynchronization therapy. Eur Heart J 2021;42:3427-3520 (blocco bifascicolare, sincope)',
       'Hancock EW et al. AHA/ACCF/HRS Recommendations Part V: ECG changes associated with cardiac chamber hypertrophy. Circulation 2009;119:e251-e261 (IVS con EAS/BBDx)',
@@ -137,6 +141,23 @@
   }
   function r0(x) { return x === null || x === undefined ? null : Math.round(x); }
   function f1(x) { return x === null || x === undefined ? '—' : (Math.round(x * 10) / 10).toString().replace('.', ','); }
+  /* 1.8.3 – MODULO «ONDA T»: misure della T di una derivazione. Ampiezza dalla tabella delle derivazioni (anche corretta a mano),
+     morfologia dalla lettura automatica (d.autoT, autoread.js ← ecgpdf.measureBeat): sym = posizione del picco nell'intervallo
+     J–fine T, area (mm·ms), w50 = durata sopra metà ampiezza (ms), bif = bifasica, qpp = ampiezza totale del QRS (mm).
+     iper = criteri OPERATIVI di T voluminosa e simmetrica (struttura di Meyers/Smith 2025; soglie non pubblicate → TMORF). */
+  const TMORF = { tLimb: 2, tPrec: 3, rat: 0.75, mag: 80, sym: 0.67, symFoto: 0.72 };
+  function tMorf(d, l) {
+    const t = amp(d, l, 't'); if (t === null) return null;
+    const a = (d.autoT || {})[l] || {}, r = amp(d, l, 'r'), s = amp(d, l, 's');
+    const qrs = a.qpp != null && a.qpp > 0 ? a.qpp : (r !== null || s !== null ? Math.abs(r || 0) + Math.abs(s || 0) : null);
+    const rat = qrs !== null && qrs >= 1 ? t / qrs : null;
+    const mag = a.area != null && qrs !== null && qrs >= 1 ? a.area / qrs : null;
+    const sym = a.sym != null ? a.sym : null;
+    const prec = /^V/.test(l);
+    const iper = l !== 'aVR' && l !== 'V1' && t >= (prec ? TMORF.tPrec : TMORF.tLimb) && rat !== null && rat >= TMORF.rat && mag !== null && mag >= TMORF.mag &&
+      sym !== null && sym <= (d.fotoDaVerificare ? TMORF.symFoto : TMORF.sym) && (a.up == null || a.up >= 40) && (a.down == null || a.down >= 40) && !a.bif;
+    return { t, r, s, qrs, rat, mag, sym, w50: a.w50 != null ? a.w50 : null, bif: a.bif || null, iper };
+  }
   function f2(x) { return x === null || x === undefined ? '—' : (Math.round(x * 100) / 100).toString().replace('.', ','); }
 
   function Findings() { this.list = []; }
@@ -1593,6 +1614,26 @@
           ['T negativa ≥ 1 mm in ' + tInv.join(', ') + ' con R prominente.', 'DD: ischemia/riperfusione (Wellens), IVS/strain, cardiomiopatia, EP, pattern giovanile, memoria cardiaca, emorragia cerebrale.'],
           'IV UDMI 2018');
       }
+      // 1.8.3 – T NEGATIVE ANTERIORI con QRS rS (V2–V4): non coperte dall'inversione T «con R prominente» della UDMI (es. Wellens B,
+      // embolia polmonare, cardiomiopatia aritmogena). Criteri internazionali per l'ECG dell'atleta (Sharma/Drezner 2017; IC25
+      // 2025): T negativa ≥ 1 mm in ≥ 2 derivazioni contigue escluse aVR, III e V1; normali se solo V1–V2, V1–V3 sotto i 16 anni,
+      // V1–V4 precedute da sopraslivellamento del punto J/ST (ripolarizzazione precoce anteriore dell'atleta)
+      if (!F.has('t-inv') && !ctx.rbbb && !ctx.lbbb && !ctx.paced && !ctx.wpw && !(m.qrs !== null && m.qrs >= 120) && !(d.pattern || {}).wellensA && !(d.pattern || {}).wellensB && !F.list.some(f => f.tag === 'omi')) {
+        const etaP = n((d.paziente || {}).eta);
+        const tn = ['V2', 'V3', 'V4'].filter(l => amp(d, l, 't') !== null && amp(d, l, 't') <= -1);
+        const contA = [['V2', 'V3'], ['V3', 'V4']].some(c => tn.includes(c[0]) && tn.includes(c[1]));
+        const giov = etaP !== null && etaP < 16 && !tn.includes('V4');
+        const jPrima = tn.every(l => st(d, l) !== null && st(d, l) >= 1);
+        if (contA && !giov && !jPrima) {
+          const tv1 = amp(d, 'V1', 't'), ll = (tv1 !== null && tv1 <= -1 ? ['V1'] : []).concat(tn), prof = tn.filter(l => amp(d, l, 't') <= -5);
+          F.add(CAT.RIPOL, 't-neg-ant', 'T negative anteriori (' + ll.join(', ') + ')', LIV.MOD,
+            ['T negativa ≥ 1 mm in ' + tn.map(l => l + ' ' + f1(amp(d, l, 't')) + ' mm').join(', ') + (prof.length ? ' (profonda ≥ 5 mm in ' + prof.join(', ') + ')' : '') + ', con QRS stretto.',
+              'Normali solo se limitate a V1–V2, in V1–V3 sotto i 16 anni (pattern giovanile) o in V1–V4 precedute da sopraslivellamento del punto J/ST (ripolarizzazione precoce anteriore, frequente negli atleti di origine africana).',
+              'DD: riperfusione della IVA (Wellens tipo B: dolore recente, R conservate, nessuna Q), sovraccarico/embolia polmonare (tachicardia, S1Q3T3, BBDx), cardiomiopatia aritmogena (T negative V1–V3 dopo i 14 anni senza BBDx: criterio maggiore Task Force 2010 / Padova 2020), cardiomiopatia ipertrofica, Takotsubo, memoria cardiaca, evento cerebrale, post-cardiochirurgia.'],
+            'AHA/ACCF/HRS 2009 parte IV; Sharma S, Drezner JA et al. Eur Heart J 2018 / Br J Sports Med 2017 (criteri internazionali); IC25 2025; Marcus FI Circulation 2010; Corrado D Int J Cardiol 2020',
+            'Confronto con ECG precedenti; troponina hs ed ECG seriati se dolore recente (Wellens: evitare il test da sforzo); ecocardiogramma; RMN cardiaca se persistenti senza causa.');
+        }
+      }
 
       // Formula 4 variabili / Aslanger semplificata
       const ste60 = n(ex.ste60V3) !== null ? n(ex.ste60V3) : n(L(d, 'V3').st60); // 1.3.0: anche da ST60 di V3 nella tabella
@@ -1726,6 +1767,28 @@
         ctx.tIperAuto = ll;
       }
     }
+    // 1.8.3 – T IPERACUTE DALLA MORFOLOGIA (modulo «Onda T», richiesta di Cimox del 22/12). Stessa struttura della definizione
+    // oggettiva pubblicata (Meyers HP, Smith SW et al. JACC 2025, abstract ACC.25; JACC Adv 2025;4:102120): ≥ 2 derivazioni
+    // contigue con T VOLUMINOSA rispetto al QRS (area della T dal punto J alla fine divisa per l'ampiezza totale del QRS) E
+    // SIMMETRICA (picco ≤ 67% dell'intervallo J–fine T); QRS ≤ 110 ms, non aVR né V1. Soglie per derivazione e coefficienti del
+    // punteggio HATW NON pubblicati nel testo → soglie OPERATIVE prudenti (TMORF), tarate sui tracciati reali (OMI anteriore del
+    // caso 18 contro le T alte da variante dei casi 1, 19, 25, 28, 29: nessun falso positivo)
+    if (!hyp.length && !ctx.tIperAuto && !ctx.lbbb && !ctx.paced && !ctx.wpw && !ctx.lvh && !(m.qrs !== null && m.qrs > 110) && d.autoT) {
+      const ok = {};
+      LEADS.forEach(l => { const x = tMorf(d, l); if (x && x.iper) ok[l] = x; });
+      const pairs = CONTIG.filter(c => ok[c[0]] && ok[c[1]]);
+      if (pairs.length) {
+        const ll = Array.from(new Set([].concat.apply([], pairs)));
+        const terr = ll.some(l => ['II', 'III', 'aVF'].includes(l)) ? 'inferiori' : ll.some(l => ['V1', 'V2', 'V3', 'V4'].includes(l)) ? 'anteriori' : 'laterali';
+        F.add(CAT.OMI, 'tiper-morf', 'Possibili onde T iperacute ' + terr + ' (voluminose e simmetriche) – OMI da escludere', LIV.ALTO,
+          ['T voluminose e simmetriche in ' + ll.map(l => l + ' (T/QRS ' + f2(ok[l].rat) + ', area/QRS ' + Math.round(ok[l].mag) + ' ms, picco al ' + Math.round(ok[l].sym * 100) + '% di J–fine T)').join(', ') + ', derivazioni contigue.',
+            'Criterio di ECGcheck con la struttura della definizione oggettiva delle T iperacute (Meyers, Smith et al. 2025: area della T rispetto all\'ampiezza del QRS + simmetria con picco ≤ 67% dell\'intervallo J–T, ≥ 2 derivazioni contigue, QRS ≤ 110 ms; specificità 98,4%, sensibilità 20,7% senza criteri di STEMI). Soglie OPERATIVE, non validate: T ≥ 2 mm (periferiche) / ≥ 3 mm (precordiali), T/QRS ≥ 0,75, area/QRS ≥ 80 ms, picco ≤ 67% (≤ 72% dalla foto).',
+            'Verifica: confronto con ECG precedenti, reciprocità (aVL per le inferiori, III/aVF per le anteriori), ECG seriati ogni 15–30 min. Modulo «Onda T» nella schermata iniziale.',
+            'Mimics: iperkaliemia (T strette e appuntite, QT breve), ripolarizzazione precoce/variante normale (T asimmetriche, QRS ampi), bassi voltaggi del QRS (rapporto falsamente alto), vagotonia.'],
+          'Meyers HP, Smith SW et al. JACC Adv 2025 (doi:10.1016/j.jacadv.2025.102120); JACC 2025 abstract ACC.25; IV UDMI 2018; ESC 2023 ACS', 'ECG seriati ogni 15–30 min, troponina hs, valutazione medica immediata se sintomi.', 'omiSosp');
+        ctx.tIperAuto = ll;
+      }
+    }
     if (p.distorsioneTerminale) F.add(CAT.OMI, 'distorsione', 'Distorsione terminale del QRS in V2–V3', LIV.CRIT,
       ['Assenza sia di onda S sia di onda J in V2 o V3: non compatibile con ripolarizzazione precoce, depone per occlusione IVA.'],
       'Lewis M, Smith SW et al.; Armstrong EJ 2012', 'Trattare come OMI della IVA.', 'omi');
@@ -1788,7 +1851,8 @@
     const tV6 = amp(d, 'V6', 't'); const ginz = stv.V6 !== null && tV6 && tV6 > 0 && stv.V6 >= 0.5 ? stv.V6 / tV6 : null;
     const diffuso = ste.length >= 4 && terr.length >= 2;
     const qOnde = !!(p.qPatologiche || F.has('q-pat-auto') || F.has('q-pat'));
-    const tIper = !!(p.tIperAnt || p.tIperInf || p.tIperLat);
+    // 1.8.3: anche le T iperacute rilevate automaticamente (ampiezza o morfologia) sono un segno di occlusione: l'OMI prevale
+    const tIper = !!(p.tIperAnt || p.tIperInf || p.tIperLat || (ctx.tIperAuto && ctx.tIperAuto.length));
     const omiF = F.list.filter(f => f.tag === 'omi'), sospF = F.list.filter(f => f.tag === 'omiSosp');
     const formulaPos = F.has('formula-iva'), formulaNeg = F.has('formula-iva-neg');
     const jWave = !!p.ripolPrecoce;
@@ -2040,7 +2104,7 @@
      viene calcolata. Asse della T stimato da T in I e aVF e angolo QRS-T frontale (normale ≤ 45°, > 90° anormale).
      ===================================================================== */
   function stTAspecifiche(d, m, F, ctx) {
-    const SPEC = ['stemi', 'stemi-gap', 'stemi-nv', 'stdmax-v14', 'stdmax-v14-1', 'stdmax-v14-sec', 'std', 't-inv', 'iperk', 'ipok', 'digitale',
+    const SPEC = ['stemi', 'stemi-gap', 'stemi-nv', 'stdmax-v14', 'stdmax-v14-1', 'stdmax-v14-sec', 'std', 't-inv', 't-neg-ant', 'iperk', 'ipok', 'digitale',
       'osborn', 'ep', 'brugada1', 'brugada2', 'ripol-sec-bbs', 'ripol-sec-bbd', 'pericardite', 'tamponamento', 'wpw-st', 'ivs', 'ivs-bbs'];
     if (ctx.lbbb || ctx.rbbb || ctx.paced || ctx.wpw || ctx.wide || (m.qrs && m.qrs >= 120)) return;
     if (ctx.strain || ctx.strainNoVolt || ctx.steVariante) return;
@@ -2107,6 +2171,176 @@
       'Confronta con ECG precedenti; elettroliti (K+, Mg2+) e farmaci; con sintomi troponina ed ECG seriati.');
     const f = F.list.find(x => x.id === 'st-t-aspec'); if (f) f.breve = parts.join('; ');
   }
+
+  /* =====================================================================
+     7d. MODULO «ONDA T» – 1.8.3 (richiesta di Cimox del 22/12, Daily ECG 29): CLASSIFICAZIONE AUTOMATICA dell'onda T con
+     spiegazione, tabella per derivazione, segni da confrontare, diagnosi differenziale e azioni.
+     Classi, in ordine di priorità: T iperacute → T patologiche gravi (Wellens, iperkaliemia, Brugada tipo 1, T negative giganti)
+     → alterazioni secondarie (QRS ≥ 120 ms, blocchi di branca, stimolazione, WPW, strain da IVS) → T patologiche (inversione T,
+     T negative anteriori, onde U/ipokaliemia, digitale, sovraccarico destro, Brugada tipo 2, Osborn) → alterazioni aspecifiche
+     (st-t-aspec) → variante normale (ripolarizzazione precoce, T ampie ma asimmetriche e proporzionate al QRS, pattern giovanile)
+     → T normale. Non valutabile se le derivazioni lette sono < 8 o la lettura è insufficiente.
+     Riferimenti: Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV (T positive in I, II, V3–V6, negativa in aVR, variabile in aVL,
+     III, V1; T piatta ± 1 mm; bassa < 10% della R; ampiezza normale massima in V2: 1,0–1,4 mV nell'uomo, fino a 1,6 mV tra 18 e
+     29 anni, 0,7–1,0 mV nella donna); IV UDMI 2018 (T iperacute = T prominenti e simmetriche in ≥ 2 contigue, segno precoce che
+     precede lo STE; T negative ischemiche ≥ 1 mm in ≥ 2 contigue con R prominente o R/S > 1); Meyers/Smith JACC 2025 e JACC Adv
+     2025 (definizione oggettiva delle T iperacute: area/QRS + simmetria); Koechlin L et al. Ann Emerg Med 2023 (la sola ampiezza
+     > 95° percentile non è utile); de Zwaan 1982 (Wellens); de Winter 2008; criteri internazionali dell'ECG dell'atleta (Sharma,
+     Drezner 2017; IC25 2025); Marriott / Mansouri 2021 (perdita del bilanciamento precordiale TV1 > TV6); Montague 2008 (iperK).
+     ===================================================================== */
+  function ondaT(d, m, F, ctx) {
+    const paz = d.paziente || {}, sesso = paz.sesso, eta = n(paz.eta);
+    const foto = !!d.fotoDaVerificare, man = d.manual || {};
+    const VAR = ['III', 'aVL', 'V1'];
+    const limV = sesso === 'F' ? 10 : (eta !== null && eta < 30 ? 16 : 14); // V2–V4 (mm), AHA 2009
+    const limTxt = sesso === 'F' ? '10 mm (donna)' : sesso === 'M' ? (eta !== null && eta < 30 ? '16 mm (uomo < 30 anni)' : '14 mm (uomo)') : '14 mm nell\'uomo, 10 mm nella donna (sesso non indicato)';
+    const sec = !!(ctx.lbbb || ctx.rbbb || ctx.paced || ctx.wpw || (m.qrs !== null && m.qrs >= 120));
+    const strain = !!(ctx.strain || ctx.strainNoVolt);
+    const iperL = ctx.tIperAuto || [];
+    const per = [];
+    const tvAt = l => amp(d, l, 't');
+    LEADS.forEach(l => {
+      const x = tMorf(d, l);
+      if (!x) { per.push({ l, stato: 'non letta', cls: 'nd' }); return; }
+      const tFl = foto && !man['leads.' + l + '.t'] ? 0.5 : 1;
+      const t = x.t, r = Math.abs(x.r || 0), s = Math.abs(x.s || 0);
+      let morf = t >= tFl ? 'positiva' : t <= -tFl ? 'negativa' : 'piatta';
+      if (x.bif && Math.abs(t) >= 1) morf = x.bif === '+-' ? 'bifasica +/−' : 'bifasica −/+';
+      const simm = x.sym === null ? null : x.sym <= 0.67 ? 'simmetrica' : 'asimmetrica';
+      let stato = 'normale', cls = 'ok', nota = '';
+      const qrsNeg = s > r;
+      if (sec && l !== 'aVR') {
+        const disc = (t >= tFl && qrsNeg) || (t <= -tFl && !qrsNeg);
+        stato = morf === 'piatta' ? 'piatta (QRS largo)' : disc ? 'discordante al QRS (secondaria, attesa)' : 'concordante al QRS'; cls = disc || morf === 'piatta' ? 'sec' : 'warn';
+      } else if (l === 'aVR') {
+        if (t <= -tFl) stato = 'negativa (normale)'; else if (t >= 1) { stato = 'positiva (attesa negativa)'; cls = 'warn'; } else stato = 'piatta (ammessa)';
+      } else if (iperL.indexOf(l) >= 0) { stato = 'voluminosa e simmetrica (iperacuta?)'; cls = 'crit'; }
+      else if (t <= -10) { stato = 'negativa gigante (≥ 10 mm)'; cls = 'crit'; }
+      else if (t <= -5) { stato = 'negativa profonda (≥ 5 mm)'; cls = 'bad'; }
+      else if (VAR.indexOf(l) >= 0) { stato = t <= -tFl ? 'negativa (ammessa: T variabile)' : t < tFl ? 'piatta (ammessa: T variabile)' : 'positiva (T variabile)'; cls = 'var'; }
+      else if (l === 'aVF' && qrsNeg && t < tFl) { stato = (t <= -tFl ? 'negativa' : 'piatta') + ' con QRS negativo (ammessa)'; cls = 'var'; }
+      else if (l === 'V2' && t <= -tFl) { const v3 = tvAt('V3'); const ext = v3 !== null && v3 <= -1; stato = ext ? 'negativa' : 'negativa isolata in V2 (ammessa)'; cls = ext ? 'bad' : 'var'; }
+      else if (t <= -tFl) { stato = t <= -1 ? 'negativa' : 'lievemente negativa'; cls = 'bad'; }
+      else if (t < tFl) { stato = 'piatta'; cls = 'warn'; }
+      else if (r >= 10 && t + (tFl < 1 ? 0.5 : 0) < 0.1 * r) { stato = 'bassa (< 10% della R)'; cls = 'warn'; }
+      else if (['V2', 'V3', 'V4'].indexOf(l) >= 0 && t > limV) { stato = 'alta (oltre ' + limV + ' mm)'; cls = 'warn'; }
+      else if (!/^V/.test(l) && t > 6) { stato = 'alta (> 6 mm)'; cls = 'warn'; }
+      if (x.iper && iperL.indexOf(l) < 0 && !sec) nota = 'voluminosa e simmetrica (solo in questa derivazione)';
+      per.push({ l, t, qrs: x.qrs, rat: x.rat, mag: x.mag, sym: x.sym, w50: x.w50, morf, simm, stato, cls, nota });
+    });
+    const lette = per.filter(p => p.cls !== 'nd').length;
+    const P = l => per.find(p => p.l === l) || {};
+    const iperF = F.list.filter(f => ['iperacute', 'dewinter', 'tiper-auto', 'tiper-morf'].indexOf(f.id) >= 0);
+    const patF = F.list.filter(f => ['wellens', 'iperk', 'brugada1', 't-inv', 't-neg-ant', 'ipok', 'digitale', 'ep', 'brugada2', 'osborn'].indexOf(f.id) >= 0);
+    const grave = patF.filter(f => ['wellens', 'iperk', 'brugada1'].indexOf(f.id) >= 0);
+    const giant = sec ? [] : per.filter(p => p.cls === 'crit' && /gigante/.test(p.stato)).map(p => p.l);
+    const rpN = F.list.some(f => f.id === 'rp' && f.livello === LIV.NORM);
+    const alteAs = per.filter(p => ['V2', 'V3', 'V4'].indexOf(p.l) >= 0 && p.t >= 0.7 * limV && p.simm !== 'simmetrica' && (p.rat === null || p.rat < 0.75) && p.cls !== 'crit');
+    const negAnt = ['V1', 'V2', 'V3', 'V4'].filter(l => P(l).t !== undefined && P(l).t <= -1);
+    const giov = eta !== null && eta < 16 && negAnt.length && negAnt.every(l => ['V1', 'V2', 'V3'].indexOf(l) >= 0);
+    const insuff = lette < 8 || (d.autoConf && d.autoConf.livello === 'insufficiente');
+    let classe;
+    if (insuff) classe = 'nv';
+    else if (iperF.length) classe = 'iperacute';
+    else if (grave.length || giant.length) classe = 'patologiche';
+    else if (sec || strain) classe = 'secondarie';
+    else if (patF.length) classe = 'patologiche';
+    else if (F.has('st-t-aspec')) classe = 'aspecifiche';
+    else if (rpN || alteAs.length || giov) classe = 'variante';
+    else classe = 'normale';
+    const ETI = { normale: 'T normale', variante: 'Variante normale', aspecifiche: 'Alterazioni aspecifiche della T', patologiche: 'T patologiche', iperacute: 'T iperacute (possibile OMI)', secondarie: 'Alterazioni secondarie della T', nv: 'Onda T non valutabile' };
+    const spieg = [], dd = [], azioni = [], segni = [];
+    const fonti = ['Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV (Circulation 2009;119:e241)'];
+    const lst = a => a.join(', ');
+    const tAx = m.asseT != null ? 'asse T ' + Math.round(m.asseT) + '°' + (m.angoloQRST != null ? ', angolo QRS-T ' + Math.round(m.angoloQRST) + '°' : '') : null;
+    let titolo = '', livCol = 'normale';
+    if (classe === 'nv') {
+      titolo = 'Derivazioni con T lette: ' + lette + '/12';
+      spieg.push('Servono almeno 8 derivazioni lette per classificare l\'onda T. Completa le T mancanti nella scheda Derivazioni (ampiezza in mm, con segno) o rifai la foto.');
+      livCol = 'info';
+    } else if (classe === 'iperacute') {
+      const ll = iperL.length ? iperL : [];
+      titolo = 'T voluminose rispetto al QRS' + (ll.length ? ' in ' + lst(ll) : '') + ': OMI da escludere';
+      spieg.push('IV Definizione universale (2018): T prominenti e simmetriche in ≥ 2 derivazioni contigue sono un segno PRECOCE di occlusione, che può precedere il sopraslivellamento ST; l\'ACC (2022) le considera uno STEMI-equivalente.');
+      spieg.push('Definizione oggettiva (Meyers, Smith et al. 2025): T voluminosa = area della T grande rispetto all\'ampiezza del QRS; simmetrica = picco ≤ 67% dell\'intervallo J–fine T; ≥ 2 derivazioni contigue; specificità 98,4%, sensibilità 20,7% senza criteri di STEMI.');
+      iperF.forEach(f => spieg.push(cleanTit(f.titolo) + '.'));
+      dd.push('Iperkaliemia: T strette, appuntite «a tenda», simmetriche, QT breve, P piatte; dosare il potassio.', 'Variante normale/ripolarizzazione precoce: T asimmetriche (salita lenta), QRS ampi, stabili nel tempo.', 'Bassi voltaggi del QRS: rapporto T/QRS falsamente alto.', 'de Winter: ST sottoslivellato ascendente al punto J che si continua in T alte e simmetriche (IVA prossimale).');
+      azioni.push('ECG seriati ogni 15–30 minuti e confronto con ECG precedenti; troponina hs; valutazione medica IMMEDIATA se sintomi.');
+      fonti.push('Thygesen K et al. IV UDMI 2018 (Eur Heart J 2019;40:237)', 'Meyers HP, Smith SW et al. JACC Adv 2025;4:102120 e JACC 2025 (ACC.25)', 'Koechlin L et al. Ann Emerg Med 2023;82:194', 'Kontos MC et al. ACC 2022 ECDP (JACC 2022;80:1925)');
+      livCol = 'critico';
+    } else if (classe === 'patologiche') {
+      const tit = grave.concat(patF.filter(f => grave.indexOf(f) < 0)).map(f => cleanTit(f.titolo));
+      if (giant.length) tit.unshift('T negative giganti (≥ 10 mm) in ' + lst(giant));
+      titolo = tit.slice(0, 2).join(' · ');
+      const negL = per.filter(p => p.cls === 'bad' || (p.cls === 'crit' && !/iperacuta/.test(p.stato))).map(p => p.l + ' ' + f1(p.t) + ' mm' + (p.simm ? ' (' + p.simm + ')' : ''));
+      if (negL.length) spieg.push('T alterate nelle derivazioni in cui dovrebbero essere positive: ' + lst(negL) + '.');
+      patF.forEach(f => spieg.push(cleanTit(f.titolo) + (f.dettagli && f.dettagli[0] ? ': ' + f.dettagli[0] : '')));
+      if (giant.length) { spieg.push('T negative giganti (≥ 10 mm): cardiomiopatia ipertrofica apicale (V4–V6), evento cerebrale acuto (T larghe, QT lungo), Takotsubo, Wellens tipo B, sindrome di riperfusione.'); fonti.push('Ommen SR et al. 2024 AHA/ACC Guideline HCM (Circulation 2024;149:e1239)'); }
+      if (F.has('t-inv') || F.has('t-neg-ant') || F.has('wellens')) {
+        spieg.push('IV UDMI 2018: T negative ≥ 1 mm in ≥ 2 derivazioni contigue con R prominente o R/S > 1 = alterazione compatibile con ischemia; simmetriche e profonde in un territorio coronarico depongono per ischemia/riperfusione, asimmetriche con ST sottoslivellato discendente per strain.');
+        dd.push('Ischemia o riperfusione (Wellens A: bifasiche +/− in V2–V3; B: negative profonde simmetriche V2–V3).', 'Strain da IVS (asimmetriche, laterali, con QRS ampi).', 'Cardiomiopatie (ipertrofica, aritmogena: T negative V1–V3 dopo i 14 anni senza BBDx), miocardite, pericardite in fase tardiva.', 'Embolia polmonare / sovraccarico destro (V1–V4 e III, tachicardia).', 'Memoria cardiaca (dopo pacing, BBS intermittente, ablazione di WPW), evento cerebrale, Takotsubo, farmaci, elettroliti.');
+        fonti.push('Thygesen K et al. IV UDMI 2018', 'de Zwaan C et al. Am Heart J 1982;103:730', 'Sharma S, Drezner JA et al. criteri internazionali dell\'atleta 2017; IC25 2025', 'Marcus FI et al. Circulation 2010;121:1533; Corrado D et al. Int J Cardiol 2020;319:106');
+      }
+      if (F.has('iperk')) { dd.push('Iperkaliemia: sequenza T appuntite → PR lungo e P piatte → QRS largo → onda sinusoidale; l\'ECG può essere normale anche con potassio alto.'); fonti.push('Montague BT et al. Clin J Am Soc Nephrol 2008;3:324'); }
+      if (F.has('ipok')) dd.push('Ipokaliemia/ipomagnesiemia: T appiattite con onde U e QT(U) apparentemente lungo.');
+      azioni.push('Confronta con un ECG precedente: T negative NUOVE con dolore recente → troponina hs ed ECG seriati; Wellens → coronarografia precoce, evitare il test da sforzo.', 'Ecocardiogramma se la causa non è chiara; elettroliti (K, Mg) se iperK/ipoK sospette.');
+      livCol = grave.length || giant.length ? 'critico' : 'alto';
+    } else if (classe === 'secondarie') {
+      const cause = [ctx.lbbb ? 'blocco di branca sinistra' : null, ctx.rbbb ? 'blocco di branca destra' : null, ctx.paced ? 'ritmo stimolato' : null, ctx.wpw ? 'pre-eccitazione' : null, (!ctx.lbbb && !ctx.rbbb && !ctx.paced && !ctx.wpw && m.qrs !== null && m.qrs >= 120) ? 'QRS largo (' + Math.round(m.qrs) + ' ms)' : null, strain ? 'IVS con strain' : null].filter(Boolean);
+      titolo = 'T secondarie a ' + lst(cause) + ': attese';
+      spieg.push('Con ' + lst(cause) + ' la ripolarizzazione segue la depolarizzazione anomala: T (e ST) DISCORDANTI al QRS sono attese e non indicano da sole ischemia (AHA/ACCF/HRS 2009 parte IV).');
+      const conc = per.filter(p => p.cls === 'warn' && /concordante/.test(p.stato)).map(p => p.l);
+      if (conc.length && (ctx.lbbb || ctx.paced)) spieg.push('T concordanti al QRS in ' + lst(conc) + ': con BBS o ritmo stimolato una T concordante può essere PRIMARIA – valuta lo ST con Smith-Sgarbossa/Barcellona.');
+      if (strain) spieg.push('Strain da IVS: ST sottoslivellato discendente e T negative asimmetriche nelle derivazioni con R alte (V5–V6, I, aVL).');
+      dd.push('Alterazioni primarie sovrapposte (ischemia): con BBS/stimolazione criteri di Smith-Sgarbossa e Barcellona; con BBDx le T negative oltre V1–V3 o lo STD in V1–V3 ≥ 1 mm non sono secondarie.');
+      azioni.push('Confronto con ECG precedenti (memoria cardiaca dopo pacing o BBS intermittente).');
+      livCol = 'info';
+    } else if (classe === 'aspecifiche') {
+      const fa = F.list.find(f => f.id === 'st-t-aspec');
+      titolo = 'Alterazioni aspecifiche della ripolarizzazione' + (fa && fa.breve ? ' (' + fa.breve + ')' : '');
+      spieg.push('T piatte (tra −1 e +1 mm) o basse (< 10% della R) in derivazioni in cui la T dovrebbe essere positiva (I, II, V3–V6), senza una causa specifica o secondaria: reperto ASPECIFICO (AHA/ACCF/HRS 2009 parte IV; Minnesota Code 4-x e 5-x). aVL, III e V1 sono a T variabile e non bastano da sole.');
+      if (fa && fa.dettagli) fa.dettagli.slice(0, 2).forEach(x => spieg.push(x));
+      dd.push('Cause frequenti: ipertensione/IVS iniziale, cardiopatia ischemica cronica, farmaci (antiaritmici, psicofarmaci, digitale), elettroliti (K, Mg), iperventilazione, postura, pasto, obesità, variazioni del posizionamento degli elettrodi.');
+      azioni.push('Correlare con la clinica e con ECG precedenti; elettroliti se in TI; ecocardiogramma se persistono senza causa.');
+      livCol = 'moderato';
+    } else if (classe === 'variante') {
+      titolo = 'T nei limiti della variante normale';
+      if (alteAs.length) spieg.push('T ampie (' + lst(alteAs.map(p => p.l + ' ' + f1(p.t) + ' mm')) + ') ma ASIMMETRICHE (salita lenta, discesa rapida: picco al ' + lst(alteAs.map(p => p.sym != null ? Math.round(p.sym * 100) + '%' : '—')) + ' dell\'intervallo J–fine T), a base larga e proporzionate al QRS (T/QRS < 0,75): variante normale (vagotonia, bradicardia, soggetti giovani e atleti).');
+      if (rpN) spieg.push('Pattern di ripolarizzazione precoce senza caratteristiche di rischio (Macfarlane 2015): T alte e asimmetriche con ST concavo sono parte del pattern.');
+      if (giov) spieg.push('T negative in ' + lst(negAnt) + ' sotto i 16 anni: pattern giovanile (normale).');
+      spieg.push('Limite superiore normale della T in V2: ' + limTxt + ' (AHA/ACCF/HRS 2009).');
+      dd.push('T iperacute: simmetriche e voluminose rispetto al QRS, reciprocità, evoluzione; iperkaliemia: strette e appuntite, QT breve.');
+      fonti.push('Macfarlane PW et al. JACC 2015;66:470', 'Meyers HP, Smith SW et al. JACC Adv 2025;4:102120');
+      livCol = 'normale';
+    } else {
+      titolo = 'Onda T nella norma';
+      spieg.push('T positiva nelle derivazioni in cui deve esserlo (I, II, V3–V6), negativa in aVR; aVL, III e V1 sono a T variabile (AHA/ACCF/HRS 2009).');
+      spieg.push('Ampiezza nei limiti (V2–V4 ≤ ' + limTxt + '), T ≥ 10% della R, forma asimmetrica (salita lenta e discesa rapida)' + (tAx ? '; ' + tAx : '') + '.');
+      livCol = 'normale';
+    }
+    // segni da confrontare / valutare (in tutte le classi)
+    const tv1 = tvAt('V1'), tv6 = tvAt('V6');
+    if (!sec && !ctx.lvh && tv1 !== null && tv6 !== null && tv1 >= 1.5 && tv1 > tv6) {
+      segni.push('T in V1 positiva e più ampia della T in V6 (' + f1(tv1) + ' vs ' + f1(tv6) + ' mm): «perdita del bilanciamento precordiale della T» (Marriott). Specifica ma poco sensibile per coronaropatia (Sp 84–96%, Se 16–73%), significativa soprattutto se NUOVA rispetto agli ECG precedenti; altre cause: IVS, BBS, elettrodi precordiali mal posizionati.');
+      fonti.push('Mansouri MH et al. ARYA Atheroscler 2021 (TV1 > TV6); Barthwal SP 1993; Nalbantgil 2007');
+    }
+    if (!sesso && !sec) { const fem = per.filter(p => ['V2', 'V3', 'V4'].indexOf(p.l) >= 0 && p.t > 10 && p.t <= 14).map(p => p.l); if (fem.length) segni.push('T di ' + lst(fem) + ' tra 10 e 14 mm: nella norma per un uomo, sopra il limite per una donna (0,7–1,0 mV) – indica il sesso del paziente.'); }
+    if (!sec && P('aVR').cls === 'warn') segni.push('T positiva in aVR (' + f1(P('aVR').t) + ' mm): insolita; si osserva in Takotsubo (T negative diffuse con T positiva in aVR), inversione dei cavi, destrocardia.');
+    const sing = per.filter(p => p.nota).map(p => p.l);
+    if (sing.length && classe !== 'iperacute') segni.push('T voluminosa e simmetrica solo in ' + lst(sing) + ' (non in 2 derivazioni contigue): non soddisfa la definizione di T iperacute; ECG seriati se ci sono sintomi.');
+    if (classe !== 'nv' && (F.has('qt-lungo') || F.has('qt-lim'))) segni.push('QT prolungato o ai limiti: la fine della T è più tardiva (vedi «Ripolarizzazione e QT»).');
+    if (m.asseT != null && (m.asseT < 15 || m.asseT > 75 || (m.angoloQRST != null && m.angoloQRST > 45)) && classe !== 'secondarie') segni.push('Asse della T ' + Math.round(m.asseT) + '°' + (m.angoloQRST != null ? ', angolo QRS-T ' + Math.round(m.angoloQRST) + '°' : '') + ' (normale +15°/+75° e ≤ 45°).');
+    if (ctx.postCCH) segni.push('Post-cardiochirurgia: T negative diffuse sono frequenti nei primi giorni (pericardite/sindrome post-pericardiotomica, edema, ipotermia); T iperacute o STE in un territorio di bypass = possibile occlusione del graft. Confronta con l\'ECG preoperatorio.');
+    const omiAlt = F.list.filter(f => (f.tag === 'omi' || f.tag === 'omiSosp' || f.tag === 'nstemi') && ['tiper-auto', 'tiper-morf', 'iperacute'].indexOf(f.id) < 0);
+    if (omiAlt.length && classe !== 'iperacute') segni.unshift('Scheda Infarto: ' + cleanTit(omiAlt[0].titolo) + '. La classe dell\'onda T riguarda solo la T e NON esclude un\'occlusione.');
+    if (foto && classe !== 'nv') segni.push('Ampiezze e forma della T lette dalla foto (errore ≈ ± 0,5 mm; la fine della T si stima con la tangente): conferma i valori dubbi nella scheda Derivazioni.');
+    const res = { classe, etichetta: ETI[classe], titolo, livCol, spiegazione: spieg, segni, dd, azioni, per, lette, fonti: Array.from(new Set(fonti)),
+      soglie: { limV, limTxt, tmorf: TMORF } };
+    F.add(CAT.RIPOL, 'onda-t', 'Onda T: ' + ETI[classe].toLowerCase() + (titolo && classe !== 'normale' ? ' – ' + titolo : ''), ['normale', 'variante'].indexOf(classe) >= 0 ? LIV.NORM : LIV.INFO,
+      spieg.concat(segni), res.fonti.join('; '));
+    return res;
+  }
+  function cleanTit(t) { return String(t || '').replace(/^SOSPETTO da verificare – /, '').split(' — ')[0]; }
 
   /* =====================================================================
      7c. ASSE DELL'ONDA T E ANGOLO QRS-T FRONTALE – 1.7.6 (richiesta di Cimox)
@@ -2291,6 +2525,7 @@
     if (ctx.wpw) F.add(CAT.OMI, 'wpw-st', 'Valutazione ischemica limitata dalla pre-eccitazione', LIV.INFO, ['ST-T secondario alla pre-eccitazione; onde delta negative possono simulare Q.']);
     stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche
     analizzaAsseT(d, m, F, ctx); // 1.7.6: asse della T e angolo QRS-T frontale
+    const OT = ondaT(d, m, F, ctx); // 1.8.3: modulo «Onda T» (classificazione automatica con spiegazione)
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
     F.list.sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]);
@@ -2372,6 +2607,7 @@
         classe,
         arteria
       },
+      ondaT: OT,
       ctx
     };
   }
