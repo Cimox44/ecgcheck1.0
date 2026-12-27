@@ -472,7 +472,37 @@
       }
     }
     let qMx = -Infinity, qMn = Infinity; for (let k = Math.max(0, on); k <= Math.min(n - 1, off); k++) { qMx = Math.max(qMx, raw[k]); qMn = Math.min(qMn, raw[k]); }
-    return { rpt, rW, Rp, sW, qW, on, onB, off, jt, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
+    /* 1.9.0 – CRITERI DELLA TACHICARDIA A QRS LARGO (modulo «Aritmie», richiesta di Cimox del 27/12), dal segnale grezzo:
+       rsI   = intervallo inizio della R → nadir della S (ms) nei complessi RS (R ≥ 1 mm seguita da S ≥ 1 mm): Brugada 1991 (> 100 ms = TV)
+       ttfp  = tempo dall'inizio del QRS al PRIMO PICCO (prima inversione di pendenza dopo una deflessione ≥ 0,5 mm, positiva o
+               negativa): «time to first peak» di Basilea 2022 (> 40 ms in II e aVR) e R-wave peak time di Pava 2010 (≥ 50 ms in II)
+       vi/vt = escursione di voltaggio nei primi e negli ultimi 40 ms del QRS (Vereckei 2007/2008: vi/vt ≤ 1 = TV)
+       iPol  = polarità della deflessione iniziale (+1 r/R iniziale, −1 q/Q iniziale); iDur = durata della deflessione iniziale (ms)
+               solo se seguita da una deflessione opposta ≥ 0,5 mm (r o q iniziale > 40 ms in aVR = TV, Vereckei; r iniziale > 40 ms
+               in V1/V2 = VT score)
+       nDesc = incisura sulla branca DISCENDENTE della S/QS (dall'inizio del QRS o dal picco della R al nadir): Vereckei step 3 in aVR,
+               «S incisa in V1» del VT score e criterio morfologico di Brugada nel tipo BBS */
+    let rsI = null, ttfp = null, vi = null, vt = null, iPol = 0, iDur = null, iAmp = null, nDesc = false;
+    {
+      const a0 = Math.max(1, on + cut), z0 = Math.min(n - 2, off - cut), w20 = Math.round(40 / DT);
+      if (z0 - a0 >= 20) {
+        if (R >= 1 && S >= 1 && rI >= on) { let sI4 = rI; for (let k = rI; k <= z0; k++) if (raw[k] < raw[sI4]) sI4 = k; if (sI4 > rI && baseR - raw[sI4] >= 1) rsI = Math.max(0, (sI4 - a0) * DT); }
+        // primo picco ROBUSTO alla quantizzazione della foto (gradini di 1 pixel): estremo locale su ± 10 ms seguito da un ritorno
+        // ≥ 0,3 mm verso la linea di base prima di un nuovo superamento
+        for (let k = a0 + 2; k < z0 - 2; k++) { const dv = raw[k] - baseR; if (Math.abs(dv) < 0.5) continue; const sg = Math.sign(dv);
+          let ext = true; for (let j = Math.max(a0, k - 5); j <= Math.min(z0, k + 5); j++) if (sg * (raw[j] - raw[k]) > 0.02) { ext = false; break; } if (!ext) continue;
+          let back = false; for (let j = k + 1; j <= z0; j++) { if (sg * (raw[j] - raw[k]) > 0.05) break; if (sg * (raw[k] - raw[j]) >= 0.3) { back = true; break; } }
+          if (back) { let k2 = k; while (k2 > a0 && Math.abs(raw[k2 - 1] - raw[k]) <= 0.02) k2--; ttfp = (Math.round((k + k2) / 2) - a0) * DT; break; } }
+        if (z0 - a0 > 2 * w20) { vi = Math.abs(raw[a0 + w20] - raw[a0]); vt = Math.abs(raw[z0] - raw[z0 - w20]); }
+        let k = a0; while (k < z0 && Math.abs(raw[k] - baseR) < 0.3) k++;
+        if (k < z0) { iPol = Math.sign(raw[k] - baseR); let z = k; iAmp = 0; while (z < z0 && Math.sign(raw[z] - baseR) === iPol) { iAmp = Math.max(iAmp, Math.abs(raw[z] - baseR)); z++; } let opp = 0; for (let j = z; j <= z0; j++) opp = Math.max(opp, -iPol * (raw[j] - baseR)); if (z < z0 && opp >= 0.5) iDur = (z - a0) * DT; }
+        let nad = a0; for (let j = a0; j <= z0; j++) if (raw[j] < raw[nad]) nad = j;
+        if (baseR - raw[nad] >= 2) { const st0 = R >= 0.5 && rI > a0 && rI < nad ? rI : a0; let mn2 = raw[st0];
+          for (let j = st0 + 1; j < nad - 1; j++) { mn2 = Math.min(mn2, raw[j]); if (raw[j] - mn2 >= 0.3 && mn2 - raw[nad] >= 0.8 && raw[st0] - mn2 >= 0.5) { nDesc = true; break; } } }
+      }
+    }
+    return { rpt, rW, Rp, sW, qW, on, onB, off, jt, c, rI, base, R, Q, S, st, st60, prDep, stTP: tpL !== null ? s[off] - tpL : null, T: tI !== null ? tV : null, tEnd, tI, qrs: (off - on - 2 * cut) * DT, qt: tEnd !== null ? (tEnd - on - cut) * DT : null, complete: tI !== null && tI < tPeakLim,
+      rsI, ttfp, vi, vt, iPol, iDur, iAmp, nDesc,
       nS: mf && mf.nS, nR: mf && mf.nR, jw: mf ? mf.jw : null, stShape: mf ? mf.stShape : null, sI: mf ? mf.sI : null,
       tSym, tArea, tW50, tBif, tUp, tDown, qPP: isFinite(qMx - qMn) ? qMx - qMn : null };
   }
@@ -664,6 +694,10 @@
       n: use.length, spikes, nSpike: spikes.length, tpDrop: pick('tpDrop'),
       // 1.8.3: morfologia della T (mediana dei battiti; bifasica se riprodotta in ≥ 2 battiti e ≥ 60%)
       tSym: pick('tSym'), tArea: pick('tArea'), tW50: pick('tW50'), tUp: pick('tUp'), tDown: pick('tDown'), qPP: pick('qPP'),
+      // 1.9.0: criteri della tachicardia a QRS largo (mediane; polarità iniziale e incisura discendente se riprodotte in ≥ 60% dei battiti)
+      rsI: pick('rsI'), ttfp: pick('ttfp'), vi: pick('vi'), vt: pick('vt'), iDur: pick('iDur'), iAmp: pick('iAmp'),
+      iPol: (() => { const p = use.filter(b => b.iPol > 0).length, q = use.filter(b => b.iPol < 0).length; return p >= Math.max(2, use.length * 0.6) ? 1 : q >= Math.max(2, use.length * 0.6) ? -1 : 0; })(),
+      nDesc: use.filter(b => b.nDesc).length >= Math.max(2, use.length * 0.6),
       tBif: (() => { const c = {}; use.forEach(b => { if (b.tBif) c[b.tBif] = (c[b.tBif] || 0) + 1; }); const k = Object.keys(c).sort((p, q) => c[q] - c[p])[0]; return k && c[k] >= 2 && c[k] >= use.length * 0.6 ? k : null; })(),
       // incisure e onda J riprodotte nei battiti (conteggio e durata mediana), forma dello ST prevalente
       notch: (() => { const agg = key => { const v = use.filter(b => b[key]); return { n: v.length, of: use.length, dur: v.length ? median(v.map(b => b[key].dur)) : null, lvl: v.length ? median(v.map(b => b[key].lvl)) : null }; }; return { s: agg('nS'), r: agg('nR') }; })(),

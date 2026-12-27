@@ -253,5 +253,28 @@ const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /
   o = read2({ px: 8, hr: 73, phase: -500, leads: mk2() }, 'eli280');
   t('… senza battito prematuro → nessuna extrasistole', !ev(o) && !has(o, 'extrasistoli'), info(o));
 }
+/* ---------------- 1.9.0 (modulo «Aritmie»): tachicardia a QRS largo sintetica ---------------- */
+{
+  const W = (v, T) => ({ v, qrs: v[v.length - 1][0], P: 0, pAbsent: true, T, tPeak: 200, tW: 30 });
+  const VT = { I: W([[0, 0], [70, -3], [150, null]], 1.5), II: W([[0, 0], [65, -4], [150, null]], 2),
+    V1: W([[0, 0], [70, 12], [150, null]], -3), V2: W([[0, 0], [70, 13], [150, null]], -3), V3: W([[0, 0], [60, 11], [120, 3], [150, null]], -2),
+    V4: W([[0, 0], [50, 9], [115, -3], [150, null]], -1), V5: W([[0, 0], [40, 4], [112, -8], [150, null]], 1), V6: W([[0, 0], [70, -10], [150, null]], 2.5) };
+  let o = read2({ px: 8, hr: 150, leads: VT, einthoven: true }, 'eli280');
+  const T = o.r.aritmie && o.r.aritmie.tcl;
+  // a 150/min la T del battito precedente può essere letta come P: l'app deve comunque dare l'allarme (TV o «verifica le P»)
+  // con la diagnosi differenziale TV/TSV calcolata
+  t('1.9.0 · TV sintetica 150/min (BBDx-simile, asse superiore, RS > 100 ms) → «TV» o allarme «verifica le P», criteri automatici calcolati', o.r.reperti.some(f => f.id === 'tv' || f.id === 'tcl-p') && T && T.auto && T.alg.filter(a => a.esito === 'TV').length >= 3, info(o) + ' ' + (T ? T.alg.map(a => a.esito).join('/') : '-'));
+  t('… catalogo: TV «probabile» o «possibile»', ['probabile', 'possibile'].indexOf((o.r.aritmie.catalogo.find(c => c.id === 'tv') || {}).stato) >= 0);
+  if (o.r.reperti.some(f => f.id === 'tv')) t('… con «TV»: ST/onde Q/blocchi di branca non riportati', !o.r.reperti.some(f => ['stemi', 'bbdx', 'q-pat-auto', 'arteria'].indexOf(f.id) >= 0));
+  o = read2({ px: 8, hr: 185, leads: VT, einthoven: true }, 'eli280');
+  t('… TV sintetica 185/min: mai «tachicardia sinusale» senza allarme (TV o avviso «verifica le P»)', o.r.reperti.some(f => f.id === 'tv' || f.id === 'tcl-p'), info(o));
+  if (o.r.reperti.some(f => f.id === 'tv')) t('… con «TV» (185/min): ST/onde Q/blocchi di branca non riportati, «tcl-nv» presente', !o.r.reperti.some(f => ['stemi', 'bbdx', 'q-pat-auto', 'arteria'].indexOf(f.id) >= 0) && o.r.reperti.some(f => f.id === 'tcl-nv'), o.r.reperti.map(f => f.id).join(' '));
+  const B = (v, P, T2) => ({ v, qrs: v[v.length - 1][0], P, PR: 150, T: T2, tPeak: 200, tW: 45 });
+  const ST = { I: B([[0, 0], [35, 6], [70, 1], [120, -2], [130, null]], 0.8, 1.5), II: B([[0, 0], [40, 9], [75, 1], [120, -1.5], [130, null]], 1.2, 2.5),
+    V1: B([[0, 0], [25, 2], [50, -4], [95, 8], [130, null]], 0.6, -1.5), V2: B([[0, 0], [25, 3], [55, -6], [100, 7], [130, null]], 0.8, -0.5), V3: B([[0, 0], [35, 6], [65, -5], [105, 4], [130, null]], 0.8, 2),
+    V4: B([[0, 0], [40, 12], [80, -3], [130, null]], 0.8, 3), V5: B([[0, 0], [40, 13], [85, -2.5], [130, null]], 0.8, 2.5), V6: B([[0, 0], [40, 10], [85, -2], [130, null]], 0.8, 2) };
+  o = read2({ px: 8, hr: 115, leads: ST, einthoven: true }, 'eli280');
+  t('… tachicardia SINUSALE 115/min con BBDx sintetico → «Tachicardia sinusale», nessuna «TV»', o.r.reperti.some(f => f.id === 'tachi-sin') && !o.r.reperti.some(f => f.id === 'tv'), info(o));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
