@@ -403,5 +403,27 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   d.manual = { 'intervalli.qt': true }; d.intervalli.qt = '463'; r = C.analizza(d);
   t('… QT stampato 463 inserito → «QTc prolungato»', ids(r).includes('qt-lungo'));
 }
+// 1.8.5 (Daily ECG 31, sintetico): STE diffuso diretto verso l'apice (I, II, aVF, V2–V6) con ST sottoslivellato solo in aVR,
+// QRS piccolo e QTc lungo → formula IVA positiva ma NON applicabile, scheda «non conclusivo», nessuna arteria
+{
+  const c31 = { I: lead(4.2, 0, 0.7, 0.7, 1.4), II: lead(5, 0.5, 1.0, 1.0, 1.2), III: lead(1.5, 2.7, 0.3, 0.3, -1.2), aVR: lead(0, 4.9, -1.1, -0.9, -1.5),
+    aVL: lead(4.2, 0, 0.2, 0.1, 1.5), aVF: lead(3.7, 1.8, 0.8, 0.8, 0.6), V1: lead(1.6, 9.4, 0.2, 0.9, 4), V2: lead(4, 7.9, 1.9, 2.8, 10.6), V3: lead(9.5, 3, 1.7, 2.3, 7),
+    V4: lead(10.5, 0.5, 1.3, 1.3, 3), V5: lead(7.5, 0, 1.2, 1.2, 2.2), V6: lead(6.5, 0, 1.1, 1.1, 2.1) };
+  const mk = (ld, shape) => { const d = base(); d.paziente.sesso = 'M'; d.paziente.eta = '40'; d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '73', rr: '813' }; d.intervalli = { pr: '123', qrs: '88', qt: '424' }; d.asse = { gradi: '22' };
+    d.leads = Object.assign(normali(), JSON.parse(JSON.stringify(ld))); d.autoSTShape = { concavo: shape || ['I', 'II', 'V2', 'V3', 'V4', 'V5', 'V6'] }; return d; };
+  let r = C.analizza(mk(c31));
+  t('1.8.5 STE diffuso verso l\'apice + STD solo in aVR, formula IVA positiva → «formula non applicabile», nessuna «formula-iva»', ids(r).includes('formula-iva-fuori') && !ids(r).includes('formula-iva'));
+  t('… scheda «non conclusivo» (steVariante), pericardite/RP più probabile, nessuna arteria colpita', !!r.ctx.steVariante && !ids(r).includes('arteria') && r.sintesi.conclusione.some(c => /senza segni di occlusione: pericardite o ripolarizzazione precoce/.test(c)));
+  const ff = r.reperti.find(x => x.id === 'formula-iva-fuori');
+  t('… il reperto ricorda che l\'OMI della IVA non è escluso (IVA che avvolge l\'apice)', !!ff && ff.dettagli.some(x => /non esclude l'occlusione della IVA/.test(x)));
+  const recA = JSON.parse(JSON.stringify(c31)); recA.aVL = lead(4.2, 0, -0.8, -0.8, -0.5); r = C.analizza(mk(recA));
+  t('… con STD reciproco in aVL (−0,8 mm) la formula resta un segno di occlusione e lo STEMI prevale', ids(r).includes('formula-iva') && !r.ctx.steVariante);
+  const iiiA = JSON.parse(JSON.stringify(c31)); iiiA.III = lead(3, 1, 1.4, 1.4, 1); r = C.analizza(mk(iiiA));
+  t('… con STE III > II la formula resta un segno di occlusione', ids(r).includes('formula-iva') && !r.ctx.steVariante);
+  const noI = JSON.parse(JSON.stringify(c31)); noI.I = lead(4.2, 0, 0.1, 0.1, 1.4); noI.V5 = lead(7.5, 0, 0.2, 0.2, 2.2); noI.V6 = lead(6.5, 0, 0.1, 0.1, 2.1); r = C.analizza(mk(noI));
+  t('… STE solo anteriore/inferiore (nessuno STE in I né in V5–V6): la formula resta valida', ids(r).includes('formula-iva'));
+  r = C.analizza(mk(c31, ['I', 'II']));
+  t('… con ST convesso (concavo solo in I, II) e convessità in V2–V3: nessun «non conclusivo»', (() => { const d = mk(c31, ['I', 'II']); d.autoSTShape.convesso = ['V2', 'V3']; const r2 = C.analizza(d); return !r2.ctx.steVariante && !ids(r2).includes('formula-iva-fuori'); })());
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

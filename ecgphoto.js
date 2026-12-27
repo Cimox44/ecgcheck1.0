@@ -1715,6 +1715,20 @@
     {
       const byCol = {};
       segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; const oMs = offOf(sg.name) / pxmm / speed * 1000; (byCol[sg.ci] = byCol[sg.ci] || []).push({ nm: sg.name, L, ts: L.beats.map(b => L.toX(b.c) / speed * 1000 - oMs) }); });
+      // 1.8.5 (Daily ECG 31): battiti di consenso di TUTTE le colonne calcolati prima, per poter cercare la pausa che segue
+      // un'extrasistole caduta come ULTIMO battito di una colonna nel primo battito della colonna successiva (formati 6×2 e
+      // 3×4 in sequenza temporale: le ascisse della pagina sono continue nel tempo)
+      const colAcc = {};
+      Object.keys(byCol).forEach(ci => {
+        const list = byCol[ci]; if (list.length < 3) return;
+        const ev = []; list.forEach((o, li) => o.ts.forEach(t => ev.push({ t, li }))); ev.sort((a, b) => a.t - b.t);
+        const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c.ts[0] <= 110 && !c.l.has(e.li)) { c.ts.push(e.t); c.l.add(e.li); } else cl.push({ ts: [e.t], l: new Set([e.li]) }); });
+        const accN = []; cl.filter(c => c.l.size >= Math.max(2, Math.ceil(list.length * 0.4))).sort((a, b) => b.l.size - a.l.size).forEach(c => { const t = median(c.ts); if (accN.every(u => Math.abs(u.t - t) >= 250)) accN.push({ t, n: c.l.size }); });
+        accN.sort((a, b) => a.t - b.t);
+        const ends = list.map(o => { const sg = segs.find(x => x.name === o.nm); return sg ? (sg.x1 / pxmm / speed * 1000 - offOf(o.nm) / pxmm / speed * 1000) : null; }).filter(v => v !== null);
+        colAcc[ci] = { acc: accN.map(a => a.t), end: ends.length ? median(ends) : null };
+        if (opts.debug) console.log('ect col', ci, 'fine', colAcc[ci].end && Math.round(colAcc[ci].end), list.map(o => o.nm + ':' + o.ts.map(Math.round).join('/')).join(' '));
+      });
       Object.keys(byCol).forEach(ci => {
         const list = byCol[ci]; if (list.length < 3) return;
         const ev = []; list.forEach((o, li) => o.ts.forEach(t => ev.push({ t, li }))); ev.sort((a, b) => a.t - b.t);
@@ -1724,9 +1738,28 @@
         const acc = accN.map(a => a.t), supp = accN.map(a => a.n);
         const rr = []; for (let i = 1; i < acc.length; i++) rr.push(acc[i] - acc[i - 1]);
         const md = median(rr);
+        if (opts.debug) console.log('ect col', ci, 'battiti', acc.map(Math.round).join(','), 'supporto', supp.join(','), 'RR', rr.map(Math.round).join(','));
         const ect = [], fullC = {};
         // pausa compensatoria completa (prematuro + pausa ≈ 2 RR di base): tipica dell'extrasistole ventricolare
         for (let i = 1; i < acc.length - 1; i++) { const pre = acc[i] - acc[i - 1], post = acc[i + 1] - acc[i]; if (pre < md * 0.85 && post > md * 1.08 && post - pre > md * 0.3 && supp[i] >= Math.max(3, Math.ceil(list.length * 0.6))) { ect.push(acc[i]); fullC[acc[i]] = Math.abs(pre + post - 2 * md) <= md * 0.12; } }
+        /* 1.8.5 (Daily ECG 31: extrasistole ventricolare come ULTIMO battito della colonna delle periferiche, a 0,45 s dalla
+           fine della colonna; non riconosciuta perché la ricerca richiedeva un battito successivo nella stessa colonna):
+           l'ultimo battito della colonna è un'extrasistole candidata se è chiaramente prematuro (RR precedente < 75% della
+           mediana), è sincrono in ≥ 3 derivazioni (≥ 50%), dista ≥ 200 ms dalla fine della colonna (niente frammenti di
+           bordo) ed è seguito da una pausa: primo battito della colonna successiva a > 108% della mediana oppure, se non c'è,
+           nessun battito fino alla fine della colonna per > 108% della mediana. Viene dichiarata SOLO se il QRS è diverso dai
+           battiti di base (ventricolare); altrimenti non si esclude nulla. */
+        const lastOnly = {};
+        {
+          const iL = acc.length - 1, tL = acc[iL], preL = tL - acc[iL - 1], cA = colAcc[ci] || {}, cEnd = cA.end;
+          const nxCol = colAcc[+ci + 1], nx = nxCol ? nxCol.acc.find(t => t > tL + 200) : undefined;
+          const post = nx !== undefined ? nx - tL : null;
+          const pausa = post !== null ? post > md * 1.08 : (cEnd !== null && cEnd !== undefined && cEnd - tL > md * 1.08);
+          if (preL < md * 0.75 && supp[iL] >= Math.max(3, Math.ceil(list.length * 0.5)) && cEnd != null && cEnd - tL >= 200 && pausa && !ect.length) {
+            ect.push(tL); lastOnly[tL] = true; fullC[tL] = post !== null && Math.abs(preL + post - 2 * md) <= md * 0.15;
+            if (opts.debug) console.log('  ectopico candidato a fine colonna', Math.round(tL), 'pre', Math.round(preL), 'post', post === null ? '-' : Math.round(post), 'fine colonna', Math.round(cEnd));
+          }
+        }
         if (!ect.length || ect.length > acc.length * 0.34) return; // bigeminismo/FA: non si escludono battiti
         // morfologia: per ogni derivazione confronto del battito ectopico con la mediana dei battiti di base
         ect.forEach(te => {
@@ -1745,8 +1778,12 @@
           const vent = nCmp >= 3 && (diff >= nCmp * 0.75 || (fullC[te] && diff >= nCmp * 0.5));
           const sopra = !vent && nCmp >= 3 && diff <= 1 && preI < md * 0.8;
           if (opts.debug) console.log('  ectopico', Math.round(te), 'confronti', nCmp, 'diversi', diff, 'pausa compensatoria', !!fullC[te], vent ? 'ventricolare' : sopra ? 'sopraventricolare' : 'incerto');
+          // 1.8.5: il candidato a fine colonna vale solo come extrasistole ventricolare (QRS diverso in ≥ 75% dei confronti)
+          if (lastOnly[te] && !(nCmp >= 3 && diff >= nCmp * 0.75)) { lastOnly[te] = 'no'; return; }
           ectopic.n++; if (vent) ectopic.nV++; else if (sopra) ectopic.nS++;
         });
+        for (let k = ect.length - 1; k >= 0; k--) if (lastOnly[ect[k]] === 'no') ect.splice(k, 1);
+        if (!ect.length) return;
         ectopic.times[ci] = ect;
         if (opts.debug) console.log('battiti ectopici col', ci, ect.map(t => Math.round(t)).join(','), 'RR mediano', Math.round(md));
       });

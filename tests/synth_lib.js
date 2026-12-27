@@ -69,6 +69,11 @@ function render(opt) {
   const line = (x0, y0, x1, y1, r) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 3)); for (let i = 0; i <= n; i++) dot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, r); };
   const hr = opt.hr || 75, rr = 60000 / hr, x0 = gx0 + (layout === '3x4' ? 8 : 10) * PX;
   const beats = []; { let t = 350 + (opt.phase || 0); const jit = opt.rrJitter || 0; let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280; while (t < 10500) { beats.push(t); t += rr * (1 + (opt.af ? (rnd() - 0.5) * 0.5 : jit ? Math.sin(beats.length * 1.3) * jit : 0)); } }
+  // 1.8.5: extrasistole ventricolare (opt.pvc = { idx, pre, leads }): il battito sinusale idx è sostituito da un battito
+  // prematuro (pre ms dopo il precedente) con QRS/T propri e senza P; il battito successivo resta → pausa compensatoria
+  const pvcT = new Set();
+  if (opt.pvc && beats[opt.pvc.idx] != null) { const tP = beats[opt.pvc.idx - 1] + opt.pvc.pre; beats[opt.pvc.idx] = tP; pvcT.add(tP); }
+  const beatL = (LL, nmX, b) => pvcT.has(b) ? Object.assign({}, LL, { P: 0, pAbsent: true, prSeg: 0 }, (opt.pvc.leads || {})[nmX] || {}) : LL;
   rowsL.forEach((row, ri) => {
     const yb = gy0 + (topMm + ri * stepMm) * PX;
     if (opt.pulse !== false) { const c = r0; line(x0 - 8 * PX, yb, x0 - 6 * PX, yb, c); line(x0 - 6 * PX, yb, x0 - 6 * PX, yb - 10 * PX, c); line(x0 - 6 * PX, yb - 10 * PX, x0 - 1 * PX, yb - 10 * PX, c); line(x0 - 1 * PX, yb - 10 * PX, x0 - 1 * PX, yb, c); line(x0 - 1 * PX, yb, x0, yb, c); }
@@ -80,10 +85,10 @@ function render(opt) {
       const nS = Math.round((tB - tA) / 1000 * 25 * PX);
       for (let k = 0; k <= nS; k++) {
         const t = tA + k / PX / 25 * 1000;
-        const vb = LL => { let a = 0; beats.forEach(b => { const d = t - b; if (d > -400 && d < rr + 200) a += beat(LL, d, rr); }); return a; };
+        const vb = (LL, nmX) => { let a = 0; beats.forEach(b => { const d = t - b; if (d > -400 && d < rr + 200) a += beat(beatL(LL, nmX || nm, b), d, rr); }); return a; };
         let v;
         // derivazioni periferiche coerenti con Einthoven/Goldberger (opt.einthoven): III, aVR, aVL, aVF da I e II
-        if (opt.einthoven && ['III', 'aVR', 'aVL', 'aVF'].includes(nm)) { const a = vb(opt.leads.I || {}), b2 = vb(opt.leads.II || {}); v = nm === 'III' ? b2 - a : nm === 'aVR' ? -(a + b2) / 2 : nm === 'aVL' ? a - b2 / 2 : b2 - a / 2; }
+        if (opt.einthoven && ['III', 'aVR', 'aVL', 'aVF'].includes(nm)) { const a = vb(opt.leads.I || {}, 'I'), b2 = vb(opt.leads.II || {}, 'II'); v = nm === 'III' ? b2 - a : nm === 'aVR' ? -(a + b2) / 2 : nm === 'aVL' ? a - b2 / 2 : b2 - a / 2; }
         else v = vb(L);
         if (opt.spike && beats.some(b => Math.abs(t - (b - (opt.spikeAt || 2))) < 0.5 * 1000 / 25 / PX)) { const f = opt.einthoven ? ({ III: 0, aVR: -1, aVL: 0.5, aVF: 0.5 })[nm] : undefined; v += opt.spike * (f != null ? f : (L.spikeSign || 1)); }
         if (opt.noise) v += (Math.sin(t * 0.37) + Math.sin(t * 1.13)) * opt.noise;
