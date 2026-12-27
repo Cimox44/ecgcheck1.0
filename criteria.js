@@ -8,11 +8,13 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.8.5',
-    criteriaVersion: '2026.12.27b',
+    version: '1.9.0',
+    criteriaVersion: '2026.12.27c',
     lastReview: '2026-12-27',
     nextReview: '2026-12-28',
     riferimenti: [
+      'Brugada P et al. Circulation 1991;83:1649; Vereckei A et al. Heart Rhythm 2008;5:89; Pava LF et al. Heart Rhythm 2010;7:922; Jastrzębski M et al. Europace 2016;18:578; Moccetti F et al. JACC Clin Electrophysiol 2022;8:831 (diagnosi differenziale della tachicardia a QRS largo, modulo «Aritmie» 1.9.0)',
+      'Brugada J et al. 2019 ESC Guidelines SVT (Eur Heart J 2020;41:655); Zeppenfeld K et al. 2022 ESC Guidelines VA/SCD (Eur Heart J 2022;43:3997); Soar J et al. ERC 2025 ALS (modulo «Aritmie» 1.9.0)',
       'Driver BE, Khalil A, Henry T, Kazmi F, Adil A, Smith SW. A new 4-variable formula to differentiate normal variant ST segment elevation in V2-V4 (early repolarization) from subtle left anterior descending coronary occlusion – Adding QRS amplitude of V2 improves the model. J Electrocardiol 2017;50:561-569 (ambito: occlusione subdola della IVA vs variante normale con STE in V2–V4; 1.8.5: non applicata allo STE diffuso diretto verso l\'apice)',
       'Meyers HP, Simančík F, Herman R et al., Smith SW. Hyperacute T waves are specific for occlusion myocardial infarction, even without diagnostic ST-segment elevation. JACC Adv 2025;4:102120 (definizione oggettiva delle T iperacute: area della T / ampiezza del QRS + simmetria; modulo «Onda T» 1.8.3)',
       'Koechlin L et al. Hyperacute T wave in the early diagnosis of acute myocardial infarction. Ann Emerg Med 2023;82:194-202 (la sola ampiezza della T non è utile)',
@@ -309,6 +311,15 @@
         'ERC 2025; ESC 2022 VA', 'Arresto cardiaco: defibrillazione immediata secondo algoritmo ALS.', 'arresto');
       return;
     }
+    // 1.9.0 (modulo «Aritmie»): flutter ventricolare – onda sinusoidale regolare ~250–350/min senza distinzione QRS/ST/T
+    if (r.flutterV) {
+      ctx.ritmo = 'flutter-v';
+      F.add(CAT.RITMO, 'flutter-v', 'Flutter ventricolare', LIV.CRIT,
+        ['Oscillazioni regolari, ampie e sinusoidali (frequenza ≈ 250–350/min) senza distinzione tra QRS, segmento ST e onda T; nessuna onda P.',
+          'Transizione frequente verso la fibrillazione ventricolare; emodinamicamente equivale a un arresto cardiaco.'],
+        'ERC 2025 ALS; Zeppenfeld K et al. ESC 2022 VA', 'Arresto cardiaco: defibrillazione immediata secondo l\'algoritmo ALS (ritmo defibrillabile).', 'arresto');
+      return;
+    }
     if (r.torsione) {
       ctx.ritmo = 'tdp';
       F.add(CAT.RITMO, 'tdp', 'Tachicardia ventricolare polimorfa / torsione di punta', LIV.CRIT,
@@ -400,12 +411,37 @@
       return;
     }
 
+    // 1.9.0: tachicardia giunzionale (JET) – QRS stretti > 100/min con P dissociate (o retrograde con conduzione VA variabile):
+    // automatismo della giunzione; nel post-cardiochirurgia (soprattutto pediatrico) è la tachiaritmia giunzionale tipica
+    if (!wide && hr && hr > 100 && rap === 'dissociazione') {
+      ctx.ritmo = 'giunz-tachi';
+      F.add(CAT.RITMO, 'giunz-tachi', 'Tachicardia giunzionale (ectopica/focale, JET)', LIV.ALTO,
+        ['QRS stretti (uguali a quelli del ritmo di base), FC ' + r0(hr) + '/min, onde P dissociate (frequenza atriale ' + (m.fcAtriale ? r0(m.fcAtriale) + '/min, ' : '') + 'inferiore alla ventricolare) o retrograde: dissociazione AV senza blocco.',
+          'Cause: post-cardiochirurgia (prime 24–72 h), tossicità digitalica, miocardite, ischemia, catecolamine. DD: TRNAV (P retrograde 1:1), tachicardia atriale con BAV.'],
+        'Brugada J et al. ESC 2019 SVT', 'Ridurre catecolamine, correggere Mg2+/K+, ipotermia moderata, amiodarone; pacing atriale a frequenza superiore per ripristinare la sincronia AV (post-cardiochirurgia).');
+      return;
+    }
+
     // Tachicardia a QRS largo
     const sinus1to1 = P === 'sinusali' && (rap === '1:1' || rap === '');
     if (wide && hr && hr > 100 && !sinus1to1 && P !== 'ectopiche') {
       ctx.ritmo = 'tcl';
       tachicardiaQRSlargo(d, m, F, ctx);
       return;
+    }
+
+    // 1.9.0 (modulo «Aritmie», sicurezza): tachicardia a QRS largo con P lette AUTOMATICAMENTE prima di ogni QRS. A frequenze
+    // elevate la T del battito precedente cade dove ci si aspetta la P (TV sintetica a 170/min letta «tachicardia sinusale»):
+    // la diagnosi di tachicardia sinusale con disturbo di conduzione resta, ma la diagnosi differenziale con la TV viene
+    // calcolata e mostrata, con l'avviso di verificare che le P siano vere
+    if (P === 'sinusali' && wide && hr && hr > 100 && !(d.manual || {})['ritmo.ondeP'] && (d.lowConf || {})['ritmo.ondeP']) {
+      const T = valutaTCL(d, m, ctx); T.pAuto = true; ctx.tclInfo = T;
+      const nTV = T.alg.filter(a => a.esito === 'TV').length;
+      F.add(CAT.RITMO, 'tcl-p', 'Tachicardia a QRS largo con onde P lette dalla foto: verifica che siano P vere (non la T precedente)' + (nTV ? ' – ' + nTV + ' algoritm' + (nTV > 1 ? 'i' : 'o') + ' TV/TSV positiv' + (nTV > 1 ? 'i' : 'o') + ' per TV' : ''), LIV.ALTO,
+        ['FC ' + r0(hr) + '/min, QRS ' + r0(m.qrs) + ' ms: se ogni QRS è preceduto da una P sinusale con PR costante si tratta di tachicardia sinusale con disturbo di conduzione intraventricolare.',
+          'A frequenze elevate la T del battito precedente può simulare una P: cerca P dissociate, battiti di cattura/fusione, confronta con l\'ECG in ritmo sinusale.',
+          'Diagnosi differenziale automatica TV/TSV: ' + T.alg.map(a => a.nome.replace(/ \(.*/, '') + ' ' + (a.esito === 'TV' ? 'TV' : a.esito === 'TSV' ? 'TSV' : 'n.c.')).join(', ') + ' (i criteri morfologici sono validati nelle tachicardie, non nel ritmo sinusale con blocco di branca).'],
+        'Zeppenfeld K et al. ESC 2022 VA; Brugada J et al. ESC 2019 SVT', 'In caso di dubbio trattare come TV (ESC 2022).');
     }
 
     // Ritmi sinusali
@@ -456,11 +492,13 @@
           ctx.ritmo = 'tsv';
           const rp = n(r.rp);
           let tipo = 'Meccanismo non determinabile senza analisi di P.';
-          if (P === 'assenti') tipo = 'P non visibili (nascoste nel QRS) o pseudo-r′ in V1 / pseudo-S in inferiori: tipico della TRNAV (rientro nodale tipico).';
+          ctx.tsvTipo = null;
+          if (P === 'assenti') { tipo = 'P non visibili (nascoste nel QRS) o pseudo-r′ in V1 / pseudo-S in inferiori: tipico della TRNAV (rientro nodale tipico).'; ctx.tsvTipo = 'avnrt'; }
+          if (r.pseudoR) { tipo = 'Pseudo-r′ in V1 e/o pseudo-S in II, III, aVF (P retrograda alla fine del QRS, RP < 70 ms): TRNAV tipica (slow-fast) – specificità elevata.'; ctx.tsvTipo = 'avnrt'; }
           if (rp !== null && P === 'retrograde') {
-            if (rp < 70) tipo = 'RP < 70 ms: favorisce TRNAV tipica (slow-fast).';
-            else if (m.pr !== null && rp < m.pr) tipo = 'RP ≥ 70 ms e RP < PR (RP corto): favorisce TRAV ortodromica (via accessoria).';
-            else tipo = 'RP > PR (RP lungo): DD tachicardia atriale, TRNAV atipica, PJRT.';
+            if (rp < 70) { tipo = 'RP < 70 ms: favorisce TRNAV tipica (slow-fast).'; ctx.tsvTipo = 'avnrt'; }
+            else if (m.pr !== null && rp < m.pr) { tipo = 'RP ≥ 70 ms e RP < PR (RP corto): favorisce TRAV ortodromica (via accessoria).'; ctx.tsvTipo = 'avrt'; }
+            else { tipo = 'RP > PR (RP lungo): DD tachicardia atriale, TRNAV atipica, PJRT.'; ctx.tsvTipo = 'rp-lungo'; }
           }
           if (reg === 'regolare' && hr >= 140 && hr <= 160) tipo += ' FC ~150/min: escludere flutter 2:1.';
           F.add(CAT.RITMO, 'tsv', 'Tachicardia sopraventricolare (parossistica)', LIV.ALTO,
@@ -540,52 +578,143 @@
   }
 
   /* ---------- Tachicardia a QRS largo: Brugada, Vereckei, Basel, Pava ---------- */
-  function tachicardiaQRSlargo(d, m, F, ctx) {
-    const w = d.tcl || {};
-    const c = d.contesto || {};
-    const det = [];
-    const pos = [];
+  /* 1.9.0 (modulo «Aritmie», richiesta di Cimox del 27/12): criteri CALCOLATI DALLA LETTURA AUTOMATICA (d.autoQRS, ecgpdf.js
+     measureBeat) per gli algoritmi validati della tachicardia a QRS largo; un criterio spuntato/tolto a mano nella scheda
+     Ritmo (d.manual['tcl.…']) prevale sempre sul valore automatico. Valori null = non valutabile dalla lettura.
+       • Brugada P et al., Circulation 1991;83:1649 (4 passi; sens 98,7%, spec 96,5% nell'originale, più bassa nelle validazioni)
+       • Vereckei A et al., Heart Rhythm 2008;5:89 (algoritmo aVR, 4 passi; accuratezza 91,5% nell'originale)
+       • Pava LF et al., Heart Rhythm 2010;7:922 (R-wave peak time in II ≥ 50 ms: sens 93%, spec 99%)
+       • Jastrzębski M et al., Europace 2016;18:578 (VT score: ≥ 3 punti spec 99,6%, ≥ 4 punti spec 100%)
+       • Moccetti F et al., JACC Clin Electrophysiol 2022;8:831 (Basilea: ≥ 2 su 3 → TV; validazione sens 93%, spec 90%)
+       • Wellens HJJ 1978 (QRS > 140 ms tipo BBDx, > 160 ms tipo BBS; asse −90°/±180°); Zeppenfeld K et al., ESC 2022 VA
+     Le misure dalla foto hanno un errore di ± 10–20 ms: i criteri temporali vicini alla soglia sono segnalati come «al limite». */
+  function tclAuto(d) {
+    const A = d.autoQRS || {}, out = {};
+    const has = l => !!A[l];
+    const Rr = l => amp(d, l, 'r') || 0, Ss = l => amp(d, l, 's') || 0;
+    const lim = (v, t) => v !== null && Math.abs(v - t) <= 10 ? ' (al limite: errore di lettura ± 10 ms)' : '';
+    const precL = PREC.filter(has);
+    if (precL.length >= 5) {
+      const rsL = precL.filter(l => A[l].rs !== null && Rr(l) >= 1 && Ss(l) >= 1);
+      out.assenzaRS = { v: rsL.length === 0, val: rsL.length ? 'complessi RS in ' + rsL.join(', ') : 'nessun complesso RS in ' + precL.join(', ') };
+      if (rsL.length) { const mxL = rsL.reduce((a, b) => A[b].rs > A[a].rs ? b : a); out.rs100 = { v: A[mxL].rs > 100, val: 'intervallo RS massimo ' + r0(A[mxL].rs) + ' ms in ' + mxL + lim(A[mxL].rs, 100) }; }
+      if (precL.length === 6) {
+        const pos = l => Rr(l) >= 3 && Ss(l) < Math.max(1, 0.2 * Rr(l)), neg = l => Rr(l) < 1 && Ss(l) >= 3;
+        const cP = PREC.every(pos), cN = PREC.every(neg);
+        out.concordanza = { v: cP || cN, val: cP ? 'concordanza POSITIVA (R monofasiche V1–V6)' : cN ? 'concordanza NEGATIVA (QS V1–V6)' : 'assente' };
+      }
+    }
+    if (has('aVR')) {
+      const a = A.aVR, r = Rr('aVR'), s = Ss('aVR');
+      const iR = a.iAmp === null || a.iAmp === undefined || a.iAmp >= 0.8 * r; // la deflessione iniziale è la R (non una piccola r seguita da R′)
+      out.inizR_aVR = { v: a.iPol > 0 && r >= 1 && r >= s && iR, val: a.iPol > 0 ? (r >= s ? 'R iniziale dominante (' + f1(r) + ' mm)' : 'r iniziale piccola (' + f1(r) + ' mm) seguita da S') : 'inizio negativo (q/Q/QS)' };
+      if (a.iDur !== null) out.rq40_aVR = { v: a.iDur > 40, val: (a.iPol > 0 ? 'r' : 'q') + ' iniziale ' + r0(a.iDur) + ' ms' + lim(a.iDur, 40) };
+      if (s > r) out.notch_aVR = { v: !!a.nDesc, val: a.nDesc ? 'incisura sulla branca discendente' : 'branca discendente senza incisura' };
+      if (a.vi !== null && a.vt !== null && a.vt > 0.1) out.vivt = { v: a.vi / a.vt <= 1, val: 'vi ' + f1(a.vi) + ' / vt ' + f1(a.vt) + ' mm = ' + f1(a.vi / a.vt) };
+      if (a.ttfp !== null) out.ttfpAVR = { v: a.ttfp > 40, val: r0(a.ttfp) + ' ms' + lim(a.ttfp, 40) };
+    }
+    if (has('II') && A.II.ttfp !== null) { const t = A.II.ttfp; out.ttfpII = { v: t > 40, val: r0(t) + ' ms' + lim(t, 40) }; out.rwptII = { v: t >= 50, val: r0(t) + ' ms' + lim(t, 50) }; }
+    if (has('V1')) {
+      const a = A.V1, r = Rr('V1'), s = Ss('V1');
+      const iR = a.iAmp === null || a.iAmp === undefined || a.iAmp >= 0.8 * r;
+      out.v1InitR = { v: a.iPol > 0 && r >= 1 && r >= s && iR, val: a.iPol > 0 ? (r >= s && iR ? 'R iniziale (' + f1(r) + ' mm)' : r >= s ? 'r iniziale piccola seguita da R′ (rsR′)' : 'r iniziale piccola') : 'inizio negativo' };
+      if (s > r) out.notchSV1 = { v: !!a.nDesc, val: a.nDesc ? 'S incisa' : 'S senza incisura' };
+    }
+    const r40 = ['V1', 'V2'].filter(l => has(l) && A[l].iPol > 0 && A[l].iDur !== null && A[l].iDur > 40);
+    if (has('V1') || has('V2')) out.r40V12 = { v: r40.length > 0, val: r40.length ? 'r iniziale > 40 ms in ' + r40.join(', ') : 'r iniziale ≤ 40 ms o assente' };
+    // passo 4 di Brugada: criteri morfologici in V1–V2 E in V6
+    if (has('V1') && has('V6')) {
+      const tipoBBD = Rr('V1') > Ss('V1');
+      let v12 = false, v6 = false, tv12 = '', tv6 = '';
+      if (tipoBBD) {
+        const a = A.V1; const rsr = a.iPol > 0 && a.iAmp !== null && a.iAmp !== undefined && a.iAmp < 0.8 * Rr('V1'); const mono = Ss('V1') < 0.5 && !rsr, qR = a.iPol < 0 && Rr('V1') >= 3;
+        v12 = mono || qR; tv12 = mono ? 'R monofasica in V1' : qR ? 'qR in V1' : 'rsR′ tipico (TSV)';
+        const rs6 = Rr('V6') < Ss('V6'), qs6 = Rr('V6') < 1 && Ss('V6') >= 1; v6 = rs6 || qs6; tv6 = qs6 ? 'QS in V6' : rs6 ? 'R/S < 1 in V6' : 'R/S ≥ 1 in V6 (TSV)';
+      } else {
+        const L12 = ['V1', 'V2'].filter(has); const rL = L12.find(l => A[l].iPol > 0 && A[l].iDur !== null && A[l].iDur > 30), rsL = L12.find(l => A[l].rs !== null && A[l].rs > 60), nL = L12.find(l => A[l].nDesc);
+        v12 = !!(rL || rsL || nL); tv12 = rL ? 'r > 30 ms in ' + rL : rsL ? 'inizio QRS–nadir S > 60 ms in ' + rsL : nL ? 'S incisa in ' + nL : 'r stretta, discesa rapida della S (TSV)';
+        const a6 = A.V6; const qR6 = a6.iPol < 0 && Rr('V6') >= 1, qs6 = Rr('V6') < 1 && Ss('V6') >= 1; v6 = qR6 || qs6; tv6 = qR6 ? 'qR in V6' : qs6 ? 'QS in V6' : 'R senza q in V6 (TSV)';
+      }
+      out.morfTV = { v: v12 && v6, val: (tipoBBD ? 'tipo BBDx: ' : 'tipo BBS: ') + tv12 + ' · ' + tv6 };
+      out.tipo = tipoBBD ? 'BBDx' : 'BBS';
+    }
+    return out;
+  }
 
-    const brug = [];
-    if (w.assenzaRS) brug.push('assenza di complessi RS in tutte le precordiali');
-    if (w.rs100) brug.push('intervallo R–nadir S > 100 ms in una precordiale');
-    if (w.dissociazione) brug.push('dissociazione AV');
-    if (w.morfTV) brug.push('criteri morfologici di TV in V1–V2 e V6');
-    if (brug.length) pos.push('Brugada 1991: ' + brug.join('; '));
-
-    const ver = [];
-    if (w.inizR_aVR) ver.push('R iniziale in aVR');
-    if (w.rq40_aVR) ver.push('r o q iniziale > 40 ms in aVR');
-    if (w.notch_aVR) ver.push('notch sulla branca discendente di un QRS negativo in aVR');
-    if (w.vivt) ver.push('vi/vt ≤ 1');
-    if (ver.length) pos.push('Vereckei aVR 2008: ' + ver.join('; '));
-
-    const clin = !!(c.imaPregresso || c.scompenso || c.device);
-    let basel = 0;
-    if (clin) basel++;
-    if (w.ttfpII) basel++;
-    if (w.ttfpAVR) basel++;
-    det.push('Algoritmo di Basilea (2022): ' + basel + '/3 criteri (clinica ad alto rischio' + (clin ? ' ✓' : '') +
-      ', time-to-first-peak II > 40 ms' + (w.ttfpII ? ' ✓' : '') + ', time-to-first-peak aVR > 40 ms' + (w.ttfpAVR ? ' ✓' : '') + '). ≥ 2 = TV.');
-    if (basel >= 2) pos.push('Basilea ≥ 2/3');
-
-    if (w.rwptII) pos.push('Pava 2010: R-wave peak time in DII ≥ 50 ms');
-    if (w.catture) pos.push('Battiti di cattura / fusione');
-    if (w.concordanza) pos.push('Concordanza precordiale');
+  function valutaTCL(d, m, ctx) {
+    const man = d.manual || {}, w = d.tcl || {}, c = d.contesto || {};
+    const au = tclAuto(d);
+    const K = (k, lab) => { const mn = !!man['tcl.' + k]; if (mn) return { k, lab, v: !!w[k], src: 'manuale', val: w[k] ? 'presente (inserito a mano)' : 'assente (tolto a mano)' };
+      if (au[k]) return { k, lab, v: au[k].v, src: 'auto', val: au[k].val };
+      if (w[k]) return { k, lab, v: true, src: 'manuale', val: 'presente (inserito a mano)' };
+      return { k, lab, v: null, src: '—', val: k === 'dissociazione' || k === 'catture' ? 'non valutabile dalla foto (cerca P dissociate, battiti di cattura/fusione)' : 'non valutabile dalla lettura' }; };
+    const cr = {
+      assenzaRS: K('assenzaRS', 'Assenza di complessi RS in V1–V6'), rs100: K('rs100', 'Intervallo inizio R → nadir S > 100 ms'), dissociazione: K('dissociazione', 'Dissociazione AV'),
+      morfTV: K('morfTV', 'Criteri morfologici di TV in V1–V2 e V6'), inizR_aVR: K('inizR_aVR', 'aVR: R iniziale'), rq40_aVR: K('rq40_aVR', 'aVR: r o q iniziale > 40 ms'),
+      notch_aVR: K('notch_aVR', 'aVR: incisura sulla discesa di un QRS negativo'), vivt: K('vivt', 'aVR: vi/vt ≤ 1'), rwptII: K('rwptII', 'II: R-wave peak time ≥ 50 ms'),
+      ttfpII: K('ttfpII', 'II: tempo al primo picco > 40 ms'), ttfpAVR: K('ttfpAVR', 'aVR: tempo al primo picco > 40 ms'), v1InitR: K('v1InitR', 'V1: R iniziale'),
+      r40V12: K('r40V12', 'V1/V2: r iniziale > 40 ms'), notchSV1: K('notchSV1', 'V1: S incisa'), concordanza: K('concordanza', 'Concordanza precordiale'),
+      catture: K('catture', 'Battiti di cattura / fusione'), asseNW: K('asseNW', 'Asse nord-ovest (−90° / ±180°)')
+    };
     const asse = m.asse;
-    if ((asse !== undefined && asse !== null && (asse < -90 || asse > 180)) || w.asseNW) pos.push('Asse estremo ("terra di nessuno", −90° / ±180°)');
+    if (!man['tcl.asseNW'] && !w.asseNW && asse !== undefined && asse !== null) cr.asseNW = { k: 'asseNW', lab: cr.asseNW.lab, v: asse < -90 || asse > 180 || asse <= -150, src: 'auto', val: 'asse ' + r0(asse) + '°' };
+    const tipo = (au.tipo) || (amp(d, 'V1', 'r') !== null && amp(d, 'V1', 's') !== null ? (amp(d, 'V1', 'r') > amp(d, 'V1', 's') ? 'BBDx' : 'BBS') : null);
+    const qrs = m.qrs;
+    const wel = qrs !== null && tipo ? { v: tipo === 'BBDx' ? qrs > 140 : qrs > 160, val: 'QRS ' + r0(qrs) + ' ms, morfologia tipo ' + tipo + ' (soglia ' + (tipo === 'BBDx' ? 140 : 160) + ' ms)' } : null;
+    // algoritmi a passi: il primo passo positivo = TV; tutti negativi = TSV; un passo non valutabile prima di un esito → non conclusivo
+    const passi = (nome, ks, ref) => { const st = []; let esito = 'TSV', nv = false;
+      for (const k of ks) { const x = cr[k]; st.push(x); if (x.v === true) { esito = 'TV'; break; } if (x.v === null) nv = true; }
+      if (esito === 'TSV' && nv) esito = 'nv';
+      return { nome, esito, passi: st, ref }; };
+    const alg = [];
+    alg.push(passi('Brugada 1991 (precordiali, 4 passi)', ['assenzaRS', 'rs100', 'dissociazione', 'morfTV'], 'Brugada P, Circulation 1991;83:1649 – sens 98,7%, spec 96,5% (originale); nelle validazioni esterne accuratezza ~75–85%'));
+    alg.push(passi('Vereckei 2008 (aVR, 4 passi)', ['inizR_aVR', 'rq40_aVR', 'notch_aVR', 'vivt'], 'Vereckei A, Heart Rhythm 2008;5:89 – accuratezza 91,5% (originale), 65–80% nelle validazioni'));
+    alg.push({ nome: 'Pava 2010 (R-wave peak time in II)', esito: cr.rwptII.v === null ? 'nv' : cr.rwptII.v ? 'TV' : 'TSV', passi: [cr.rwptII], ref: 'Pava LF, Heart Rhythm 2010;7:922 – sens 93%, spec 99% (originale)' });
+    const clin = !!(c.imaPregresso || c.scompenso || c.device);
+    const bN = (clin ? 1 : 0) + (cr.ttfpII.v ? 1 : 0) + (cr.ttfpAVR.v ? 1 : 0), bNv = (cr.ttfpII.v === null ? 1 : 0) + (cr.ttfpAVR.v === null ? 1 : 0);
+    alg.push({ nome: 'Basilea 2022 (clinica + II + aVR)', esito: bN >= 2 ? 'TV' : bN + bNv >= 2 ? 'nv' : 'TSV', punti: bN + '/3', passi: [{ k: 'clin', lab: 'Clinica ad alto rischio (IMA pregresso, scompenso/FE < 35%, ICD/CRT)', v: clin, src: 'contesto', val: clin ? 'presente' : 'non indicata (scheda Paziente)' }, cr.ttfpII, cr.ttfpAVR], ref: 'Moccetti F, JACC Clin EP 2022;8:831 – sens 93%, spec 90% (validazione)' });
+    const vsI = [['v1InitR', 1], ['r40V12', 1], ['notchSV1', 1], ['inizR_aVR', 1], ['rwptII', 1], ['assenzaRS', 1], ['dissociazione', 2]];
+    let vs = 0, vsNv = 0; vsI.forEach(([k, p]) => { if (cr[k].v === true) vs += p; else if (cr[k].v === null) vsNv += p; });
+    // VT score: ≥ 2 punti → TV (spec 88%); 1 punto = TV possibile (sens 93%, spec 63%) → non conclusivo; 0 → criteri di TV assenti
+    alg.push({ nome: 'VT score 2016 (7 criteri, 0–8 punti)', esito: vs >= 2 ? 'TV' : vs === 1 || vsNv >= 3 ? 'nv' : 'TSV', punti: vs + ' punt' + (vs === 1 ? 'o (TV possibile: spec 63%)' : 'i') + (vsNv ? ' (+ fino a ' + vsNv + ' non valutabili)' : ''), passi: vsI.map(([k, p]) => Object.assign({}, cr[k], { lab: cr[k].lab + ' (' + p + ' punt' + (p > 1 ? 'i' : 'o') + ')' })), ref: 'Jastrzębski M, Europace 2016;18:578 – ≥ 1 sens 93%, spec 63%; ≥ 3 spec 99,6%; ≥ 4 spec 100%' });
+    const extra = [cr.concordanza, cr.catture, cr.asseNW].concat(wel ? [{ k: 'wellens', lab: 'Durata del QRS (Wellens)', v: wel.v, src: 'auto', val: wel.val }] : []);
+    const tvAlg = alg.filter(a => a.esito === 'TV'), tsvAlg = alg.filter(a => a.esito === 'TSV');
+    const tvExtra = extra.filter(x => x.v === true && x.k !== 'wellens');
+    // morfologie di TV idiopatica (cuore strutturalmente normale)
+    let sotto = null;
+    if (tipo === 'BBDx' && qrs !== null && qrs <= 145 && asse !== null && asse !== undefined && (asse < -30 || asse > 90)) {
+      const rsMin = PREC.map(l => (d.autoQRS || {})[l]).filter(a => a && a.rs !== null).map(a => a.rs);
+      const rsTxt = rsMin.length ? ' Intervallo RS minimo ' + r0(Math.min.apply(null, rsMin)) + ' ms (tipico 60–80 ms).' : '';
+      sotto = { id: 'fascicolare', titolo: 'Morfologia compatibile con TV FASCICOLARE sinistra (idiopatica, verapamil-sensibile): BBDx + ' + (asse < -30 ? 'deviazione assiale sinistra (fascicolo posteriore, ~90% dei casi)' : 'deviazione assiale destra (fascicolo anteriore)') + ', QRS ' + r0(qrs) + ' ms (≤ 140–145)',
+        dettagli: ['Tipica del giovane con cuore strutturalmente normale; risponde al verapamil.' + rsTxt, 'DD principale: TSV con BBDx + emiblocco (aberranza): l\'ECG in ritmo sinusale e la dissociazione AV sono decisivi.'], ref: 'Zeppenfeld K, ESC 2022 VA; Cronin EM, HRS/EHRA 2019 (ablazione TV)' };
+    } else if (tipo === 'BBS' && asse !== null && asse !== undefined && asse >= 60 && asse <= 120) {
+      const tr = PREC.find(l => amp(d, l, 'r') !== null && amp(d, l, 's') !== null && amp(d, l, 'r') >= amp(d, l, 's'));
+      const lvot = tr && ['V1', 'V2'].indexOf(tr) >= 0;
+      sotto = { id: 'efflusso', titolo: 'Morfologia compatibile con TV IDIOPATICA del tratto di efflusso (' + (lvot ? 'sinistro/cuspidi aortiche: transizione ≤ V2' : 'destro, RVOT' + (tr ? ': transizione in ' + tr : '')) + '): BBS con asse inferiore (' + r0(asse) + '°)',
+        dettagli: ['Forma più frequente di TV idiopatica (adenosina-sensibile); spesso salve ripetitive/extrasistoli con la stessa morfologia.', 'DD: TSV con BBS, cardiomiopatia aritmogena del VD (onde epsilon, T negative V1–V3, QRS ≥ 120 in I): l\'imaging è necessario.'], ref: 'Zeppenfeld K, ESC 2022 VA; Cronin EM, HRS/EHRA 2019' };
+    }
+    const vsTxt = vs >= 4 ? 'VT score ' + vs + ' (≥ 4: specificità 100%)' : vs >= 3 ? 'VT score ' + vs + ' (≥ 3: specificità 99,6%)' : null;
+    let esito, titolo;
+    if (tvAlg.length || tvExtra.length) { esito = 'TV'; titolo = vsTxt ? 'Tachicardia ventricolare – ' + vsTxt : 'Tachicardia ventricolare (monomorfa) probabile'; }
+    else if (tsvAlg.length >= 3) { esito = 'TSV'; titolo = 'Tachicardia a QRS largo: criteri di TV assenti (TSV con aberranza o pre-eccitazione possibile) – in dubbio trattare come TV'; }
+    else { esito = 'nv'; titolo = 'Tachicardia a QRS largo — meccanismo da definire'; }
+    return { esito, titolo, tipo, alg, extra, criteri: cr, vs, sotto, clin, auto: Object.keys(au).length > 0 };
+  }
 
-    if (pos.length) {
-      F.add(CAT.RITMO, 'tv', 'Tachicardia ventricolare (monomorfa) probabile', LIV.CRIT,
-        ['Tachicardia a QRS largo' + (m.fc ? ', FC ' + r0(m.fc) + '/min' : '') + (m.qrs ? ', QRS ' + r0(m.qrs) + ' ms' : '') + '.']
-          .concat(pos.map(x => 'Positivo — ' + x)).concat(det),
-        'Brugada 1991; Vereckei 2008; Moccetti 2022; Pava 2010; ESC 2022 VA',
-        'Instabile: cardioversione elettrica sincronizzata. Stabile: cardioversione o procainamide/amiodarone. Mai verapamil.');
+  function tachicardiaQRSlargo(d, m, F, ctx) {
+    const T = valutaTCL(d, m, ctx); ctx.tcl = T;
+    const head = 'Tachicardia a QRS largo' + (m.fc ? ', FC ' + r0(m.fc) + '/min' : '') + (m.qrs ? ', QRS ' + r0(m.qrs) + ' ms' : '') + (T.tipo ? ', morfologia tipo ' + T.tipo : '') + '.';
+    const algTxt = T.alg.map(a => a.nome + ': ' + (a.esito === 'TV' ? 'TV' : a.esito === 'TSV' ? 'TSV' : 'non conclusivo') + (a.punti ? ' (' + a.punti + ')' : '') + (a.esito === 'TV' ? ' — ' + a.passi.filter(x => x.v).map(x => x.lab + (x.src === 'auto' ? ' [auto: ' + x.val + ']' : '')).join('; ') : ''));
+    const ex = T.extra.filter(x => x.v === true).map(x => 'Positivo — ' + x.lab + (x.val ? ' (' + x.val + ')' : ''));
+    const safe = 'In caso di dubbio trattare come TV (ESC 2022); con cardiopatia strutturale/IMA pregresso la TV è la causa più probabile (~80%). Le misure automatiche dalla foto vanno confermate sul tracciato (scheda Ritmo → «Tachicardia a QRS largo»).';
+    if (T.esito === 'TV') {
+      F.add(CAT.RITMO, 'tv', T.titolo, LIV.CRIT, [head].concat(algTxt, ex, T.sotto ? [T.sotto.titolo + '.'].concat(T.sotto.dettagli) : [], [safe]),
+        'Brugada 1991; Vereckei 2008; Pava 2010; Jastrzębski 2016; Moccetti 2022; Zeppenfeld K et al. ESC 2022 VA',
+        'Instabile: cardioversione elettrica sincronizzata. Stabile: cardioversione o procainamide/amiodarone. Mai verapamil (salvo TV fascicolare accertata).');
     } else {
-      F.add(CAT.RITMO, 'tcl', 'Tachicardia a QRS largo — meccanismo da definire', LIV.CRIT,
-        ['Nessun criterio di TV inserito. Se i criteri sono stati valutati e sono negativi, è possibile TSV con aberranza o pre-eccitazione.'].concat(det),
-        'ESC 2022 VA; ESC 2019 SVT',
-        'In caso di dubbio trattare come TV (ESC 2022). Nei portatori di cardiopatia strutturale la TV è la causa più probabile (≈ 80%).');
+      F.add(CAT.RITMO, 'tcl', T.titolo, LIV.CRIT, [head].concat(algTxt, ex, [d.ritmo && d.ritmo.ondaDelta ? 'Onda delta nota: considerare TRAV ANTIDROMICA o FA/flutter pre-eccitati (evitare bloccanti del nodo AV).' : 'DD: TSV con blocco di branca preesistente o funzionale (aberranza), TSV pre-eccitata (TRAV antidromica, tachicardia di Mahaim), ritmo stimolato, iperkaliemia, farmaci di classe IC.', safe]),
+        'ESC 2022 VA; ESC 2019 SVT; Brugada 1991; Vereckei 2008; Jastrzębski 2016; Moccetti 2022',
+        'In caso di dubbio trattare come TV (ESC 2022). Mai verapamil in una tachicardia a QRS largo di origine non accertata.');
     }
   }
 
@@ -617,8 +746,13 @@
         ['Alternanza di bradiaritmie sinusali e tachiaritmie atriali.'], 'ESC 2021 Pacing');
     }
 
+    // 1.9.0: aritmia sinusale ventricolofasica – nei BAV di II/III grado i cicli PP che contengono un QRS sono più brevi di quelli
+    // senza QRS (effetto della gittata sul nodo del seno via barocettori): fenomeno benigno, non un blocco seno-atriale
+    if (r.ventricolofasica) F.add(CAT.RITMO, 'aritmia-vf', 'Aritmia sinusale ventricolofasica', LIV.INFO,
+      ['Nei blocchi AV di II/III grado il ciclo PP che contiene un QRS è più breve (≥ 20–40 ms) del ciclo PP senza QRS.', 'Fenomeno fisiologico (riflesso barocettivo): non va interpretato come blocco seno-atriale o battiti atriali prematuri.'],
+      'Surawicz B et al. AHA/ACCF/HRS 2009 (parte II)');
     // AV
-    if (['fa', 'flutter', 'paced', 'tcl', 'tv', 'fv', 'tdp', 'tsv', 'mat'].includes(ctx.ritmo)) return;
+    if (['fa', 'flutter', 'paced', 'tcl', 'tv', 'fv', 'tdp', 'tsv', 'mat', 'flutter-v', 'giunz-tachi'].includes(ctx.ritmo)) return;
     const rap = r.rapportoPQRS || '';
     const prPat = r.prPattern || '';
 
@@ -2506,13 +2640,18 @@
     const c = d.contesto || {};
     const es = [];
     if (r.esv) es.push('sopraventricolari');
+    if (r.esg) es.push('giunzionali');
     if (r.ev) es.push('ventricolari');
     if (es.length) F.add(CAT.RITMO, 'extrasistoli', 'Complessi prematuri ' + es.join(' e '), LIV.MOD,
-      [r.bigeminismo ? 'Bigeminismo.' : '', r.coppie ? 'Coppie.' : '', r.evPolimorfi ? 'Extrasistoli ventricolari polimorfe.' : '', r.rsuT ? 'Fenomeno R su T.' : ''].filter(Boolean).concat(['Correggere K+/Mg2+.']),
+      [r.esg ? 'Giunzionali: QRS prematuro uguale a quello di base, senza P o con P retrograda (negativa in II, III, aVF) vicina al QRS (RP < 120 ms o PR < 120 ms).' : '', r.bigeminismo ? 'Bigeminismo.' : '', r.trigeminismo ? 'Trigeminismo.' : '', r.coppie ? 'Coppie.' : '', r.evPolimorfi ? 'Extrasistoli ventricolari polimorfe.' : '', r.rsuT ? 'Fenomeno R su T.' : ''].filter(Boolean).concat(['Correggere K+/Mg2+.']),
       'AHA/ACCF/HRS 2009; ESC 2022 VA');
     if (r.tvns) F.add(CAT.RITMO, 'tvns', 'Tachicardia ventricolare non sostenuta', LIV.ALTO,
       ['≥ 3 battiti ventricolari consecutivi a > 100/min, durata < 30 s.'], 'ESC 2022 VA', 'Ricercare cardiopatia strutturale, ischemia, disionie.');
     if (r.rsuT || r.evPolimorfi) F.list.find(f => f.id === 'extrasistoli') && (F.list.find(f => f.id === 'extrasistoli').livello = LIV.ALTO);
+    // 1.9.0: parasistolia – focus ectopico protetto (blocco d'entrata) che scarica a frequenza propria
+    if (r.parasistolia) F.add(CAT.RITMO, 'parasistolia', 'Parasistolia (' + (r.ev ? 'ventricolare' : 'ectopica') + ')', LIV.MOD,
+      ['Intervallo di accoppiamento VARIABILE (variazione > 80–100 ms) tra battito di base ed ectopico.', 'Intervalli tra ectopici multipli di un ciclo comune (± 5–10%); battiti di fusione frequenti.',
+        'Su 10 s di tracciato la diagnosi è raramente possibile: conferma con un tracciato lungo (striscia del ritmo, Holter).'], 'Surawicz B et al. AHA/ACCF/HRS 2009; Zeppenfeld K et al. ESC 2022 VA');
 
     if (c.postCCH) {
       F.add(CAT.CONTESTO, 'post-cch', 'Contesto post-cardiochirurgico', LIV.INFO, [
@@ -2535,6 +2674,109 @@
         fe <= 40 ? 'FEVS ≤ 40%: valutare indicazione a CRT/ICD se QRS largo (soprattutto BBSx ≥ 150 ms) secondo le linee guida su pacing e aritmie.' : '',
         'La stima AI della FE dall\'ECG non è riproducibile con regole.'].filter(Boolean), 'ESC 2026 Scompenso (Køber, Adamo et al., doi:10.1093/eurheartj/ehag100)');
     }
+  }
+
+  /* =====================================================================
+     10. MODULO «ARITMIE» (1.9.0, richiesta di Cimox del 27/12)
+     Classificazione automatica del ritmo con albero decisionale (frequenza → QRS → regolarità → attività atriale → relazione
+     P–QRS) e stato di ogni aritmia del catalogo (presente / probabile / possibile / esclusa / non valutabile) con i criteri
+     validati e le fonti. Usa i reperti già calcolati (analizzaRitmo, analizzaSAeAV, analizzaIV, valutaTCL…): non duplica le
+     regole, le spiega. Fonti generali: Surawicz B et al. AHA/ACCF/HRS 2009 (parti II–III); Brugada J et al. ESC 2019 SVT;
+     Van Gelder IC et al. ESC 2024 FA; Zeppenfeld K et al. ESC 2022 VA; Kusumoto FM et al. ACC/AHA/HRS 2018 bradicardia;
+     Glikson M et al. ESC 2021 pacing; Soar J et al. ERC 2025 ALS; Antzelevitch C et al. 2016/APHRS 2026 (Brugada).
+     ===================================================================== */
+  const ARIT_GRUPPI = ['Nodo del seno', 'Sopraventricolari', 'Giunzionali', 'Conduzione AV', 'Ventricolari', 'Tachicardia a QRS largo', 'Conduzione intraventricolare', 'Pre-eccitazione', 'Pacemaker', 'Varianti e altro'];
+  function aritmieModulo(d, m, F, ctx) {
+    const r = d.ritmo || {}, man = d.manual || {}, lc = d.lowConf || {};
+    const hr = m.fc, qrs = m.qrs, wide = qrs !== null && qrs >= 120;
+    const P = r.ondeP || '', rap = r.rapportoPQRS || '', reg = r.regolarita || m.regolaritaAuto || '';
+    const has = id => F.has(id), any = ids => ids.filter(has), tit = id => { const f = F.list.find(x => x.id === id); return f ? f.titolo : ''; };
+    const foto = !!d.fotoDaVerificare;
+    const pNote = 'onde P non riconosciute dalla lettura: indicale nella scheda Ritmo';
+    const nBatt = (r.rrList || []).length + 1;
+    const qrsOrg = hr !== null && hr <= 250 && (reg === 'regolare' || reg === 'irregolare' || !!ctx.ritmo);
+    const src = p => man[p] ? 'manuale' : lc[p] ? 'automatico, da verificare' : (p.split('.').reduce((o, k) => o && o[k], d) ? 'inserito/automatico' : '—');
+    const S = (stato, motivo) => ({ stato, motivo });
+    const pres = (ids, extra) => { const h = any(ids); return h.length ? S('presente', h.map(tit).join(' · ') + (extra ? ' – ' + extra : '')) : null; };
+    const tsvT = ctx.tsvTipo || null, T = ctx.tcl || null;
+    const narrowTachy = !wide && hr !== null && hr > 100;
+    const ev = !!r.ev, esv = !!r.esv;
+    const sinus = P === 'sinusali' || ctx.ritmo === 'sinusale';
+    const CAT_A = [
+      { n: 1, id: 'tachi-sin', g: 0, nome: 'Tachicardia sinusale', crit: ['FC > 100/min (ERC 2025; AHA/ACCF/HRS 2009).', 'Onde P sinusali: positive in I, II, aVF, negative in aVR; ogni P seguita da QRS con PR costante.', 'Inizio e fine graduali; > 150/min con P «sinusali»: escludere tachicardia atriale e flutter 2:1. Tachicardia sinusale inappropriata = diagnosi di esclusione (ESC 2019).'], ref: 'AHA/ACCF/HRS 2009; ESC 2019 SVT',
+        ev: () => pres(['tachi-sin']) || (hr !== null && hr <= 100 ? S('assente', 'FC ' + r0(hr) + '/min (≤ 100)') : hr !== null && P && !sinus ? S('assente', 'onde P non sinusali') : S('nv', pNote)) },
+      { n: 2, id: 'esa', g: 1, nome: 'Extrasistoli atriali (sopraventricolari)', crit: ['Battito prematuro con onda P di morfologia diversa dalla sinusale (spesso nascosta nella T precedente).', 'QRS in genere uguale al basale; può essere condotto con aberranza (QRS largo, di solito tipo BBDx) o bloccato (P prematura non seguita da QRS: causa frequente di pause).', 'Pausa di solito NON compensatoria (reset del nodo del seno). Bigeminismo / trigeminismo / coppie.'], ref: 'AHA/ACCF/HRS 2009; ESC 2019 SVT',
+        ev: () => esv ? S('presente', tit('extrasistoli') + (lc['ritmo.esv'] ? ' (dalla lettura automatica)' : '')) : (ctx.ritmo === 'fa' ? S('assente', 'in FA non si definiscono extrasistoli atriali') : !foto && sinus && nBatt < 6 ? S('assente', 'non indicate nella scheda Ritmo') : nBatt >= 6 && sinus ? S('assente', 'nessun battito prematuro sopraventricolare in ' + nBatt + ' battiti (10 s)') : S('nv', 'ritmo di base non definito')) },
+      { n: 3, id: 'aritmia-sin', g: 0, nome: 'Aritmia sinusale (respiratoria e ventricolofasica)', crit: ['Respiratoria: ritmo sinusale con variazione dei cicli PP > 120 ms (o > 10%), graduale e fasica con il respiro (accorcia in inspirazione); morfologia della P e PR costanti. Variante normale, soprattutto nei giovani.', 'Non respiratoria: variazione non legata al respiro (anziani, digitale, ipertono vagale).', 'Ventricolofasica: nei BAV di II/III grado il ciclo PP che contiene un QRS è più breve di quello senza QRS.'], ref: 'AHA/ACCF/HRS 2009 (parte II)',
+        ev: () => { const a = any(['aritmia-sin', 'aritmia-vf']); if (a.length) return S('presente', a.map(tit).join(' · ')); if (!sinus) return S('nv', 'richiede ritmo sinusale'); return m.ppVar !== null && m.ppVar !== undefined ? S('assente', 'variazione PP ' + r0(m.ppVar) + ' ms (≤ 120)') : m.rrVar !== null && m.rrVar !== undefined && m.rrVar <= 120 ? S('assente', 'variazione RR ' + r0(m.rrVar) + ' ms (≤ 120)') : S('nv', 'cicli PP non misurati'); } },
+      { n: 4, id: 'bsa', g: 0, nome: 'Blocchi seno-atriali di II e III grado', crit: ['II grado tipo I (Wenckebach SA): progressivo ACCORCIAMENTO dei PP, poi pausa < 2 × PP.', 'II grado tipo II: pausa = multiplo esatto (2×, 3×) del PP di base (± 10%).', 'III grado: assenza completa di P sinusali con ritmo di scappamento: all\'ECG di superficie NON è distinguibile dall\'arresto sinusale (pausa non multipla). Pause ≥ 3 s in veglia sono patologiche (ACC/AHA/HRS 2018).'], ref: 'AHA/ACCF/HRS 2009; ACC/AHA/HRS 2018; ESC 2021 pacing',
+        ev: () => pres(['bsa1', 'bsa2', 'arresto-sin']) || (sinus && reg === 'regolare' ? S('assente', 'ritmo sinusale regolare senza pause') : S('nv', 'richiede ritmo sinusale e misura delle pause (scheda Ritmo → Nodo del seno)')) },
+      { n: 5, id: 'tsv-gen', g: 1, nome: 'Tachiaritmia sopraventricolare', crit: ['Frequenza atriale e/o ventricolare > 100/min con meccanismo che coinvolge il fascio di His o strutture superiori (ESC 2019).', 'QRS stretto (< 120 ms) salvo aberranza, blocco di branca preesistente o pre-eccitazione.', 'Regolare: sinusale, TRNAV, TRAV, tachicardia atriale focale, flutter a conduzione fissa, tachicardia giunzionale. Irregolare: FA, flutter/TA a conduzione variabile, TA multifocale.'], ref: 'ESC 2019 SVT',
+        ev: () => { if (narrowTachy) { const h = any(['tachi-sin', 'ta', 'mat', 'fa', 'fa-rvr', 'flutter', 'flutter-rvr', 'flutter-11', 'tsv', 'giunz-tachi']); return S('presente', h.length ? h.map(tit).join(' · ') : 'tachicardia a QRS stretto, FC ' + r0(hr) + '/min'); } if (wide && hr > 100) return T && T.esito === 'TV' ? S('nv', 'tachicardia a QRS largo con criteri di TV: una TSV con aberranza/pre-eccitazione non è esclusa ma è meno probabile') : S('possibile', 'tachicardia a QRS largo: TSV con aberranza/pre-eccitazione possibile se i criteri di TV sono negativi'); return hr !== null ? S('assente', 'FC ' + r0(hr) + '/min (≤ 100)') : S('nv', 'FC non disponibile'); } },
+      { n: 6, id: 'flutter', g: 1, nome: 'Flutter atriale', crit: ['Attività atriale regolare ~240–340/min senza linea isoelettrica: onde F «a dente di sega».', 'Tipico (istmo-dipendente, antiorario): F negative in II, III, aVF e positive in V1; orario: F positive in inferiori, negative in V1. Atipico: morfologie diverse.', 'Conduzione AV 2:1 (FC ~150/min regolare: sospettarlo sempre), 3:1, 4:1 o variabile; 1:1 = emergenza.'], ref: 'ESC 2019 SVT; ESC 2024 FA',
+        ev: () => pres(['flutter', 'flutter-rvr', 'flutter-slow', 'flutter-11']) || ((any(['irr-nop']).length || ctx.ritmoNcIrr) && !wide ? S('possibile', 'ritmo irregolare senza P definite: flutter/tachicardia atriale a conduzione variabile nella diagnosi differenziale con la FA (cerca onde F in II, III, aVF, V1)') : narrowTachy && reg === 'regolare' && hr >= 140 && hr <= 160 && !sinus ? S('possibile', 'tachicardia regolare a ~150/min senza P sinusali: flutter 2:1 da escludere (cerca F in II, III, aVF, V1)') : sinus ? S('assente', 'onde P sinusali') : ctx.ritmo === 'fa' ? S('assente', 'ritmo fibrillatorio') : S('nv', pNote)) },
+      { n: 7, id: 'fa', g: 1, nome: 'Fibrillazione atriale', crit: ['RR irregolarmente irregolari (senza schema ripetitivo).', 'Assenza di onde P distinte; attività atriale fibrillatoria (onde f) o linea di base piatta.', 'Diagnosi clinica: tracciato a 12 derivazioni o striscia singola ≥ 30 s (ESC 2024). Con QRS larghi, irregolari e > 200/min: FA pre-eccitata.'], ref: 'Van Gelder IC et al. ESC 2024 FA',
+        ev: () => pres(['fa', 'fa-rvr', 'fa-slow', 'fa-wpw', 'fa-bav']) || (any(['irr-nop']).length || ctx.ritmoNcIrr ? S('possibile', 'ritmo irregolare senza P definite') : sinus && reg !== 'irregolare' ? S('assente', 'onde P sinusali e RR regolari') : sinus ? S('assente', 'onde P sinusali') : S('nv', pNote)) },
+      { n: 8, id: 'tpsv', g: 1, nome: 'Tachicardia parossistica sopraventricolare (TPSV)', crit: ['Tachicardia regolare a QRS stretto (di solito 150–250/min) a inizio e fine improvvisi.', 'P non visibili o retrograde (RP corto) – nel 90% TRNAV o TRAV ortodromica.', 'Manovre vagali/adenosina: interruzione (rientro che coinvolge il nodo AV) o smascheramento dell\'attività atriale (TA, flutter).'], ref: 'ESC 2019 SVT',
+        ev: () => pres(['tsv']) || (!narrowTachy ? S('assente', hr !== null && hr <= 100 ? 'FC ' + r0(hr) + '/min' : 'QRS largo: vedi tachicardia a QRS largo') : sinus ? S('assente', 'onde P sinusali condotte 1:1') : S('nv', pNote)) },
+      { n: 9, id: 'avrt', g: 1, nome: 'TRAV – rientro atrio-ventricolare (via accessoria)', crit: ['Ortodromica (≈ 95%): QRS stretto, P retrograda DOPO il QRS con RP ≥ 70 ms e RP < PR (RP corto); possibile alternanza del QRS, sottoslivellamento ST.', 'Antidromica: QRS largo, completamente pre-eccitato (diagnosi differenziale con la TV).', 'In ritmo sinusale: pre-eccitazione (PR corto + onda delta) o via accessoria nascosta (ECG basale normale).'], ref: 'ESC 2019 SVT',
+        ev: () => tsvT === 'avrt' ? S('probabile', 'TPSV con RP ≥ 70 ms e RP < PR') : (T && r.ondaDelta ? S('possibile', 'tachicardia a QRS largo con pre-eccitazione nota: TRAV antidromica possibile') : has('tsv') ? S('nv', 'misura l\'intervallo RP (calibro «RP») per distinguere TRNAV e TRAV') : S('assente', 'nessuna TPSV')) },
+      { n: 10, id: 'avnrt', g: 1, nome: 'TRNAV – rientro nodale', crit: ['Tipica (slow-fast, ~90%): P retrograda nascosta nel QRS o subito dopo: pseudo-r′ in V1, pseudo-S in II, III, aVF; RP < 70 ms.', 'Atipica (fast-slow): RP lungo (RP > PR), P negativa nelle inferiori (DD: tachicardia atriale, PJRT).', 'Frequenza 140–250/min; più frequente nelle donne giovani.'], ref: 'ESC 2019 SVT; Katritsis DG 2017',
+        ev: () => tsvT === 'avnrt' ? S('probabile', r.pseudoR ? 'pseudo-r′ V1 / pseudo-S inferiori' : (r.rp && n(r.rp) < 70) ? 'RP < 70 ms' : 'P non visibili nella TPSV') : tsvT === 'rp-lungo' ? S('possibile', 'RP lungo: TRNAV atipica nella diagnosi differenziale') : has('tsv') ? S('nv', 'indica le P retrograde o misura l\'RP') : S('assente', 'nessuna TPSV') },
+      { n: 11, id: 'giunz', g: 2, nome: 'Ritmo giunzionale (di scappamento)', crit: ['QRS stretto (uguale al basale) senza P precedenti, oppure con P retrograda (negativa in II, III, aVF) appena prima (PR < 120 ms), dentro o dopo il QRS.', 'Frequenza 40–60/min (scappamento); < 40/min bradicardia giunzionale.', 'Si manifesta quando il seno rallenta o in BAV completo con blocco sopra la giunzione.'], ref: 'AHA/ACCF/HRS 2009; ACC/AHA/HRS 2018',
+        ev: () => pres(['giunz', 'giunz-bradi']) || (sinus ? S('assente', 'onde P sinusali condotte') : wide ? S('assente', 'QRS largo') : S('nv', pNote)) },
+      { n: 12, id: 'giunz-tachi', g: 2, nome: 'Ritmo giunzionale accelerato e tachicardia giunzionale', crit: ['Ritmo giunzionale accelerato: QRS stretti, P assenti/retrograde/dissociate, FC 61–100/min.', 'Tachicardia giunzionale (ectopica, JET): FC > 100/min con dissociazione AV o conduzione VA variabile.', 'Cause: digitale, post-cardiochirurgia, miocardite, ischemia inferiore, catecolamine.'], ref: 'AHA/ACCF/HRS 2009; ESC 2019 SVT',
+        ev: () => pres(['giunz-acc', 'giunz-tachi']) || (sinus ? S('assente', 'onde P sinusali condotte') : S('nv', pNote)) },
+      { n: 13, id: 'esg', g: 2, nome: 'Extrasistoli giunzionali', crit: ['QRS prematuro uguale a quello di base (o con aberranza).', 'P assente, oppure retrograda negativa in II, III, aVF subito prima (PR < 120 ms) o dopo il QRS (RP < 120 ms).', 'Pausa di solito compensatoria se la P sinusale non viene resettata.'], ref: 'AHA/ACCF/HRS 2009',
+        ev: () => r.esg ? S('presente', 'extrasistoli giunzionali (inserite)') : esv ? S('possibile', 'battiti prematuri sopraventricolari: dalla foto non sempre distinguibili dalle extrasistoli atriali (cerca la P prima del QRS)') : (nBatt >= 6 || !foto) && sinus ? S('assente', 'nessun battito prematuro sopraventricolare') : S('nv', 'ritmo di base non definito') },
+      { n: 14, id: 'bav', g: 3, nome: 'Blocchi AV di I, II e III grado', crit: ['I grado: PR > 200 ms costante, ogni P condotta.', 'II grado Mobitz I (Wenckebach): PR che si allunga fino a una P non condotta; II grado Mobitz II: PR costante con P improvvisamente bloccata (sede infranodale); 2:1: non classificabile; avanzato: ≥ 2 P consecutive bloccate.', 'III grado: P e QRS indipendenti con frequenza atriale > ventricolare; scappamento giunzionale (QRS stretti, 40–60/min) o ventricolare (QRS larghi, < 40/min).'], ref: 'AHA/ACCF/HRS 2009; ACC/AHA/HRS 2018; ESC 2021 pacing',
+        ev: () => pres(['bav1', 'bav2-1', 'bav2-2', 'bav21', 'bav-avanzato', 'bav3']) || (sinus && (rap === '1:1' || rap === '') && m.pr !== null && m.pr <= 200 ? S('assente', 'P sinusali condotte 1:1, PR ' + r0(m.pr) + ' ms') : ctx.ritmo === 'fa' ? S('nv', 'in FA solo il BAV completo è riconoscibile (risposta regolare lenta)') : S('nv', 'richiede onde P e relazione P–QRS: le P non condotte non sono riconosciute dalla foto')) },
+      { n: 15, id: 'ev', g: 4, nome: 'Extrasistoli ventricolari', crit: ['Battito prematuro con QRS largo (≥ 120 ms) e morfologia diversa dal basale, non preceduto da P prematura.', 'ST-T opposto alla deflessione principale; pausa di solito compensatoria (RR pre + post = 2 RR).', 'Monomorfe/polimorfe, bigeminismo, trigeminismo, coppie, R su T; ≥ 3 consecutive > 100/min = TV non sostenuta.'], ref: 'AHA/ACCF/HRS 2009; ESC 2022 VA',
+        ev: () => ev ? S('presente', tit('extrasistoli') + (lc['ritmo.ev'] ? ' – ' + lc['ritmo.ev'] : '')) : !foto && nBatt < 6 && qrsOrg ? S('assente', 'non indicate nella scheda Ritmo') : nBatt >= 6 && qrsOrg && ctx.ritmo !== 'tv' ? S('assente', 'nessun battito prematuro a QRS diverso in ' + nBatt + ' battiti (10 s)') : S('nv', 'battiti non riconosciuti') },
+      { n: 16, id: 'tv', g: 4, nome: 'Tachicardia ventricolare', crit: ['≥ 3 battiti ventricolari consecutivi a > 100/min (non sostenuta < 30 s; sostenuta ≥ 30 s o con instabilità).', 'Monomorfa: QRS largo regolare; dissociazione AV, battiti di cattura/fusione, concordanza precordiale, asse nord-ovest sono specifici.', 'Diagnosi differenziale con la TSV con aberranza: algoritmi di Brugada, Vereckei, Basilea, VT score (sezione dedicata). In dubbio: trattare come TV.'], ref: 'Zeppenfeld K et al. ESC 2022 VA',
+        ev: () => has('tv') ? S('probabile', tit('tv')) : has('tvns') ? S('presente', tit('tvns')) : has('tcl-p') ? S('possibile', tit('tcl-p')) : has('tcl') ? S('possibile', 'tachicardia a QRS largo: vedi diagnosi differenziale') : !wide || (hr !== null && hr <= 100) ? S('assente', !wide ? 'QRS stretto' : 'FC ≤ 100/min') : S('nv', 'ritmo non definito') },
+      { n: 17, id: 'tdp', g: 4, nome: 'Torsione di punta', crit: ['TV polimorfa con QRS che ruotano attorno alla linea isoelettrica (ampiezza e asse che cambiano ogni 5–20 battiti), 160–250/min.', 'Insorge su QT lungo (QTc ≥ 500 ms o allungamento ≥ 60 ms), spesso con sequenza breve-lunga-breve.', 'Cause: farmaci, ipoK, ipoMg, bradicardia, LQTS congenito.'], ref: 'ESC 2022 VA; AHA/ACCF/HRS 2009',
+        ev: () => pres(['tdp']) || (qrsOrg && !(wide && hr > 150 && reg === 'irregolare') ? S('assente', 'QRS organizzati e monomorfi') : S('nv', 'valuta la morfologia battito per battito')) },
+      { n: 18, id: 'fv', g: 4, nome: 'Fibrillazione ventricolare', crit: ['Attività elettrica caotica e irregolare, senza QRS, ST e T riconoscibili (frequenza > 300/min, ampiezza variabile: a onde ampie o fini).', 'Ritmo defibrillabile da arresto cardiaco (ERC 2025).'], ref: 'ERC 2025 ALS; ESC 2022 VA',
+        ev: () => pres(['fv']) || (qrsOrg ? S('assente', 'QRS riconoscibili' + (hr !== null ? ', FC ' + r0(hr) + '/min' : '')) : S('nv', 'nessun QRS riconosciuto')) },
+      { n: 19, id: 'flutter-v', g: 4, nome: 'Flutter ventricolare', crit: ['Oscillazioni regolari, ampie e sinusoidali a 250–350/min senza distinzione tra QRS, ST e T.', 'Evolve rapidamente in FV; trattamento come arresto cardiaco.'], ref: 'ERC 2025 ALS; ESC 2022 VA',
+        ev: () => pres(['flutter-v']) || (qrsOrg ? S('assente', 'QRS e onde T distinguibili') : S('nv', 'nessun QRS riconosciuto')) },
+      { n: 20, id: 'tv-idio', g: 5, nome: 'TV fascicolare e TV idiopatiche', crit: ['Fascicolare sinistra (verapamil-sensibile): morfologia BBDx con deviazione assiale sinistra (fascicolo posteriore, ~90%) o destra (anteriore), QRS relativamente stretto (120–145 ms), intervallo RS 60–80 ms, cuore strutturalmente normale.', 'Tratto di efflusso (adenosina-sensibile): BBS con asse inferiore; transizione ≥ V3 (RVOT) o ≤ V2 (LVOT/cuspidi).', 'Diagnosi di esclusione della cardiopatia strutturale (eco/RM): DD con TSV con BBDx + emiblocco e con la cardiomiopatia aritmogena.'], ref: 'Zeppenfeld K et al. ESC 2022 VA; Cronin EM et al. HRS/EHRA 2019',
+        ev: () => T && T.sotto ? S('possibile', T.sotto.titolo) : T ? S('nv', 'morfologia non tipica di TV idiopatica') : S('assente', 'nessuna tachicardia a QRS largo') },
+      { n: 21, id: 'brugada', g: 9, nome: 'Sindrome / pattern di Brugada', crit: ['Tipo 1 (diagnostico): STE ≥ 2 mm a tenda (coved) con T negativa in ≥ 1 derivazione tra V1–V2 (anche in 2°–3° spazio intercostale), spontaneo o indotto da febbre/farmaci.', 'Tipo 2 (saddleback): STE ≥ 0,5 mm (≥ 2 mm al punto J) a sella con T positiva in V2: NON diagnostico (test con bloccante dei canali del Na).', 'Shanghai score ≥ 3,5 = probabile/definita (tipo 1 spontaneo 3,5 punti); DD: BBDx, ripolarizzazione precoce, pectus excavatum, iperK, farmaci.'], ref: 'Antzelevitch C et al. 2016 (Shanghai); Zeppenfeld K et al. ESC 2022 VA; Nademanee K et al. APHRS 2026',
+        ev: () => pres(['brugada1', 'brugada2']) || S('assente', 'nessun pattern di tipo 1 o 2 in V1–V2') },
+      { n: 22, id: 'bb', g: 6, nome: 'Blocchi di branca destro e sinistro (completi e incompleti)', crit: ['BBDx completo: QRS ≥ 120 ms, rsR′/rSR′ in V1–V2 (R′ più larga), S larga in I e V6 (> 40 ms o > R), R-peak time in V1 > 50 ms. Incompleto: stessa morfologia con QRS 110–119 ms.', 'BBS completo (AHA 2009): QRS ≥ 120 ms, R larghe e incise/monofasiche in I, aVL, V5–V6 (RS ammesso in V5–V6), nessuna q in I, V5, V6, R-peak time > 60 ms in V5–V6, ST-T discordante. Incompleto: 110–119 ms. Strauss: ≥ 140 ms (uomo)/130 (donna) + notch medio-QRS (solo informativo).', 'Ritardo aspecifico (IVCD): QRS > 110 ms senza criteri di blocco di branca.'], ref: 'Surawicz B et al. AHA/ACCF/HRS 2009 (parte III); Strauss DG 2011',
+        ev: () => pres(['bbdx', 'bbdx-inc', 'bbsx', 'bbsx-inc', 'ivcd', 'bifasc', 'bb-alternante']) || (qrs !== null && qrs < 110 ? S('assente', 'QRS ' + r0(qrs) + ' ms (< 110)') : S('nv', 'QRS ' + (qrs !== null ? r0(qrs) + ' ms' : 'non misurato') + ': morfologia da verificare')) },
+      { n: 23, id: 'varianti', g: 9, nome: 'Varianti normali del ritmo e della conduzione', crit: ['Aritmia sinusale respiratoria; bradicardia sinusale nel sonno e negli atleti (fino a 30–40/min); pacemaker atriale migrante/ritmo atriale basso a frequenza normale.', 'BAV di I grado e Mobitz I notturni o negli atleti (ipertono vagale); ritardo destro minore (rSr′ in V1 con QRS < 110 ms); ripolarizzazione precoce.', 'Criteri internazionali dell\'ECG dell\'atleta (Sharma/Drezner 2017): reperti normali che non richiedono approfondimenti.'], ref: 'Sharma S, Drezner JA et al. 2017; AHA/ACCF/HRS 2009',
+        ev: () => { const v = any(['aritmia-sin', 'aritmia-vf', 'wap', 'ectopico', 'bav1', 'bav2-1', 'rp', 'bbdx-inc', 'pr-corto']); return v.length ? S('presente', v.map(tit).join(' · ') + ' – da interpretare nel contesto clinico') : S('assente', 'nessuna variante del ritmo/conduzione riconosciuta'); } },
+      { n: 24, id: 'emiblocchi', g: 6, nome: 'Emiblocchi anteriore e posteriore sinistro', crit: ['Anteriore (EAS): asse −45°/−90°, qR in aVL con R-peak time aVL ≥ 45 ms, rS in II, III, aVF, QRS < 120 ms (escludere IM inferiore, che dà QS/Qr inferiori).', 'Posteriore (EPS): asse +90°/+180°, rS in I e aVL, qR in III e aVF, QRS < 120 ms; diagnosi di esclusione (IVD, IM laterale, costituzione longilinea).', 'Bifascicolare: BBDx + EAS o EPS.'], ref: 'Surawicz B et al. AHA/ACCF/HRS 2009 (parte III)',
+        ev: () => pres(['eas', 'eps', 'bifasc', 'bifasc-bav1']) || (m.asse !== null && m.asse !== undefined && m.asse > -45 && m.asse < 90 ? S('assente', 'asse ' + r0(m.asse) + '°') : S('nv', m.asse !== null && m.asse !== undefined ? 'asse ' + r0(m.asse) + '°: verifica la morfologia (IM inferiore? IVD?)' : 'asse non calcolato')) },
+      { n: 25, id: 'paced', g: 8, nome: 'Ritmo da pacemaker', crit: ['Spike di stimolazione seguiti da P (atriale) o QRS largo (ventricolare: VD → morfologia tipo BBS con asse sinistro; BiV → spesso R in V1).', 'Funzione: cattura (ogni spike seguito da depolarizzazione), sensing (nessuno spike durante l\'attività spontanea).', 'Ischemia con ritmo stimolato da VD: criteri di Sgarbossa / Smith modificati.'], ref: 'Glikson M et al. ESC 2021 pacing',
+        ev: () => pres(['paced', 'paced-a', 'pm-cattura', 'pm-sensing']) || S('assente', 'nessuno spike di stimolazione riconosciuto') },
+      { n: 26, id: 'wpw', g: 7, nome: 'Wolff-Parkinson-White', crit: ['PR < 120 ms, onda delta (impastamento iniziale del QRS), QRS ≥ 110–120 ms, ST-T secondario.', 'Pattern WPW se asintomatico; sindrome WPW con tachiaritmie (TRAV, FA pre-eccitata).', 'Le onde delta negative simulano onde Q (pseudo-infarto); localizzazione della via (algoritmi di Arruda/Milstein).'], ref: 'ESC 2019 SVT',
+        ev: () => pres(['wpw', 'fa-wpw']) || (m.pr !== null && m.pr >= 120 ? S('assente', 'PR ' + r0(m.pr) + ' ms (≥ 120)') : m.pr !== null ? S('possibile', 'PR corto: verifica l\'onda delta') : S('nv', 'PR non misurato')) },
+      { n: 27, id: 'preecc', g: 7, nome: 'Altre forme di pre-eccitazione e TSV pre-eccitate', crit: ['FA pre-eccitata: QRS larghi, variabili, irregolari, > 200/min (RR pre-eccitato più breve ≤ 250 ms = alto rischio): evitare i bloccanti del nodo AV.', 'TRAV antidromica e tachicardia di Mahaim (via atrio-fascicolare: tachicardia con morfologia BBS e asse sinistro, pre-eccitazione minima o assente in ritmo sinusale).', 'PR corto senza onda delta (conduzione nodale accelerata, ex «LGL»): non è una sindrome riconosciuta come entità distinta.'], ref: 'ESC 2019 SVT',
+        ev: () => pres(['fa-wpw', 'pr-corto']) || (T && r.ondaDelta ? S('possibile', 'tachicardia a QRS largo con pre-eccitazione nota') : S('assente', 'nessuna pre-eccitazione riconosciuta')) },
+      { n: 28, id: 'parasistolia', g: 4, nome: 'Parasistolia', crit: ['Battiti ectopici con accoppiamento VARIABILE (> 80–100 ms) rispetto al battito precedente.', 'Intervalli interectopici multipli di un ciclo comune (± 5–10%); battiti di fusione.', 'Diagnosi su tracciati lunghi (striscia del ritmo, Holter): raramente possibile su 10 s.'], ref: 'AHA/ACCF/HRS 2009',
+        ev: () => pres(['parasistolia']) || (ev || esv ? S('nv', 'extrasistoli presenti: per la parasistolia servono ≥ 3 ectopici e un tracciato lungo') : S('assente', 'nessun battito ectopico')) },
+      { n: 29, id: 'altro', g: 9, nome: 'Altre aritmie', crit: ['Ritmo idioventricolare (< 40/min) e idioventricolare accelerato (RIVA, 40–100/120/min, tipico della riperfusione).', 'Tachicardia atriale focale e multifocale (≥ 3 morfologie di P, > 100/min), pacemaker atriale migrante, ritmo atriale ectopico, dissociazione AV isoritmica.', 'Malattia del nodo del seno (bradi-tachi), FA con risposta regolare lenta (BAV completo/digitale), flutter con conduzione 1:1.'], ref: 'AHA/ACCF/HRS 2009; ESC 2019 SVT; ESC 2021 pacing',
+        ev: () => pres(['riva', 'idiov', 'ta', 'mat', 'wap', 'ectopico', 'dissociazione', 'mns', 'fa-bav', 'flutter-11', 'qrs-largo']) || S('assente', 'nessuna') }
+    ];
+    const catalogo = CAT_A.map(e => { let v; try { v = e.ev(); } catch (er) { v = { stato: 'nv', motivo: 'non valutabile' }; } return { n: e.n, id: e.id, gruppo: ARIT_GRUPPI[e.g], nome: e.nome, stato: v.stato, motivo: v.motivo, criteri: e.crit, ref: e.ref }; });
+    // albero decisionale
+    const Pl = { sinusali: 'onde P sinusali', ectopiche: 'onde P ectopiche (non sinusali)', multiformi: 'onde P multiformi (≥ 3 morfologie)', retrograde: 'onde P retrograde', assenti: 'onde P assenti / non visibili', fibrillazione: 'onde f (fibrillazione)', flutter: 'onde F (flutter)' };
+    const Rl = { '1:1': '1:1 (ogni P condotta)', piu_p: 'più P che QRS (P bloccate)', dissociazione: 'P e QRS indipendenti (dissociazione)' };
+    const albero = [
+      { passo: 'Frequenza ventricolare', valore: hr !== null ? r0(hr) + '/min – ' + (hr < 60 ? 'bradicardia (< 60)' : hr > 100 ? 'tachicardia (> 100)' : 'normale (60–100)') : 'non disponibile', src: src('ritmo.fc'), nota: 'ERC 2025: tachicardia > 100/min, bradicardia < 60/min (clinicamente rilevante < 50/min, ACC/AHA/HRS 2018).' },
+      { passo: 'Durata del QRS', valore: qrs !== null ? r0(qrs) + ' ms – ' + (wide ? 'largo (≥ 120)' : qrs >= 110 ? 'ai limiti (110–119)' : 'stretto (< 120)') : 'non misurato', src: src('intervalli.qrs'), nota: 'QRS largo in tachicardia → TV fino a prova contraria (ESC 2022).' },
+      { passo: 'Regolarità RR', valore: reg ? reg.replace('_', ' ') + (m.rrVar !== null && m.rrVar !== undefined ? ' (variazione RR ' + r0(m.rrVar) + ' ms)' : '') : 'non definita', src: src('ritmo.regolarita'), nota: 'Irregolarmente irregolare senza P: FA; regolarmente irregolare: extrasistoli, Wenckebach, conduzione variabile.' },
+      { passo: 'Attività atriale', valore: Pl[P] || 'non definita (' + pNote + ')', src: src('ritmo.ondeP'), nota: 'Sinusale: P + in I, II, aVF e − in aVR. Frequenza atriale: ' + (m.fcAtriale ? r0(m.fcAtriale) + '/min' : 'non misurata') + '.' },
+      { passo: 'Relazione P–QRS', valore: (Rl[rap] || (P === 'sinusali' || P === 'ectopiche' ? '1:1' : '—')) + (m.pr !== null && (P === 'sinusali' || P === 'ectopiche') ? ', PR ' + r0(m.pr) + ' ms' : '') + (r.rp ? ', RP ' + r0(n(r.rp)) + ' ms' : ''), src: src('ritmo.rapportoPQRS'), nota: 'PR > 200 ms: BAV I; P bloccate: BAV II; P indipendenti con atri più veloci: BAV III; ventricoli più veloci: dissociazione (TV, RIVA, JET).' }
+    ];
+    const ritF = F.list.find(f => f.cat === CAT.RITMO && ['extrasistoli', 'tvns', 'fa-150', 'flutter-11', 'aritmia-sin', 'aritmia-vf', 'parasistolia'].indexOf(f.id) < 0);
+    const presenti = catalogo.filter(c => c.stato === 'presente' || c.stato === 'probabile');
+    return { principale: ritF ? ritF.titolo : (ctx.ritmo ? ctx.ritmo : 'Ritmo da definire'), livello: ritF ? ritF.livello : null, albero, catalogo, presenti: presenti.map(c => c.nome), gruppi: ARIT_GRUPPI, tcl: ctx.tcl || ctx.tclInfo || null, foto,
+      nota: foto ? 'Lettura automatica dalla foto: frequenza, regolarità, QRS, onde P prima del QRS, extrasistoli e criteri della tachicardia a QRS largo sono misurati; le onde P non condotte, dissociate o retrograde e le onde F/f vanno confermate sul tracciato (scheda Ritmo).' : '' };
   }
 
   /* =====================================================================
@@ -2580,6 +2822,16 @@
     stTAspecifiche(d, m, F, ctx); // 1.7.5: alterazioni aspecifiche di ST-T (caso 27), dopo tutte le cause specifiche
     analizzaAsseT(d, m, F, ctx); // 1.7.6: asse della T e angolo QRS-T frontale
     const OT = ondaT(d, m, F, ctx); // 1.8.3: modulo «Onda T» (classificazione automatica con spiegazione)
+    // 1.9.0 (modulo «Aritmie»): durante una tachicardia a QRS largo (TV probabile o meccanismo da definire) ST, onde Q, blocchi
+    // di branca, ipertrofia e QT descrivono la tachicardia stessa e non sono interpretabili: si tolgono dal referto e si rimanda
+    // alla rivalutazione in ritmo sinusale (TV sintetica: «STEMI», «BBDx», «Q patologiche» falsi accanto alla TV)
+    if (ctx.tcl) {
+      const via = F.list.filter(f => [CAT.OMI, CAT.COND, CAT.CAMERE, CAT.QT].indexOf(f.cat) >= 0 || (f.cat === CAT.RIPOL && f.id !== 'onda-t'));
+      if (via.length) { F.list = F.list.filter(f => via.indexOf(f) < 0);
+        F.add(CAT.QUALITA, 'tcl-nv', 'ST, onde Q, blocchi di branca, ipertrofia e QT non valutabili durante la tachicardia a QRS largo', LIV.INFO,
+          ['Durante la tachicardia la morfologia del QRS e dello ST-T è quella del ritmo ectopico/aberrante: ' + via.length + ' reperti automatici non mostrati (' + via.slice(0, 6).map(f => f.titolo.replace(/ – .*/, '')).join('; ') + (via.length > 6 ? '…' : '') + ').', 'Ripeti l\'ECG in ritmo sinusale per ischemia, conduzione e ipertrofia.'], 'Zeppenfeld K et al. ESC 2022 VA'); }
+    }
+    const AR = aritmieModulo(d, m, F, ctx); // 1.9.0: modulo «Aritmie» (albero decisionale + catalogo con criteri)
     if (ctx.nST !== undefined && ctx.nST > 0 && ctx.nST < 12) F.add(CAT.QUALITA, 'st-incompleto', 'Analisi ST su ' + ctx.nST + '/12 derivazioni', LIV.INFO, ['Derivazioni senza ST affidabile: ' + LEADS.filter(l => st(d, l) === null).join(', ') + '. Un OMI limitato a queste derivazioni NON è escluso: misura lo ST con lo strumento «ST» o con il calibro.']);
 
     F.list.sort((a, b) => ORDINE_LIV[a.livello] - ORDINE_LIV[b.livello]);
@@ -2662,6 +2914,7 @@
         arteria
       },
       ondaT: OT,
+      aritmie: AR,
       ctx
     };
   }
@@ -2678,6 +2931,8 @@
       ['Tachicardia sopraventricolare (TRNAV / TRAV / RP lungo)', 'alto'], ['Tachicardia atriale focale', 'alto'], ['Ritmo atriale ectopico', 'moderato'],
       ['Tachicardia atriale multifocale', 'alto'], ['Pacemaker atriale migrante', 'moderato'],
       ['Ritmo giunzionale (sospetto)', 'alto'], ['Bradicardia giunzionale (sospetta)', 'critico'], ['Ritmo giunzionale accelerato (sospetto)', 'alto'],
+      ['Tachicardia giunzionale (JET) – 1.9.0', 'alto'], ['TRNAV / TRAV ortodromica / RP lungo (RP, pseudo-r′) – 1.9.0', 'alto'], ['Flutter ventricolare – 1.9.0', 'critico'], ['Aritmia sinusale ventricolofasica – 1.9.0', 'info'], ['Extrasistoli giunzionali, trigeminismo – 1.9.0', 'moderato'], ['Parasistolia – 1.9.0', 'moderato'],
+      ['Tachicardia a QRS largo: Brugada, Vereckei, Pava, Basilea, VT score, Wellens (criteri automatici) e morfologie di TV fascicolare / tratto di efflusso – 1.9.0', 'critico'],
       ['Ritmo a QRS largo', 'critico'], ['Ritmo idioventricolare', 'critico'], ['RIVA', 'alto'],
       ['Tachicardia ventricolare (Brugada, Vereckei, Basilea, Pava)', 'critico'], ['TV polimorfa / torsione di punta', 'critico'], ['Fibrillazione ventricolare', 'critico'],
       ['Complessi prematuri sopraventricolari / ventricolari', 'moderato'], ['TV non sostenuta', 'alto']
@@ -2716,7 +2971,7 @@
       ['FEVS da eco (HFrEF < 50% / HFpEF ≥ 50%, ESC 2026)', 'info'], ['Contesto post-cardiochirurgico', 'info']]]
   ];
 
-  const API = { META, LEADS, CAT, LIV, CONTIG, analizza, misure, CATALOGO, sogliaSTE };
+  const API = { META, LEADS, CAT, LIV, CONTIG, analizza, misure, CATALOGO, sogliaSTE, ARIT_GRUPPI };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.ECGCriteria = API;
 })(typeof window !== 'undefined' ? window : this);

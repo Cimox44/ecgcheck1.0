@@ -187,6 +187,41 @@
         ]) + '<p class="hint">Il pattern di Brugada tipo 1 (coved ≥ 2 mm seguito da T negativa in V1–V2, anche nel II–III spazio intercostale) spontaneo è diagnostico; il tipo 2 (saddle-back) non lo è. Le fenocopie (febbre, iperkaliemia, farmaci) vanno escluse.</p>'
     },
     {
+      id: 'aritmie', titolo: 'Aritmie: modulo di diagnosi automatica (albero decisionale, catalogo, criteri) e tachicardia a QRS largo (TV vs TSV)', data: '12/2026',
+      fonte: 'Surawicz B et al. AHA/ACCF/HRS 2009 parti II–III; Brugada J et al. ESC 2019 SVT (Eur Heart J 2020;41:655); Van Gelder IC et al. ESC 2024 FA; Zeppenfeld K et al. ESC 2022 VA (Eur Heart J 2022;43:3997); Kusumoto FM et al. ACC/AHA/HRS 2018 bradicardia; Glikson M et al. ESC 2021 pacing; Soar J et al. ERC 2025 ALS; Brugada P et al. Circulation 1991;83:1649; Vereckei A et al. Heart Rhythm 2008;5:89; Pava LF et al. Heart Rhythm 2010;7:922; Jastrzębski M et al. Europace 2016;18:578; Moccetti F et al. JACC Clin Electrophysiol 2022;8:831; Antzelevitch C et al. Europace 2017;19:665 (Shanghai); Nademanee K et al. J Arrhythm 2026;42:e70284 (APHRS, sindromi dell\'onda J)',
+      html: '<p><b>MODULO «ARITMIE» (1.9.0)</b>: nella schermata iniziale, nel referto e nella pagina dedicata (menu ☰ → «Aritmie») il ritmo è classificato con un albero decisionale e ogni aritmia del catalogo ha uno stato (presente / probabile / possibile / esclusa / non valutabile) con i criteri e le fonti. La lettura automatica misura frequenza, regolarità, QRS, onde P prima del QRS, PR, extrasistoli, spike di stimolazione e i criteri della tachicardia a QRS largo; le onde P non condotte, dissociate o retrograde e le onde F/f vanno confermate sul tracciato (scheda Ritmo).</p>' +
+        T(['Passo', 'Domanda', 'Conseguenza'], [
+          ['1. Frequenza', '< 60, 60–100, > 100/min (ERC 2025)', 'bradiaritmie vs tachiaritmie'],
+          ['2. QRS', '< 120 ms stretto, ≥ 120 ms largo', 'QRS largo in tachicardia = TV fino a prova contraria'],
+          ['3. Regolarità', 'RR regolari, irregolarmente irregolari, regolarmente irregolari', 'FA; extrasistoli/Wenckebach/conduzione variabile'],
+          ['4. Attività atriale', 'P sinusali, ectopiche, multiformi, retrograde, assenti, F, f', 'sede del pacemaker atriale'],
+          ['5. Relazione P–QRS', '1:1, P bloccate, dissociazione, RP vs PR', 'BAV, dissociazione, TRNAV/TRAV/RP lungo']
+        ]) +
+        T(['Tachicardia a QRS stretto', 'Criteri chiave'], [
+          ['Tachicardia sinusale', 'P sinusali 1:1, > 100/min, inizio/fine graduali'],
+          ['TRNAV tipica', 'P nascoste o pseudo-r′ V1 / pseudo-S inferiori, RP < 70 ms'],
+          ['TRAV ortodromica', 'P retrograda con RP ≥ 70 ms e RP < PR; alternanza del QRS'],
+          ['Tachicardia atriale / TRNAV atipica / PJRT', 'RP > PR (RP lungo)'],
+          ['Flutter atriale', 'onde F 240–340/min, 2:1 a ~150/min'],
+          ['Fibrillazione atriale', 'RR irregolarmente irregolari, nessuna P'],
+          ['TA multifocale', '≥ 3 morfologie di P, PR variabile, > 100/min'],
+          ['Tachicardia giunzionale (JET)', 'QRS stretti > 100/min con dissociazione AV']
+        ]) +
+        T(['Algoritmo (TV vs TSV)', 'Criteri (il primo positivo = TV)', 'Accuratezza'], [
+          ['Brugada 1991', '1 assenza di RS in V1–V6 · 2 inizio R → nadir S > 100 ms · 3 dissociazione AV · 4 criteri morfologici in V1–V2 E V6', 'sens 98,7%, spec 96,5% (originale); ~75–85% nelle validazioni'],
+          ['Vereckei aVR 2008', '1 R iniziale in aVR · 2 r o q iniziale > 40 ms · 3 incisura sulla discesa di un QRS negativo · 4 vi/vt ≤ 1', 'accuratezza 91,5% (originale)'],
+          ['Pava 2010', 'R-wave peak time (primo cambio di polarità) in II ≥ 50 ms', 'sens 93%, spec 99% (originale)'],
+          ['Basilea 2022', '≥ 2 su 3: clinica ad alto rischio (IMA, scompenso, ICD/CRT), tempo al primo picco > 40 ms in II e in aVR', 'sens 93%, spec 90% (validazione)'],
+          ['VT score 2016', 'R iniziale V1, r > 40 ms V1/V2, S incisa V1, R iniziale aVR, RWPT II ≥ 50 ms, assenza di RS V1–V6 (1 punto ciascuno), dissociazione AV (2 punti)', '≥ 3 spec 99,6%; ≥ 4 spec 100%'],
+          ['Wellens / altri', 'QRS > 140 ms (tipo BBDx) o > 160 ms (tipo BBS), asse −90°/±180°, concordanza precordiale, battiti di cattura/fusione', 'specifici, poco sensibili']
+        ]) +
+        T(['Criteri morfologici di Brugada (passo 4)', 'V1–V2', 'V6'], [
+          ['Tipo BBDx (V1 positivo)', 'R monofasica, qR, R > R′ (orecchio sinistro più alto)', 'R/S < 1, QS'],
+          ['Tipo BBS (V1 negativo)', 'r > 30 ms, inizio QRS → nadir S > 60 ms, S incisa', 'qR o QS']
+        ]) +
+        '<p class="hint"><b>Misure automatiche</b> (dalla foto, errore ± 10–20 ms): intervallo RS, tempo al primo picco (II, aVR), vi/vt in aVR, durata della r/q iniziale, incisura discendente della S, polarità iniziale, concordanza, asse. Un criterio spuntato o tolto a mano nella scheda Ritmo prevale. <b>TV idiopatiche</b>: fascicolare (BBDx + deviazione assiale, QRS 120–145 ms, RS 60–80 ms) e del tratto di efflusso (BBS + asse inferiore) sono proposte come morfologia compatibile, da confermare con l\'esclusione di cardiopatia strutturale. In caso di dubbio trattare come TV (ESC 2022); mai verapamil in una tachicardia a QRS largo di origine non accertata.</p>'
+    },
+    {
       id: 'bav', titolo: 'Blocchi atrioventricolari', data: '11/2026',
       fonte: 'Kusumoto FM et al. 2018 ACC/AHA/HRS bradicardia (Circulation 2019;140:e382); Glikson M et al. 2021 ESC Pacing e CRT (Eur Heart J 2021;42:3427)',
       html: T(['Tipo', 'Criteri ECG', 'Sede / gestione'], [

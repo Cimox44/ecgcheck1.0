@@ -421,3 +421,20 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .t-per tr.tc-sec td:last-child, .t-per tr.tc-var td:last-child { color: var(--muted); }
 .t-per tr.tc-nd td { opacity: .6; }
 #ondaTBox .actions, #ondaTCard .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 1.9.0 – modulo «Aritmie» */
+.ar-kv { font-size: 13.5px; margin-top: 6px; }
+.ar-st { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 10px; background: var(--field); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.ar-st.ar-presente, .ar-st.ar-probabile { background: var(--alto); color: #fff; border-color: transparent; }
+.ar-st.ar-possibile { background: var(--mod); color: #1b1b1b; border-color: transparent; }
+.ar-st.ar-assente { background: var(--norm); color: #fff; border-color: transparent; }
+.ar-tcl { padding: 8px 10px; border-radius: 10px; margin: 6px 0; border: 1px solid var(--line); }
+.ar-tcl.ar-TV { background: rgba(220, 38, 38, .12); border-color: var(--crit); }
+.ar-tcl.ar-TSV { background: rgba(234, 179, 8, .12); border-color: var(--mod); }
+.ar-alg td { vertical-align: top; font-size: 12.5px; }
+.ar-e { font-weight: 700; text-align: center; white-space: nowrap; }
+.ar-e.ar-TV { color: var(--crit); } .ar-e.ar-TSV { color: var(--norm); } .ar-e.ar-nv { color: var(--muted); }
+.ar-c { font-size: 12.5px; margin: 2px 0; } .ar-c small { color: var(--muted); }
+.ar-c.si { color: var(--crit); } .ar-c.no { color: var(--ink); opacity: .85; } .ar-c.nd { color: var(--muted); }
+.ar-tree li { margin-bottom: 6px; }
+.ar-it { border-top: 1px solid var(--line); padding: 6px 0; } .ar-it summary { cursor: pointer; list-style: none; } .ar-it summary small { color: var(--muted); }

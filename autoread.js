@@ -370,13 +370,18 @@
            contigue inferiori o laterali (I, aVL, V4–V6, II, III, aVF; esclude V1–V3), QRS < 120 ms;
          • ST concavo / convesso: forma prevalente nelle derivazioni con ST ≥ 0,8 mm (≥ 2 derivazioni concordi);
          • segno di Spodick: TP discendente ≥ 0,8 mm (≤ 3 mm) in ≥ 3 derivazioni tra I, II, aVF, V2–V6 */
-      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick; delete data.autoT;
+      delete data.autoJW; delete data.autoER; delete data.autoSTShape; delete data.autoSpodick; delete data.autoT; delete data.autoQRS;
       if (!unrel) {
         const LL = A.leads || {};
         // 1.8.3 – modulo «Onda T»: morfologia della T per derivazione (simmetria, area, base, bifasicità, ampiezza del QRS)
         const aT = {};
         LEADS.forEach(k => { const l = LL[k]; if (!l || l.unrel || l.tSym == null) return; aT[k] = { sym: l.tSym, area: l.tArea, w50: l.tW50, up: l.tUp, down: l.tDown, qpp: l.qPP, bif: l.tBif || null }; });
         if (Object.keys(aT).length) data.autoT = aT;
+        // 1.9.0 – modulo «Aritmie»: criteri della tachicardia a QRS largo per derivazione (intervallo RS, primo picco, vi/vt,
+        // deflessione iniziale, incisura discendente, picco della R) → criteria.js tclAuto()
+        const aQ = {};
+        LEADS.forEach(k => { const l = LL[k]; if (!l || l.unrel) return; aQ[k] = { rs: l.rsI != null ? l.rsI : null, ttfp: l.ttfp != null ? l.ttfp : null, vi: l.vi != null ? l.vi : null, vt: l.vt != null ? l.vt : null, iPol: l.iPol || 0, iDur: l.iDur != null ? l.iDur : null, iAmp: l.iAmp != null ? l.iAmp : null, nDesc: !!l.nDesc, rpt: l.rpt != null ? l.rpt : null }; });
+        if (Object.keys(aQ).length) data.autoQRS = aQ;
         const qG = (A.glob || {}).qrs;
         const jw = k => LL[k] && !LL[k].unrel && LL[k].jw >= 1 && stEsclusi.indexOf(k) < 0;
         const CTG = [['I', 'aVL'], ['II', 'III'], ['II', 'aVF'], ['III', 'aVF'], ['V4', 'V5'], ['V5', 'V6'], ['I', 'V6'], ['V6', 'II']];

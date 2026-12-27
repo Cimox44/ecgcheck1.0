@@ -1,4 +1,4 @@
-# ECGcheck 1.8.5 — Analisi ECG assistita (PWA)
+# ECGcheck 1.9.0 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,22 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.9.0 (27/12/2026)
+
+Richiesta di Cimox: **modulo «Aritmie»** con diagnosi automatica, albero decisionale e criteri validati, e **diagnosi differenziale automatica della tachicardia a QRS largo**.
+
+| Area | Contenuto |
+|---|---|
+| Albero decisionale | Frequenza (ERC 2025) → QRS → regolarità RR → attività atriale → relazione P–QRS, con la fonte di ogni valore (automatico / manuale) |
+| Catalogo (29 voci) | Stato presente / probabile / possibile / esclusa / non valutabile con motivo, criteri e fonti: ritmi sinusali, extrasistoli atriali/giunzionali/ventricolari, BSA, flutter, FA, TPSV/TRAV/TRNAV, giunzionali e JET, BAV I–III, TV, torsione di punta, FV, flutter ventricolare, TV fascicolari/idiopatiche, Brugada, blocchi di branca, emiblocchi, varianti, pacemaker, WPW e pre-eccitazioni, parasistolia, altro |
+| TV vs TSV | Criteri misurati dalla lettura (`ecgpdf.js` measureBeat: intervallo RS, primo picco, vi/vt, r/q iniziale e ampiezza, incisura della S) → Brugada 1991, Vereckei aVR 2008, Pava 2010, Basilea 2022, VT score 2016, Wellens; manuale > automatico; morfologie di TV fascicolare e del tratto di efflusso |
+| Sicurezza | Durante la TV ST, onde Q, blocchi di branca, ipertrofia e QT non vengono riportati; tachicardia a QRS largo con P lette dalla foto → avviso «verifica che siano P vere» con la DD TV/TSV |
+| Nuove regole | Flutter ventricolare, tachicardia giunzionale (JET), TRNAV/TRAV (RP, pseudo-r′), aritmia ventricolofasica, extrasistoli giunzionali, trigeminismo, parasistolia |
+| Interfaccia | Sezione «Ritmo e aritmie» nella schermata iniziale e nel referto, pagina «Aritmie» (menu ☰), sezione dei Criteri, nuovi campi nella scheda Ritmo |
+| Test | `tests/aritmie_test.js` 32/32 (nuovo), foto sintetiche 61/61 (TV sintetica a 150 e 185/min, tachicardia sinusale con BBDx), suite esistenti invariate; casi reali 1, 8, 10, 12, 13, 16–31: stessi reperti della 1.8.5 |
+
+Limiti: dalla foto non vengono riconosciute le onde P non condotte, dissociate o retrograde né le onde F/f (BAV II/III, dissociazione AV, flutter): queste voci risultano «non valutabili» finché non vengono indicate nella scheda Ritmo. Gli algoritmi della tachicardia a QRS largo sono verificati su tracciati sintetici, non ancora su foto reali di TV.
 
 ## Novità 1.8.5 (27/12/2026)
 
