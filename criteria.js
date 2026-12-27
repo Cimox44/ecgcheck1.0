@@ -8,11 +8,12 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.8.4',
-    criteriaVersion: '2026.12.27a',
+    version: '1.8.5',
+    criteriaVersion: '2026.12.27b',
     lastReview: '2026-12-27',
     nextReview: '2026-12-28',
     riferimenti: [
+      'Driver BE, Khalil A, Henry T, Kazmi F, Adil A, Smith SW. A new 4-variable formula to differentiate normal variant ST segment elevation in V2-V4 (early repolarization) from subtle left anterior descending coronary occlusion – Adding QRS amplitude of V2 improves the model. J Electrocardiol 2017;50:561-569 (ambito: occlusione subdola della IVA vs variante normale con STE in V2–V4; 1.8.5: non applicata allo STE diffuso diretto verso l\'apice)',
       'Meyers HP, Simančík F, Herman R et al., Smith SW. Hyperacute T waves are specific for occlusion myocardial infarction, even without diagnostic ST-segment elevation. JACC Adv 2025;4:102120 (definizione oggettiva delle T iperacute: area della T / ampiezza del QRS + simmetria; modulo «Onda T» 1.8.3)',
       'Koechlin L et al. Hyperacute T wave in the early diagnosis of acute myocardial infarction. Ann Emerg Med 2023;82:194-202 (la sola ampiezza della T non è utile)',
       'Sharma S, Drezner JA et al. International recommendations for electrocardiographic interpretation in athletes. Eur Heart J 2018;39:1466-1480; IC25 International Summit 2025 (T negative normali e patologiche)',
@@ -1188,6 +1189,27 @@
     return t;
   }
 
+  /* 1.8.5 (Daily ECG 31: paziente di cardiochirurgia, stampato «sopraslivellamento di ST compatibile con lesione,
+     pericardite o ripolarizzazione precoce»; l'app diceva «STEMI anterolaterale (esteso) – IVA prossimale – alto» per la
+     formula IVA positiva). STE DIFFUSO DIRETTO VERSO L'APICE: ST ≥ 0,5 mm SIA in I SIA in II, ST sottoslivellato in aVR
+     (≤ −0,5 mm), ST ≥ 0,5 mm anche in V5 o V6, STE in tutti e 3 i territori (inferiore, laterale, anteriore), nessuno STD
+     ≥ 0,5 mm fuori da aVR/V1, STE II ≥ III, nessuna convessità e STE < 5 mm. Il vettore dello ST è diretto verso l'apice
+     (+30/+60°): è il quadro della pericardite (anche post-pericardiotomica) e della variante normale, non di un singolo
+     territorio coronarico (l'occlusione dà STE nel suo territorio con STD reciproco in III/aVL o in I/aVL; ESC 2025;
+     Witting 2020; Bischof 2016). Restano segni di occlusione (che annullano questo quadro) reciprocità, STE III > II, STD
+     in aVL, convessità, onde Q, T iperacute in ≥ 2 derivazioni, distorsione terminale. */
+  function steApice(d) {
+    const v = {}; LEADS.forEach(l => { v[l] = st(d, l); });
+    const p = d.pattern || {}, sh = d.autoSTShape || {};
+    const s05 = LEADS.filter(l => l !== 'aVR' && l !== 'V1' && v[l] !== null && v[l] >= 0.5);
+    const rec = LEADS.filter(l => l !== 'aVR' && l !== 'V1' && v[l] !== null && v[l] <= -0.5);
+    const maxS = s05.length ? Math.max.apply(null, s05.map(l => v[l])) : 0;
+    const ok = v.I !== null && v.II !== null && v.aVR !== null && v.I >= 0.5 && v.II >= 0.5 && v.aVR <= -0.5 &&
+      ((v.V5 !== null && v.V5 >= 0.5) || (v.V6 !== null && v.V6 >= 0.5)) && territorioDi(s05).length >= 3 && !rec.length &&
+      !(v.III !== null && v.III > v.II) && !(sh.convesso || []).length && !p.stConvesso && !p.distorsioneTerminale && !p.deWinter && maxS < 5;
+    return ok ? { leads: s05, aVR: v.aVR } : null;
+  }
+
   /* 1.7.0 – SMITH-MODIFIED SGARBOSSA AUTOMATICO (richiesta A di Cimox del 07/12). Regola (Smith SW et al. Ann Emerg Med
      2012;60:766 – ST misurato al punto J rispetto al PR; Meyers HP et al. Am Heart J 2015;170:1255): ≥ 1 derivazione con
      (1) STE concordante ≥ 1 mm, (2) STD concordante ≥ 1 mm in V1–V3, (3) STE discordante ≥ 1 mm con rapporto ST/S
@@ -1679,10 +1701,16 @@
         // validata con voltaggi da ipertrofia (R V5 o V6 ≥ 26 mm, AHA 2009) né con PR sottoslivellato e STE anche in II
         // (pericardite): in questi casi un risultato positivo è dichiarato come non applicabile, non come segno di occlusione
         const rv56 = Math.max(amp(d, 'V5', 'r') || 0, amp(d, 'V6', 'r') || 0), pPer = !!((d.pattern || {}).prDep) && stv.II !== null && stv.II >= 1;
-        const fuori = rv56 >= (d.fotoDaVerificare ? 25 : 26) ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' : null;
+        // 1.8.5 (Daily ECG 31): né con STE diffuso diretto verso l'apice (I, II, V5–V6 e anteriore, STD solo in aVR): la formula
+        // è stata derivata confrontando l'occlusione subdola della IVA con la variante normale con STE in V2–V4 (Driver 2017;
+        // Smith: «usarla solo quando la DD è occlusione subdola della IVA vs ripolarizzazione precoce»), non la pericardite;
+        // un QRS piccolo (bassi voltaggi, versamento, edema post-operatorio) e un QTc lungo la spostano verso il positivo
+        const apF = steApice(d), tIperF = ['tIperAnt', 'tIperInf', 'tIperLat'].some(k => (d.pattern || {})[k]);
+        const fuori = rv56 >= (d.fotoDaVerificare ? 25 : 26) ? 'voltaggi precordiali da ipertrofia (R V5/V6 ' + f1(rv56) + ' mm, soglia 26 mm)' : pPer ? 'PR sottoslivellato con STE anche in II (quadro di pericardite)' :
+          apF && !tIperF ? 'STE diffuso diretto verso l\'apice (' + apF.leads.join(', ') + ') con ST sottoslivellato solo in aVR (' + f1(apF.aVR) + ' mm): quadro di pericardite o variante normale, non della sola IVA' : null;
         if (det.length && pos && fuori) {
           F.add(CAT.QUALITA, 'formula-iva-fuori', 'Formula IVA positiva ma non applicabile: ' + fuori, LIV.INFO,
-            det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.']), 'Driver 2017; Aslanger 2018; Smith SW');
+            det.concat(['La formula è stata validata per distinguere l\'occlusione subdola della IVA dalla variante normale: fuori da questo ambito (' + fuori + ') il risultato non è interpretabile. Restano validi reciprocità, evoluzione su ECG seriati, troponina ed ecocardiogramma.'].concat(/apice/.test(fuori) ? ['Il risultato positivo non esclude l\'occlusione della IVA (l\'occlusione di una IVA lunga che avvolge l\'apice può dare STE anteriore, laterale e inferiore): con dolore toracico, troponina in aumento, nuova acinesia anteriore all\'ecocardiogramma o comparsa di reciprocità/T iperacute su ECG seriati va trattato come OMI.'] : [])), 'Driver 2017; Aslanger 2018; Smith SW');
         } else if (det.length && pos && d.fotoDaVerificare && !ampInc && !F.has('stemi') && !F.has('stemi-gap') && !['deWinter', 'distorsioneTerminale', 'tIperAnt'].some(k => (d.pattern || {})[k]) && !recipSTD && v4F !== null && ((v4F < 20 && !(simF !== null && simF < 10)) || !['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= sogliaSTE(l, sesso, eta)))) {
           // 1.8.0 (caso 13: IM inferiore pregresso, V2 STE 1,1 mm sotto soglia, formula 19,2 letta dalla foto e 19,5 con il QT
           // stampato): valori tra 18,2 e 20 sono entro l'errore di lettura (QT ± 20 ms ≈ ± 1 punto, R/ST ± 1 mm ≈ ± 0,5) e la
@@ -1918,11 +1946,14 @@
     if (formulaNeg) varPatt.push('formula IVA negativa');
     if (pericSegni && diffuso) varPatt.push(prPeric ? 'PR alterato con STE diffuso (pericardite)' : 'segno di Spodick con STE diffuso');
     if (asseST) varPatt.push('STE sia in I sia in II senza reciprocità (ST diretto verso l\'apice, non un territorio coronarico)');
+    // 1.8.5 (Daily ECG 31): stesso quadro con STE ≥ 0,5 mm in I e II, ST sottoslivellato in aVR e STE in tutti e 3 i territori
+    const apST = !asseST ? steApice(d) : null;
+    if (apST) varPatt.push('STE diffuso diretto verso l\'apice (' + apST.leads.join(', ') + ') con ST sottoslivellato solo in aVR (' + f1(apST.aVR) + ' mm): non un territorio coronarico');
     // 1.8.0 (caso 7: «ECG ai limiti della norma», STE 2 mm in V3–V4 con onde J in II, V5, V6, R alte e T negativa solo in V4, FC 57):
     // con onde J in ≥ 2 derivazioni inferolaterali, STE < 3 mm e R di V4 o V5 ≥ 15 mm basta 1 derivazione con ST concavo
     const jForte = Math.max((d.autoER || []).length, (d.autoJW || []).length) >= 2 && maxSte < 3 && Math.max(amp(d, 'V4', 'r') || 0, amp(d, 'V5', 'r') || 0) >= 15;
     const steVariante = soloVolt && !omiSpec && maxSte < 5 && concavi.length >= (jForte ? 1 : 2) && !convessi.length && !recip.length && varPatt.length > 0;
-    if (steVariante) { concl = (prPeric ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
+    if (steVariante) { concl = (prPeric || apST ? 'Pericardite o ripolarizzazione precoce più probabile' : 'Ripolarizzazione precoce / variante normale più probabile (DD pericardite)') + ': STE sopra la soglia di STEMI ma nessun segno di occlusione (' + varPatt.join('; ') + ') – OMI non escluso: confronto con ECG precedenti, troponina hs seriata, ECG seriati (ogni 15–30 min se sintomi), ecocardiogramma'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && pericPatt) { concl = 'Pattern di pericardite più probabile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – troponina, ecocardiogramma, ECG seriati; coronarografia se il dubbio persiste'; liv = LIV.ALTO; }
     else if (omiF.length && !omiSpec && rpPatt) { concl = 'Ripolarizzazione precoce possibile, MA i criteri di STEMI sono soddisfatti: l\'OMI non è escluso (la scheda Infarto resta «alto») – ECG seriati, troponina, confronto con ECG precedenti'; liv = LIV.ALTO; }
     else if (omiF.length) { concl = 'STEMI/OMI più probabile: prevale sulle altre ipotesi (' + omiF.slice(0, 2).map(f => f.titolo.replace(/^STEMI-equivalente: /, '')).join('; ') + ')'; liv = LIV.ALTO; }
@@ -1945,7 +1976,7 @@
     ctx.ddxSTE = { concl, omi: omiF.length > 0 && !steVariante };
     if (steVariante) {
       ctx.steVariante = { elementi: varPatt.slice() };
-      const tipoV = prPeric ? 'pericardite o ripolarizzazione precoce' : 'ripolarizzazione precoce / variante normale';
+      const tipoV = prPeric || apST ? 'pericardite o ripolarizzazione precoce' : 'ripolarizzazione precoce / variante normale';
       const azV = 'Confronto con ECG precedenti (variante stabile vs quadro nuovo); troponina hs seriata; ECG seriati ogni 15–30 min se sintomi; ecocardiogramma (cinetica segmentaria, versamento). Con dolore tipico, troponina in aumento o comparsa di segni di occlusione: trattare come OMI.';
       const motivi = 'Nessun segno di occlusione: nessuno STD reciproco (salvo aVR/V1), ST concavo, nessuna onda Q, nessuna distorsione terminale, STE < 5 mm; a favore della variante: ' + varPatt.join('; ') + '.';
       omiVolt.forEach(o => {

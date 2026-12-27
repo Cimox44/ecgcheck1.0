@@ -239,5 +239,19 @@ const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /
   const L3 = lbE(); ['V3', 'V4'].forEach(k => { L3[k] = Object.assign({}, L3[k], { v: SL.addNotch(L3[k].v, q * 0.66, 30, 0.4) }); });
   o = readPdf(L3); t('PDF · incisura di 30 ms → nessun Cabrera', !o.d.pattern.cabrera);
 }
+/* ---------------- 1.8.5 (Daily ECG 31): extrasistole ventricolare come ULTIMO battito della colonna ---------------- */
+{
+  const pvcL = { I: { v: [[0, 0], [35, -8], [110, -1], [140, null]], qrs: 140, J: 1, st60: 1.5, T: 3 }, II: { v: [[0, 0], [40, 5], [140, null]], qrs: 140, J: -0.5, T: -1.5 },
+    III: { v: [[0, 0], [40, 10], [110, 2], [140, null]], qrs: 140, J: -1, T: -2.5 }, aVR: { v: [[0, 0], [35, 7], [140, null]], qrs: 140, J: -0.5, T: -1 },
+    aVL: { v: [[0, 0], [35, -9], [140, null]], qrs: 140, J: 1, T: 2.5 }, aVF: { v: [[0, 0], [40, 8], [140, null]], qrs: 140, J: -0.8, T: -2 } };
+  const ev = o => o.d.ritmo && o.d.ritmo.ev;
+  let o = read2({ px: 8, hr: 73, phase: -500, leads: mk2(), pvc: { idx: 6, pre: 450, leads: pvcL } }, 'eli280');
+  t('1.8.5 · extrasistole ventricolare ultimo battito della colonna delle periferiche (0,5 s dalla fine) → riconosciuta', !!ev(o) && /extrasistol|prematuri ventricolari/i.test(o.r.sintesi.ritmo || ''), info(o));
+  t('… FC dei battiti di base invariata (73 ± 4)', Math.abs(o.r.misure.fc - 73) <= 4, info(o));
+  o = read2({ px: 8, hr: 73, phase: -500, leads: mk2(), pvc: { idx: 6, pre: 450, leads: {} } }, 'eli280');
+  t('… battito prematuro a fine colonna con QRS uguale ai battiti di base → nessuna extrasistole ventricolare dichiarata', !ev(o), info(o));
+  o = read2({ px: 8, hr: 73, phase: -500, leads: mk2() }, 'eli280');
+  t('… senza battito prematuro → nessuna extrasistole', !ev(o) && !has(o, 'extrasistoli'), info(o));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

@@ -1,4 +1,4 @@
-# ECGcheck 1.8.4 — Analisi ECG assistita (PWA)
+# ECGcheck 1.8.5 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,16 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.8.5 (27/12/2026)
+
+Daily ECG 31 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale con occasionali extrasistoli ventricolari, sopraslivellamento di ST compatibile con lesione, pericardite o ripolarizzazione precoce [STE con anomalie dell'onda T]»: FC 73, PR 123, QRS 88, QT/QTc 424/450, assi P-R-T 38/22/−27, QTcB 470). L'app 1.8.4 diceva «STEMI anterolaterale (esteso) – IVA prossimale – alto» e non vedeva l'extrasistole.
+
+| Area | Prima | Ora |
+|---|---|---|
+| STE diffuso | Formula IVA positiva = segno di occlusione anche con STE in I, II, aVF e V2–V6 e STD solo in aVR → STEMI «alto», IVA prossimale | STE diffuso diretto verso l'apice (ST ≥ 0,5 mm in I, II e V5–V6, 3 territori, STD solo in aVR, nessuna reciprocità, II ≥ III, concavo, < 5 mm) → «Formula IVA positiva ma non applicabile» (Driver/Smith 2017: solo occlusione subdola IVA vs variante con STE V2–V4) e scheda Infarto «non conclusivo»: pericardite o RP più probabile, OMI NON escluso |
+| Extrasistoli | Riconosciute solo con un battito successivo nella stessa colonna | Anche come ultimo battito della colonna: prematura (< 75% RR), QRS diverso in ≥ 75% dei confronti, ≥ 200 ms dalla fine, pausa nel primo battito della colonna successiva |
+| Test | criteria 121/121, foto sintetiche 52/52 | criteria 128/128 (STE diffuso con e senza reciprocità/STE III > II/convessità), foto sintetiche 56/56 (extrasistole a fine colonna, battito prematuro con QRS uguale, controllo); casi reali 1, 8, 10, 12, 13, 16–30 invariati |
 
 ## Novità 1.8.4 (27/12/2026)
 
