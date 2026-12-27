@@ -8,9 +8,9 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.8.3',
-    criteriaVersion: '2026.12.22b',
-    lastReview: '2026-12-22',
+    version: '1.8.4',
+    criteriaVersion: '2026.12.27a',
+    lastReview: '2026-12-27',
     nextReview: '2026-12-28',
     riferimenti: [
       'Meyers HP, Simančík F, Herman R et al., Smith SW. Hyperacute T waves are specific for occlusion myocardial infarction, even without diagnostic ST-segment elevation. JACC Adv 2025;4:102120 (definizione oggettiva delle T iperacute: area della T / ampiezza del QRS + simmetria; modulo «Onda T» 1.8.3)',
@@ -836,7 +836,8 @@
      pre-eccitazione, ritmo stimolato):
        • qualunque Q > 20 ms o complesso QS in V2–V3;
        • Q ≥ 30 ms e ≥ 1 mm, o QS, in I, II, aVL, aVF, V4–V6 in ≥ 2 derivazioni contigue (I–aVL; V1–V6; II–III–aVF);
-       • R ≥ 40 ms in V1–V2 con R/S ≥ 1 e T positiva concordante (equivalente posteriore) – non valutato in automatico.
+       • R ≥ 40 ms in V1–V2 con R/S ≥ 1 e T positiva concordante (equivalente posteriore) – dalla 1.8.4 segnalato come «possibile
+         estensione posteriore» (R/S ≥ 1 in V1 o V2 con T positiva) quando c'è un IM inferiore o laterale (Daily ECG 30).
      Prudenza: si richiedono sempre ≥ 2 derivazioni contigue (QS isolato in V1–V2 o Q isolata in III = varianti
      normali); con valori letti dalla foto il reperto è «da verificare». Durata della Q: campo qd (ms). */
   function analizzaQ(d, m, F, ctx) {
@@ -883,7 +884,12 @@
     const desc = l => { const x = qual[l]; return l + (x.qs ? ' QS' + (x.s !== null ? ' (S ' + f1(x.s) + ' mm' + (x.qd !== null ? ', ' + r0(x.qd) + ' ms' : '') + ')' : '') : ' Q ' + f1(x.q) + ' mm' + (x.qd !== null ? ' / ' + r0(x.qd) + ' ms' : '') + (x.r !== null ? ', R ' + f1(x.r) + ' mm' : '')); };
     const leadsAll = [].concat.apply([], terr.map(t => t.q));
     const daFoto = d.fotoDaVerificare && leadsAll.some(l => !man['leads.' + l + '.q'] && !man['leads.' + l + '.r']);
-    const titolo = 'Onde Q patologiche' + ' – ' + terr.map(t => t.nome + ' (' + t.q.join(', ') + ')').join('; ') + ': necrosi, IM pregresso a epoca non determinabile (o in evoluzione se c\'è STE nello stesso territorio)' + (daFoto ? ' – da verificare' : '');
+    // 1.8.4 (Daily ECG 30, ELI 280 «infarto inferiore, estensione posteriore [R prominente in V1/V2]»): con IM inferiore o laterale,
+    // R/S ≥ 1 in V1 o V2 con T positiva concordante, QRS < 120 ms, senza BBDx/WPW → possibile estensione posteriore (IV UDMI 2018:
+    // IM posteriore pregresso = R ≥ 40 ms in V1–V2 e R/S ≥ 1 con T positiva concordante in assenza di disturbi di conduzione)
+    const rsPost = l => { const r = amp(d, l, 'r'), s2 = amp(d, l, 's'), t2 = amp(d, l, 't'); return r !== null && r >= 3 && r >= (s2 || 0) && t2 !== null && t2 > 0 ? l + ' R ' + f1(r) + '/S ' + f1(s2 || 0) + ' mm, T +' + f1(t2) : null; };
+    const postL = terr.some(t => /inferiore|laterale/.test(t.nome)) && !ctx.rbbb && !ctx.wpw && !(m.qrs !== null && m.qrs >= 120) ? ['V1', 'V2'].map(rsPost).filter(Boolean) : [];
+    const titolo = 'Onde Q patologiche' + ' – ' + terr.map(t => t.nome + ' (' + t.q.join(', ') + ')').join('; ') + (postL.length ? ' con possibile estensione posteriore (R prominente in ' + postL.map(x => x.split(' ')[0]).join('/') + ')' : '') + ': necrosi, IM pregresso a epoca non determinabile (o in evoluzione se c\'è STE nello stesso territorio)' + (daFoto ? ' – da verificare' : '');
     const f = F.add(CAT.OMI, 'q-pat-auto', titolo, LIV.MOD,
       (daFoto ? ['DA VERIFICARE: Q/QS letti automaticamente dalla foto (una piccola r iniziale può non essere vista). Controlla in ' + leadsAll.join(', ') + ' con lo strumento «Onda Q» (profondità e durata).'] : []).concat([
         'Misure: ' + leadsAll.map(desc).join('; ') + '.',
@@ -891,7 +897,7 @@
         (() => { const cl = leadsAll.filter(l => { const x = qual[l]; return x.qs || (x.qd !== null && x.qd >= 40) || (x.r !== null && x.r > 0 && x.q !== null && x.q >= 0.25 * x.r); }); return 'Criterio classico ripreso dalla V UDMI 2026 (Q ≥ 40 ms e/o profondità ≥ 25% della R in 2 derivazioni contigue; correla meglio con la necrosi transmurale alla RM): ' + (cl.length >= 2 ? 'soddisfatto in ' + cl.join(', ') : 'NON soddisfatto in ≥ 2 derivazioni' + (cl.length ? ' (solo ' + cl[0] + ')' : '') + ' → Q meno specifiche') + '.'; })(),
         'Diagnosi differenziale (pseudo-infarto): IVS / cardiomiopatia ipertrofica (Q settali profonde e strette), BBS e pre-eccitazione (esclusi qui), cardiomiopatia dilatativa/infiltrativa, BPCO e posizione verticale (QS V1–V3), errato posizionamento degli elettrodi precordiali (troppo alti), pneumotorace sinistro, embolia polmonare acuta (QIII isolata). Nel post-cardiochirurgia: nuova Q dopo CABG/valvola = possibile IM perioperatorio (V UDMI: IM correlato a procedura) → confronto con l\'ECG preoperatorio, troponina, eco (nuova acinesia).',
         'Se le Q sono NUOVE rispetto agli ECG precedenti con sintomi o troponina elevata: infarto recente/in evoluzione → valutazione cardiologica urgente.'
-      ]), 'Thygesen K et al. IV Definizione Universale di IMA, Eur Heart J 2019;40:237 (Circulation 2018); V Definizione Universale 2026',
+      ]).concat(postL.length ? ['Possibile ESTENSIONE POSTERIORE: ' + postL.join('; ') + '. IV UDMI 2018: IM posteriore pregresso = R ≥ 40 ms in V1–V2 e R/S ≥ 1 con T positiva concordante, senza disturbi di conduzione (equivalente speculare della Q posteriore). DD: transizione precoce (variante normale), ipertrofia ventricolare destra, BBDx, WPW, cardiomiopatia ipertrofica, elettrodi precordiali mal posizionati. Conferma: V7–V9 (onde Q) ed ecocardiogramma (acinesia della parete inferolaterale).'] : []), 'Thygesen K et al. IV Definizione Universale di IMA, Eur Heart J 2019;40:237 (Circulation 2018); V Definizione Universale 2026',
       'Confronta con ECG precedenti; ecocardiogramma per acinesia/assottigliamento parietale nel territorio corrispondente.');
     ctx.qPat = terr;
   }
@@ -2002,9 +2008,14 @@
         const ste1 = diffuse.filter(l => stv[l] >= (/^V[23]$/.test(l) ? 2 : 1));
         const steForte = ste1.length >= 4 && territorioDi(ste1).length >= 2;
         const recForte = reciproci.filter(l => stv[l] <= -1).length > 0 || (stv.III !== null && stv.II !== null && stv.III > stv.II && stv.III >= 1);
-        if (!steForte && !p.prDep && !p.prAVR && !p.spodick) {
+        // 1.8.4 (Daily ECG 30: bradicardia sinusale con IM inferiore pregresso, falso «Pattern ECG di pericardite acuta»): il segno di
+        // Spodick PROPOSTO dalla lettura automatica (TP discendente letto dalla foto, non confermato a mano) è un indizio debole
+        // (29% delle pericarditi; imitato da linea di base inclinata, bradicardia e T lunghe) e da solo non trasforma uno STE lieve
+        // (< 1 mm, < 2 mm in V2–V3) nel pattern di pericardite: servono STE diffuso marcato o PR sottoslivellato (ESC 2025)
+        const spodAuto = !!(p.spodick && d.autoSpodick && !(d.manual || {})['pattern.spodick']);
+        if (!steForte && !p.prDep && !p.prAVR && (!p.spodick || spodAuto)) {
           F.add(CAT.RIPOL, 'ste-diffuso-lieve', 'Sopraslivellamento ST lieve e diffuso (< 1 mm)', LIV.INFO,
-            ['ST ≥ 0,5 mm in ' + diffuse.join(', ') + ' senza valori ≥ 1 mm (≥ 2 mm in V2–V3) in ≥ 4 derivazioni e senza PR sottoslivellato: più probabile variante normale (punto J, ripolarizzazione precoce).', 'Pattern di pericardite solo con STE diffuso concavo più marcato e/o PR sottoslivellato, nel contesto clinico (ESC 2025).'],
+            ['ST ≥ 0,5 mm in ' + diffuse.join(', ') + ' senza valori ≥ 1 mm (≥ 2 mm in V2–V3) in ≥ 4 derivazioni e senza PR sottoslivellato: più probabile variante normale (punto J, ripolarizzazione precoce).' + (spodAuto ? ' Il tratto TP discendente proposto dalla lettura automatica (segno di Spodick in ' + (d.autoSpodick || []).join(', ') + ') da solo non basta per il pattern di pericardite: confermalo sul tracciato (Pattern) solo se evidente.' : ''), 'Pattern di pericardite solo con STE diffuso concavo più marcato e/o PR sottoslivellato, nel contesto clinico (ESC 2025).'],
             'ESC 2025 Miocarditi e Pericarditi; Macfarlane 2015 (ripolarizzazione precoce)');
         } else if (contro.length && steDiff && steForte && recForte) {
           F.add(CAT.RIPOL, 'peric-vs-omi', 'STE diffuso: elementi CONTRO la pericardite — favorire OMI', LIV.CRIT,
@@ -2197,6 +2208,10 @@
     const sec = !!(ctx.lbbb || ctx.rbbb || ctx.paced || ctx.wpw || (m.qrs !== null && m.qrs >= 120));
     const strain = !!(ctx.strain || ctx.strainNoVolt);
     const iperL = ctx.tIperAuto || [];
+    // 1.8.4 (Daily ECG 30): derivazioni del territorio con onde Q patologiche (ctx.qPat): una T negativa lì fa parte del quadro
+    // dell'infarto (necrosi), anche in III/aVF dove la T sarebbe «variabile»
+    const qTL = [];
+    (ctx.qPat || []).forEach(tq => { (/inferiore/.test(tq.nome) ? ['II', 'III', 'aVF'] : /laterale alta/.test(tq.nome) ? ['I', 'aVL'] : tq.q).forEach(l => { if (qTL.indexOf(l) < 0) qTL.push(l); }); });
     const per = [];
     const tvAt = l => amp(d, l, 't');
     LEADS.forEach(l => {
@@ -2217,6 +2232,7 @@
       } else if (iperL.indexOf(l) >= 0) { stato = 'voluminosa e simmetrica (iperacuta?)'; cls = 'crit'; }
       else if (t <= -10) { stato = 'negativa gigante (≥ 10 mm)'; cls = 'crit'; }
       else if (t <= -5) { stato = 'negativa profonda (≥ 5 mm)'; cls = 'bad'; }
+      else if (qTL.indexOf(l) >= 0 && t <= -tFl) { stato = 'negativa nel territorio delle onde Q'; cls = 'bad'; }
       else if (VAR.indexOf(l) >= 0) { stato = t <= -tFl ? 'negativa (ammessa: T variabile)' : t < tFl ? 'piatta (ammessa: T variabile)' : 'positiva (T variabile)'; cls = 'var'; }
       else if (l === 'aVF' && qrsNeg && t < tFl) { stato = (t <= -tFl ? 'negativa' : 'piatta') + ' con QRS negativo (ammessa)'; cls = 'var'; }
       else if (l === 'V2' && t <= -tFl) { const v3 = tvAt('V3'); const ext = v3 !== null && v3 <= -1; stato = ext ? 'negativa' : 'negativa isolata in V2 (ammessa)'; cls = ext ? 'bad' : 'var'; }
@@ -2238,13 +2254,14 @@
     const alteAs = per.filter(p => ['V2', 'V3', 'V4'].indexOf(p.l) >= 0 && p.t >= 0.7 * limV && p.simm !== 'simmetrica' && (p.rat === null || p.rat < 0.75) && p.cls !== 'crit');
     const negAnt = ['V1', 'V2', 'V3', 'V4'].filter(l => P(l).t !== undefined && P(l).t <= -1);
     const giov = eta !== null && eta < 16 && negAnt.length && negAnt.every(l => ['V1', 'V2', 'V3'].indexOf(l) >= 0);
+    const postQ = per.filter(p => /territorio delle onde Q/.test(p.stato)).map(p => p.l);
     const insuff = lette < 8 || (d.autoConf && d.autoConf.livello === 'insufficiente');
     let classe;
     if (insuff) classe = 'nv';
     else if (iperF.length) classe = 'iperacute';
     else if (grave.length || giant.length) classe = 'patologiche';
     else if (sec || strain) classe = 'secondarie';
-    else if (patF.length) classe = 'patologiche';
+    else if (patF.length || postQ.length >= 2) classe = 'patologiche';
     else if (F.has('st-t-aspec')) classe = 'aspecifiche';
     else if (rpN || alteAs.length || giov) classe = 'variante';
     else classe = 'normale';
@@ -2270,11 +2287,17 @@
       livCol = 'critico';
     } else if (classe === 'patologiche') {
       const tit = grave.concat(patF.filter(f => grave.indexOf(f) < 0)).map(f => cleanTit(f.titolo));
+      if (postQ.length >= 2) tit.unshift('T negative nel territorio delle onde Q (' + lst(postQ) + ')');
       if (giant.length) tit.unshift('T negative giganti (≥ 10 mm) in ' + lst(giant));
       titolo = tit.slice(0, 2).join(' · ');
       const negL = per.filter(p => p.cls === 'bad' || (p.cls === 'crit' && !/iperacuta/.test(p.stato))).map(p => p.l + ' ' + f1(p.t) + ' mm' + (p.simm ? ' (' + p.simm + ')' : ''));
       if (negL.length) spieg.push('T alterate nelle derivazioni in cui dovrebbero essere positive: ' + lst(negL) + '.');
       patF.forEach(f => spieg.push(cleanTit(f.titolo) + (f.dettagli && f.dettagli[0] ? ': ' + f.dettagli[0] : '')));
+      if (postQ.length >= 2) {
+        spieg.push('T negative nelle derivazioni con onde Q patologiche (' + lst(postQ) + '): fanno parte del quadro dell\'infarto (necrosi). Anche in III e aVF, dove da sole sarebbero «variabili», qui non vanno considerate normali (IV UDMI 2018).');
+        dd.push('IM pregresso con T negative persistenti (cicatrice; con STE persistente considerare aneurisma ventricolare).', 'IM recente o in evoluzione se Q e T negative sono NUOVE rispetto agli ECG precedenti, con sintomi o troponina elevata.', 'Ischemia residua nel territorio della necrosi.');
+        fonti.push('Thygesen K et al. IV UDMI 2018 (Eur Heart J 2019;40:237)');
+      }
       if (giant.length) { spieg.push('T negative giganti (≥ 10 mm): cardiomiopatia ipertrofica apicale (V4–V6), evento cerebrale acuto (T larghe, QT lungo), Takotsubo, Wellens tipo B, sindrome di riperfusione.'); fonti.push('Ommen SR et al. 2024 AHA/ACC Guideline HCM (Circulation 2024;149:e1239)'); }
       if (F.has('t-inv') || F.has('t-neg-ant') || F.has('wellens')) {
         spieg.push('IV UDMI 2018: T negative ≥ 1 mm in ≥ 2 derivazioni contigue con R prominente o R/S > 1 = alterazione compatibile con ischemia; simmetriche e profonde in un territorio coronarico depongono per ischemia/riperfusione, asimmetriche con ST sottoslivellato discendente per strain.');

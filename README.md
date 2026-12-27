@@ -1,4 +1,4 @@
-# ECGcheck 1.8.3 — Analisi ECG assistita (PWA)
+# ECGcheck 1.8.4 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,17 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.8.4 (27/12/2026)
+
+Daily ECG 30 di Cimox (ELI 280 6×2; stampato «bradicardia sinusale, possibile disturbo di conduzione destro, infarto inferiore [Q ≥ 40 ms e/o ST-T in DII/aVF], estensione posteriore [R prominente in V1/V2], epoca non determinabile»: FC 56, PR 128, QRS 104, QT/QTc 461/453, assi P-R-T 5/−32/−29). L'app 1.8.3 riconosceva le Q inferiori ma aggiungeva un falso «Pattern ECG di pericardite acuta» e classificava l'onda T come «normale».
+
+| Area | Prima | Ora |
+|---|---|---|
+| Pericardite | Il segno di Spodick proposto dalla foto bastava, con STE lieve diffuso, per «Pattern ECG di pericardite acuta» (alto) | Spodick proposto dalla foto (non confermato) + STE < 1 mm (< 2 mm in V2–V3) → solo «STE lieve e diffuso» informativo; pattern di pericardite con STE marcato o PR sottoslivellato (ESC 2025) o Spodick confermato a mano |
+| Onda T | T negative in III/aVF «ammesse» (T variabile) anche con Q/QS inferiori → «T normale» | T negative nel territorio delle onde Q patologiche → «T patologiche – T negative nel territorio delle onde Q» con DD (IM pregresso/recente) |
+| IM posteriore | Non valutato | Con Q inferiori/laterali, R/S ≥ 1 in V1 o V2 con T positiva, QRS < 120 ms, senza BBDx/WPW → «possibile estensione posteriore» (IV UDMI 2018) |
+| Test | ondat 30/30 | ondat 35/35; criteria 121/121; casi 1, 8, 10, 12, 13, 16–22, 25–29 invariati (stessi reperti) |
 
 ## Novità 1.8.3 (22/12/2026)
 

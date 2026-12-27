@@ -103,5 +103,20 @@ const morf = (L, sym) => { const o = {}; Object.keys(L).forEach(k => { const l =
   const r = C.analizza(d);
   t('STEMI inferiore con T normali → avviso «NON esclude un\'occlusione» nei segni della T', r.ondaT.segni.some(s => /NON esclude/.test(s)));
 }
+// 11) 1.8.4 (Daily ECG 30): IM inferiore pregresso – T negative nel territorio delle Q, estensione posteriore, niente pericardite
+{
+  const d = base(); d.fotoDaVerificare = true; d.ritmo.fc = '56'; d.ritmo.rr = '1070';
+  d.leads = normali(); d.leads.II = { r: '2', s: '3', q: '2.8', qd: '42', st: '0.5', st60: '0.5', t: '1' }; d.leads.III = { r: '0', s: '5.7', qd: '117', st: '0', st60: '0', t: '-1.5' }; d.leads.aVF = { r: '0', s: '4.3', qd: '118', st: '0.3', st60: '0.3', t: '-0.8' };
+  d.leads.I = lead(7.7, 0, 0.8, 2); d.leads.aVL = lead(7.5, 0, 0.5, 2); d.leads.V2 = lead(8, 0.7, 1.8, 6.6); d.leads.V3 = lead(21, 2.6, 1.7, 6.7); d.leads.V4 = lead(22, 1.9, 1.5, 5.4); d.leads.V5 = lead(10.5, 1.6, 0.5, 0.7); d.leads.V6 = lead(6.7, 0.6, 0.6, 0.8);
+  d.autoT = morf(d.leads, 0.76);
+  d.pattern.spodick = true; d.autoSpodick = ['I', 'II', 'V5'];
+  const r = C.analizza(d), o = r.ondaT;
+  t('Q/QS in II, III, aVF con T −1,5/−0,8 in III/aVF → Onda T «T patologiche» (T negative nel territorio delle onde Q)', o.classe === 'patologiche' && /territorio delle onde Q/.test(o.titolo));
+  t('… III e aVF marcate «negativa nel territorio delle onde Q» (non «ammessa»)', ['III', 'aVF'].every(l => /territorio delle onde Q/.test(o.per.find(p => p.l === l).stato)));
+  t('… R/S ≥ 1 in V2 con T positiva → «possibile estensione posteriore» nel reperto delle Q', /estensione posteriore/.test((r.reperti.find(f => f.id === 'q-pat-auto') || {}).titolo || ''));
+  t('… segno di Spodick solo proposto dalla foto con STE < 1 mm (< 2 mm in V2–V3) → nessun «Pattern ECG di pericardite acuta»', !ids(r).includes('pericardite') && ids(r).includes('ste-diffuso-lieve'));
+  d.manual = { 'pattern.spodick': true };
+  t('… lo stesso segno di Spodick CONFERMATO a mano → pattern di pericardite valutato come prima', ids(C.analizza(d)).includes('pericardite'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
