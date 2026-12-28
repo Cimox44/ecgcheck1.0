@@ -1,4 +1,4 @@
-# ECGcheck 1.9.1 — Analisi ECG assistita (PWA)
+# ECGcheck 1.9.2 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,18 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.9.2 (28/12/2026)
+
+Daily ECG 32 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale, moderata anomalia dell'onda T, considerare ischemia inferiore [T −0,1+ mV in DII/aVF]»: FC 81, PR 141, QRS 102, QT/QTc 437/475, assi P-R-T 49/−4/−67, QTcB 510, QTcF 484).
+
+| Area | Prima (1.9.1) | Ora |
+|---|---|---|
+| T negative inferiori | T II −1,3, III −2,1, aVF −1,9 mm lette bene ma «T normale»: III e aVF (QRS rS) considerate a T variabile; la UDMI «con R prominente» scattava solo in II | Nuovo reperto «T negative inferiori (II, III, aVF), asse della T −64°: ischemia inferiore da considerare» (MOD), con criterio UDMI, DD e azioni; Onda T «T patologiche» |
+| Inversione della T | titolo generico | titolo con le derivazioni |
+| Test | Onda T 35/35 | Onda T 40/40; casi reali 1, 8, 10, 12, 13, 16–31 invariati |
+
+Limite: QT letto 412–416 ms contro 437 stampato (QTc 452–456 contro 475): l'app segnala «QTc ai limiti superiori, verifica il QT stampato».
 
 ## Novità 1.9.1 (28/12/2026)
 
