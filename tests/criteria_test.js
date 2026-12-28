@@ -425,5 +425,59 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   r = C.analizza(mk(c31, ['I', 'II']));
   t('… con ST convesso (concavo solo in I, II) e convessità in V2–V3: nessun «non conclusivo»', (() => { const d = mk(c31, ['I', 'II']); d.autoSTShape.convesso = ['V2', 'V3']; const r2 = C.analizza(d); return !r2.ctx.steVariante && !ids(r2).includes('formula-iva-fuori'); })());
 }
+// 1.9.1 – casi sintetici dalla revisione del 28/12 (letture reali a risoluzioni diverse)
+{
+  // (a) caso 1 a 2200 px: STE diffuso con PR sottoslivellato, III 1,0 mm al punto J ma 0,4 mm a J+60, II 0,9 mm → nessun «favorire OMI»
+  const c1 = { I: lead(8.3, 0, 0.3, 0.5, 1.4), II: lead(6.6, 0, 0.9, 0.9, 1.9), III: lead(0, 3.1, 1.0, 0.4, 1), aVR: lead(0, 7, -0.7, -0.6, -1.5), aVL: lead(5.4, 0.3, 0.2, 0.1, 0.6), aVF: lead(2.9, 0, 0.9, 0.7, 1.4),
+    V1: lead(0.5, 3.9, 0.1, 0.1, -0.7), V2: lead(7.5, 2.5, 1.9, 2.3, 5), V3: lead(17.8, 2.6, 2.8, 2.8, 6.9), V4: lead(24.8, 1.4, 1.8, 2.1, 4.6), V5: lead(27.2, 0, 1.2, 1.2, 3.3), V6: lead(19.9, 0, 1, 0.9, 2.7) };
+  const mk1 = foto => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '80', rr: '750' }; d.intervalli = { pr: '190', qrs: '94', qt: '420' }; d.asse = { gradi: '15' };
+    d.leads = Object.assign(normali(), JSON.parse(JSON.stringify(c1))); d.pattern = { prDep: true }; d.autoSTShape = { concavo: ['V2', 'V3', 'V5', 'V6'] }; if (foto) { d.fotoDaVerificare = true; d.lowConf = {}; } return d; };
+  let r = C.analizza(mk1(true));
+  t('1.9.1 caso 1 (foto): III 1,0 / II 0,9 mm con ST60 di III 0,4 → nessun «STE III > II», nessun «favorire OMI», scheda non «alta»', !ids(r).includes('peric-vs-omi') && !r.reperti.some(f => f.tag === 'omi'));
+  const d1m = mk1(true); d1m.leads.III = lead(0, 3.1, 1.5, 1.4, 1); r = C.analizza(d1m);
+  t('… con III 1,5 mm sostenuto (ST60 1,4) e II 0,9 → «STE III > II» resta un segno di occlusione', r.reperti.some(f => f.tag === 'omi'));
+  // (b) caso 14 a 1800 px: BBS, S di V3 25,7 mm che arriva alla riga di V4, R di V4 letta 21,5 mm con ST +1,2 → nessuno Smith-Sgarbossa
+  const lb = { I: lead(7.1, 0.1, -0.1, -0.4, -1.5), II: lead(6.7, 5.2, 0.4, 0.4, 1.9), III: lead(1.8, 12.1, 0.7, 0.8, 2.1), aVR: lead(0, 6.6, -0.1, -0.1, -1.3), aVL: lead(9.5, 0.4, -0.4, -0.5, -1.9), aVF: lead(4.6, 9, 0.5, 0.8, 2.1),
+    V1: lead(0, 14.2, 1, 1.4, 4.1), V2: lead(1.5, 25.6, 3.2, 4.2, 10.2), V3: lead(4.1, 25.7, 2.5, 3, 7.8), V4: lead(21.5, 2.7, 1.2, 1.2, 3.5), V5: lead(11.6, 0.1, 0.3, 0.3, -1.8), V6: lead(13.4, 0, 0.1, -0.3, -2.2) };
+  const mk2 = foto => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '72' }; d.intervalli = { pr: '183', qrs: '160', qt: '468' }; d.asse = { gradi: '-28' };
+    d.morfologia = { qsV1: true, rLargaLat: true }; d.leads = JSON.parse(JSON.stringify(lb)); if (foto) { d.fotoDaVerificare = true; d.lowConf = {}; } return d; };
+  r = C.analizza(mk2(true));
+  t('1.9.1 caso 14 (foto): BBS con S di V3 ≥ 15 mm e R di V4 «alta» → nessuno Smith-Sgarbossa/Barcellona positivo', !ids(r).includes('smith-sgarbossa') && !ids(r).includes('barcelona'));
+  const d2 = mk2(true); d2.leads.V5 = lead(11.6, 0.1, 1.6, 1.6, 2); d2.leads.V6 = lead(13.4, 0, 1.4, 1.3, 2); r = C.analizza(d2);
+  t('… con STE concordante vero in V5–V6 (1,4–1,6 mm) → Smith-Sgarbossa positivo (nessun falso negativo)', ids(r).includes('smith-sgarbossa'));
+  // (c) caso 29: bradicardia sinusale 53/min senza altri reperti → «ECG ai limiti della norma»
+  const d3 = base(); d3.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '53', rr: '1123' }; d3.intervalli = { pr: '164', qrs: '90', qt: '409' }; d3.asse = { gradi: '25' }; d3.leads = normali();
+  r = C.analizza(d3);
+  t('1.9.1 caso 29: bradicardia sinusale 53/min senza altri reperti → «ECG ai limiti della norma» (come l\'ELI 280)', r.sintesi.classe === 'limiti' && r.sintesi.conclusione.indexOf('ECG ai limiti della norma') >= 0 && /^Bradicardia sinusale/.test(r.sintesi.conclusione[0]));
+  d3.ritmo.fc = '36'; d3.ritmo.rr = '1667'; r = C.analizza(d3);
+  t('… bradicardia < 40/min → nessuna classificazione «ai limiti»', r.sintesi.classe === null);
+  // (d) Daily ECG 30: asse −32° con onde Q inferiori → EAS non diagnosticabile (anche se R dominante in aVL), nota nella deviazione assiale
+  const d4 = base(); d4.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '56', rr: '1062' }; d4.intervalli = { pr: '128', qrs: '104', qt: '461' }; d4.asse = { gradi: '-50' }; d4.morfologia = { qrAVL: true };
+  d4.leads = Object.assign(normali(), { II: Object.assign(lead(2, 4, 0, 0, 0.5), { q: '2', qd: '40' }), III: Object.assign(lead(0.5, 6, 0, 0, -1.5), { q: '5', qd: '45' }), aVF: Object.assign(lead(1, 5, 0, 0, -1), { q: '3', qd: '40' }) });
+  r = C.analizza(d4);
+  const lv4 = LV.stima(r, d4);
+  t('1.9.1 Daily ECG 30: onde Q inferiori + asse −50° con qR in aVL → nessun «Emiblocco anteriore sinistro», deviazione assiale con la nota', ids(r).includes('q-pat-auto') && !ids(r).includes('eas') && r.reperti.some(f => f.id === 'asse-sx' && /non diagnosticabile/.test(f.titolo)));
+  t('… funzione VS: segno «Deviazione assiale sinistra (… EAS non diagnosticabile)»', lv4.ecg.segni.some(s => s.k === 'asse' && /non diagnosticabile/.test(s.nome)));
+  d4.leads = normali(); r = C.analizza(d4);
+  t('… senza onde Q inferiori l\'EAS resta diagnosticato', ids(r).includes('eas'));
+  // (e) Daily ECG 30: rSr′ in V1 con QRS 104 ms → nota «ritardo di conduzione destro minore», nessun BBDx incompleto
+  const d5 = base(); d5.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '56' }; d5.intervalli = { pr: '128', qrs: '104', qt: '461' }; d5.asse = { gradi: '10' }; d5.leads = normali();
+  d5.autoRsrV1 = { rp: 2.1, r: 1, s: 3, qrs: 104 }; r = C.analizza(d5);
+  t('1.9.1 rSr′ in V1 con QRS 104 → «rSr′ in V1 con QRS stretto» (INFO), nessun BBDx/BBDx incompleto, non in conclusione', ids(r).includes('rsr-v1') && !ids(r).some(x => /^bbdx/.test(x)) && !r.sintesi.conclusione.some(c => /rSr/.test(c)));
+  d5.intervalli.qrs = '114'; d5.morfologia = { rsrV1: true }; r = C.analizza(d5);
+  t('… con QRS 114 e rSr′ → BBDx incompleto (AHA 2009), nessuna nota «QRS stretto»', ids(r).includes('bbdx-inc') && !ids(r).includes('rsr-v1'));
+}
+// 1.9.1 (caso 18): screenshot 3×4 SENZA striscia del ritmo – P riconosciute (PR 126, dispersione 40 ms) e RR irregolari da battiti
+// tagliati ai bordi delle colonne → nessuna «P spuria» né falsa FA; con una foto 6×2 la stessa lettura resta valutata come FA
+{
+  const Lr = (R, S, o) => Object.assign({ R, S, Q: 0, st: 0, st60: 0, T: 1.5, qrs: 90, n: 3 }, o || {});
+  const mkA = prof => ({ ok: true, source: 'foto', profile: prof, quality: { score: 75 }, leads: { I: Lr(5, 1), II: Lr(8, 1), III: Lr(4, 1.5), aVR: Lr(0, 6, { T: -1.5 }), aVL: Lr(3, 1), aVF: Lr(6, 1), V1: Lr(1, 8), V2: Lr(4, 10), V3: Lr(8, 6), V4: Lr(12, 3), V5: Lr(12, 1), V6: Lr(10, 0.5) },
+    glob: { qrs: 90, qt: 350, asse: 50 }, rhythm: { hr: 81, rr: [596, 644, 1134, 616, 830, 744, 1060], rrMean: 746, rrVar: 538, pPresenti: true, pSrc: 'II', pr: 126, prSpread: 40, nP: 6, lead: 'II + aVL + V2 + V5', pvc: 0, esv: 0, ectopic: 0 }, machine: {} });
+  const run = A => { const d = base(); const set = (p, v) => { const ks = p.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; AU.apply(A, d, set, { all: true }); d.fotoDaVerificare = true; return d; };
+  let d = run(mkA('Standard 3×4 senza striscia del ritmo'));
+  t('1.9.1 caso 18: screenshot 3×4 senza striscia, P in II con dispersione 40 ms e RR irregolari → nessuna FA, P mantenute', d.ritmo.ondeP !== 'fibrillazione' && !d.autoAF && !d.pSpurie);
+  d = run(mkA('Welch Allyn / Hillrom ELI 280 – 6×2 (5 s + 5 s)'));
+  t('… la stessa lettura su una foto 6×2 (5 s continui) → «P spurie» e FA proposta come prima (caso 17)', d.ritmo.ondeP === 'fibrillazione' && !!d.pSpurie);
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
