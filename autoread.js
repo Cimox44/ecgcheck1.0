@@ -253,7 +253,11 @@
       // irregolarmente irregolari = onde f/artefatti scambiati per P → si valuta come ritmo senza P
       // 1.8.0 (caso 17: con la traccia fedele le onde f prima del QRS danno «P» in 6 battiti su 8 ma a distanza variabile, 44 ms):
       // con RR da FA, «P» con PR o picco che oscillano di ≥ 35 ms non sono P sinusali
-      const pSpur = R0 && R0.pPresenti && (R0.pr > 300 || Math.max(R0.prSpread || 0, R0.pkSpread || 0) >= 35) && afLike(Object.assign({}, R0, { pPresenti: false }));
+      // 1.9.1 (caso 18, screenshot 3×4 SENZA striscia del ritmo: RR 596–1134 ms da battiti tagliati ai bordi delle colonne di 2,5 s,
+      // P lette in II con PR 126 ms ma dispersione 40 ms → «P spurie» e falsa «fibrillazione atriale» su un ritmo sinusale a 77/min):
+      // senza 5 s continui per derivazione gli RR non bastano per dichiarare spurie le P riconosciute
+      const no5s = A.source === 'foto' && /3×4 senza striscia/.test(A.profile || '');
+      const pSpur = !no5s && R0 && R0.pPresenti && (R0.pr > 300 || Math.max(R0.prSpread || 0, R0.pkSpread || 0) >= 35) && afLike(Object.assign({}, R0, { pPresenti: false }));
       const R = pSpur ? Object.assign({}, R0, { pPresenti: false, pr: null }) : R0;
       if (pSpur) data.pSpurie = Math.round(R0.pr); else delete data.pSpurie;
       const pick = (m, g) => m != null ? m : (g != null ? Math.round(g) : null);

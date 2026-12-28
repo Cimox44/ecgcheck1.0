@@ -45,9 +45,11 @@ Revisione settimanale: 33 foto reali (casi 1–29 e 31; «ECG 30» su Drive è u
 | Classificazione | Bradicardia sinusale esclusa da «normale / ai limiti» (caso 29) | Bradicardia sinusale ≥ 40/min senza altri reperti → «ECG ai limiti della norma» (come l'ELI 280 nei casi 25 e 29) |
 | Emiblocco anteriore sinistro | Diagnosticato anche con onde Q inferiori | Con Q patologiche inferiori: EAS non diagnosticabile (AHA/ACCF/HRS 2009), nota nella deviazione assiale e nella scheda Funzione VS (Daily ECG 30; caso 12) |
 | rSr′ in V1 | Nessuna nota con QRS < 110 ms | «rSr′ in V1 con QRS stretto: ritardo di conduzione destro minore / variante normale» (INFO, mai BBDx incompleto, che richiede 110–119 ms) |
+| Valori «gialli» | 7–16 valori evidenziati su ogni foto (PR, P, QRS, QT, asse, P sempre gialli) | Con foto di buona qualità (≥ 80/100) evidenziate solo le incertezze vere (tracce sovrapposte, R/S variabili, PR/P incoerenti, asse non proposto, Q ≥ 1 mm, pattern proposti): caso 29 da 14 a 3, caso 26 da 9 a 3 |
+| Screenshot 3×4 senza striscia | P riconosciute dichiarate «spurie» per gli RR irregolari dei battiti tagliati ai bordi delle colonne → «fibrillazione atriale» falsa (caso 18) | Senza 5 s continui per derivazione le P riconosciute restano valide: caso 18 «ritmo sinusale» con STEMI/OMI anterolaterale «alto» e T iperacute; FA vera del caso 17 invariata |
 | Criteri | — | Onda T: definizione HATW pubblicata (Meyers 2025, eleggibilità per derivazione, media ≥ 0,7 in 2 contigue; coefficienti solo nella figura 2); anteprima dei criteri internazionali 2026 dell'ECG dell'atleta (ACC 29/10/2026) |
 
-Test: `tests/criteria_test.js` 139/139 (11 nuovi), altre suite invariate. Limiti: la ricostruzione del 6×2 resta instabile ad alcune risoluzioni (casi 4, 10, 14, 21, 28), il PR è sovrastimato di ~30 ms nei casi 11 e 31, il QT del caso 29 di ~30 ms; dettagli nella pull request.
+Test: `tests/criteria_test.js` 141/141 (13 nuovi), altre suite invariate. Limiti: la ricostruzione del 6×2 resta instabile ad alcune risoluzioni (casi 4, 10, 14, 21, 28), il PR differisce di ~30 ms dallo stampato nei casi 11 e 31 (sulla foto il PR di II misura ≈ 145–150 ms nel caso 31: differenza di definizione dell'inizio della P), il QT del caso 29 di ~30 ms; dettagli nella pull request.
 
 ## Novità 1.9.0 (27/12/2026)
 

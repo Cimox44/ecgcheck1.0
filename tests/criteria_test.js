@@ -467,5 +467,17 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   d5.intervalli.qrs = '114'; d5.morfologia = { rsrV1: true }; r = C.analizza(d5);
   t('… con QRS 114 e rSr′ → BBDx incompleto (AHA 2009), nessuna nota «QRS stretto»', ids(r).includes('bbdx-inc') && !ids(r).includes('rsr-v1'));
 }
+// 1.9.1 (caso 18): screenshot 3×4 SENZA striscia del ritmo – P riconosciute (PR 126, dispersione 40 ms) e RR irregolari da battiti
+// tagliati ai bordi delle colonne → nessuna «P spuria» né falsa FA; con una foto 6×2 la stessa lettura resta valutata come FA
+{
+  const Lr = (R, S, o) => Object.assign({ R, S, Q: 0, st: 0, st60: 0, T: 1.5, qrs: 90, n: 3 }, o || {});
+  const mkA = prof => ({ ok: true, source: 'foto', profile: prof, quality: { score: 75 }, leads: { I: Lr(5, 1), II: Lr(8, 1), III: Lr(4, 1.5), aVR: Lr(0, 6, { T: -1.5 }), aVL: Lr(3, 1), aVF: Lr(6, 1), V1: Lr(1, 8), V2: Lr(4, 10), V3: Lr(8, 6), V4: Lr(12, 3), V5: Lr(12, 1), V6: Lr(10, 0.5) },
+    glob: { qrs: 90, qt: 350, asse: 50 }, rhythm: { hr: 81, rr: [596, 644, 1134, 616, 830, 744, 1060], rrMean: 746, rrVar: 538, pPresenti: true, pSrc: 'II', pr: 126, prSpread: 40, nP: 6, lead: 'II + aVL + V2 + V5', pvc: 0, esv: 0, ectopic: 0 }, machine: {} });
+  const run = A => { const d = base(); const set = (p, v) => { const ks = p.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; AU.apply(A, d, set, { all: true }); d.fotoDaVerificare = true; return d; };
+  let d = run(mkA('Standard 3×4 senza striscia del ritmo'));
+  t('1.9.1 caso 18: screenshot 3×4 senza striscia, P in II con dispersione 40 ms e RR irregolari → nessuna FA, P mantenute', d.ritmo.ondeP !== 'fibrillazione' && !d.autoAF && !d.pSpurie);
+  d = run(mkA('Welch Allyn / Hillrom ELI 280 – 6×2 (5 s + 5 s)'));
+  t('… la stessa lettura su una foto 6×2 (5 s continui) → «P spurie» e FA proposta come prima (caso 17)', d.ritmo.ondeP === 'fibrillazione' && !!d.pSpurie);
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
