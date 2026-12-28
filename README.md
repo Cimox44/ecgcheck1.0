@@ -34,6 +34,15 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
 
+## Novità 1.9.3 (28/12/2026)
+
+Daily ECG 34 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale con frequenti extrasistoli ventricolari, ECG anormale»: FC 74, PR 127, QRS 95, QT/QTc 418/445, assi P-R-T 48/63/75) letto dall'app 1.9.2 come **«Distorsione terminale del QRS in V2–V3 – STEMI anterolaterale, IVA prossimale – attivare la rete STEMI»** (falso positivo grave) senza riconoscere le extrasistoli.
+
+- **Bigeminismo ventricolare**: con più di 1/3 di battiti prematuri la colonna veniva scartata («bigeminismo/FA: non si escludono battiti») → extrasistoli non dichiarate e QRS/ST delle extrasistoli mescolati alle misure di V1–V6. Ora i battiti prematuri ALTERNATI ai sinusali (accoppiamenti e pause coerenti, accoppiamento < 80% della pausa) con QRS VENTRICOLARE in tutti sono riconosciuti come bigeminismo, esclusi dalle misure e dichiarati («Ritmo sinusale con complessi prematuri ventricolari frequenti (bigeminismo ventricolare)»); FA e TA a conduzione variabile non soddisfano questi criteri. FC dagli intervalli N–N (non più dalla mediana con le pause post-extrasistoliche: 60 → 75/min).
+- **Distorsione terminale** (Lee/Walsh/Smith 2016: assenza di S E di onda J in V2 o V3 con STE anteriore): proposta automatica solo con ST ≥ 1,5 mm (o ≥ 25% della R) nella derivazione senza S e ST alla soglia di STEMI (per sesso ed età) in almeno una tra V2–V4. Una S assente in V3 con R alta e ST ~1 mm (transizione precoce, spesso con incisura J non visibile dalla foto) diventa una nota informativa.
+- **Daily ECG 33**: STE sotto soglia solo in V2–V3 → DD dello STE solo informativa (la scheda Funzione VS non dice più «ECG non normale» su un ECG normale); durata della P dalla foto ≥ 150 ms non mostrata (implausibile); asse proposto dalla lettura automatica non più etichettato «inserito».
+- Test: criteria 152/152, foto sintetiche 64/64 (bigeminismo sintetico).
+
 ## Novità 1.9.2 (28/12/2026)
 
 Daily ECG 32 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale, moderata anomalia dell'onda T, considerare ischemia inferiore [T −0,1+ mV in DII/aVF]»: FC 81, PR 141, QRS 102, QT/QTc 437/475, assi P-R-T 49/−4/−67, QTcB 510, QTcF 484).

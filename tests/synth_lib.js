@@ -72,7 +72,8 @@ function render(opt) {
   // 1.8.5: extrasistole ventricolare (opt.pvc = { idx, pre, leads }): il battito sinusale idx è sostituito da un battito
   // prematuro (pre ms dopo il precedente) con QRS/T propri e senza P; il battito successivo resta → pausa compensatoria
   const pvcT = new Set();
-  if (opt.pvc && beats[opt.pvc.idx] != null) { const tP = beats[opt.pvc.idx - 1] + opt.pvc.pre; beats[opt.pvc.idx] = tP; pvcT.add(tP); }
+  // 1.9.3: idx può essere un elenco (bigeminismo: battiti prematuri alternati ai sinusali)
+  if (opt.pvc) [].concat(opt.pvc.idx).forEach(ix => { if (beats[ix] != null && ix > 0) { const tP = beats[ix - 1] + opt.pvc.pre; beats[ix] = tP; pvcT.add(tP); } });
   const beatL = (LL, nmX, b) => pvcT.has(b) ? Object.assign({}, LL, { P: 0, pAbsent: true, prSeg: 0 }, (opt.pvc.leads || {})[nmX] || {}) : LL;
   rowsL.forEach((row, ri) => {
     const yb = gy0 + (topMm + ri * stepMm) * PX;

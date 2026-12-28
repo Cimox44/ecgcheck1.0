@@ -479,5 +479,46 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   d = run(mkA('Welch Allyn / Hillrom ELI 280 – 6×2 (5 s + 5 s)'));
   t('… la stessa lettura su una foto 6×2 (5 s continui) → «P spurie» e FA proposta come prima (caso 17)', d.ritmo.ondeP === 'fibrillazione' && !!d.pSpurie);
 }
+// 1.9.3 (Daily ECG 34): bigeminismo ventricolare nelle precordiali e S assente in V3 con ST sotto la soglia → nessuna
+// «distorsione terminale» proposta, nessuno STEMI; con ST anteriore alla soglia la distorsione resta proposta
+{
+  const Lr = (R, S, o) => Object.assign({ R, S, Q: 0, st: 0.3, st60: 0.3, T: 2, qrs: 88, n: 3 }, o || {});
+  const mkA = (v2, v3, rh) => ({ ok: true, source: 'foto', profile: 'Welch Allyn / Hillrom ELI 280 – 6×2 (5 s + 5 s)', quality: { score: 85 },
+    leads: { I: Lr(5, 0, { st: 0.5, st60: 0.3, T: 1.1 }), II: Lr(10, 0, { st: 0.6, st60: 0.5, T: 3.7 }), III: Lr(6, 0, { T: 3 }), aVR: Lr(0, 7.6, { st: -0.7, st60: -0.4, T: -2.5 }), aVL: Lr(0.5, 1.5, { st: 0, st60: -0.1, T: -1 }), aVF: Lr(8, 0, { st: 0.6, st60: 0.4, T: 3.4 }),
+      V1: Lr(0.6, 10.7, { st: 0.5, st60: 0.6, T: 1.8 }), V2: Lr(7, 2.2, v2), V3: Lr(16, 0, v3), V4: Lr(14, 0, { st: 0.8, st60: 0.7, T: 3.5 }), V5: Lr(10, 0, { st: 0.5, st60: 0.5, T: 2.4 }), V6: Lr(5.9, 0, { st: 0.5, st60: 0.2, T: 1.1 }) },
+    glob: { qrs: 88, qt: 400, asse: 64 }, rhythm: Object.assign({ hr: 75, rr: [789, 801], rrMean: 795, rrVar: 12, pPresenti: true, pSrc: 'II', pr: 150, prSpread: 20, nP: 6, lead: 'II + V2', pvc: 0, esv: 0, ectopic: 0 }, rh || {}), machine: {} });
+  const run = (A, pz) => { const d = base(); if (pz) d.paziente = pz; const set = (p, v) => { const ks = p.split('.'); let o = d; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks[ks.length - 1]] = v; }; AU.apply(A, d, set, { all: true }); d.fotoDaVerificare = true; return d; };
+  const omiF = r => r.reperti.filter(f => f.tag === 'omi' || f.id === 'distorsione');
+  let d = run(mkA({ st: 1.3, st60: 1.5, T: 3.8 }, { st: 0.9, st60: 1.0, T: 4.2 }, { pvc: 2, ectopic: 2, bigem: true }), { sesso: '', eta: '' });
+  let r = C.analizza(d);
+  t('1.9.3 caso 34: S assente in V3 con ST 1 mm (V2 1,5 mm, sotto la soglia) → nessuna distorsione terminale proposta', !d.pattern || !d.pattern.distorsioneTerminale);
+  t('… nota informativa «S assente … non è distorsione terminale», nessun reperto OMI', ids(r).includes('distorsione-sub') && r.reperti.find(f => f.id === 'distorsione-sub').livello === 'info' && !omiF(r).length);
+  t('… bigeminismo ventricolare riconosciuto → «Ritmo sinusale con complessi prematuri ventricolari frequenti (bigeminismo ventricolare)»', d.ritmo.ev === true && d.ritmo.bigeminismo === true && /frequenti \(bigeminismo ventricolare\)/.test(r.sintesi.conclusione.join(' ')));
+  d = run(mkA({ st: 2.4, st60: 2.6, T: 5 }, { st: 2.0, st60: 2.2, T: 6 }), { sesso: 'M', eta: '60' });
+  r = C.analizza(d);
+  t('… controllo: S assente in V3 con ST 2,2 mm e V2 2,6 mm (alla soglia) → distorsione terminale proposta come prima', d.pattern && d.pattern.distorsioneTerminale === true && ids(r).includes('distorsione'));
+  { const A = mkA({ st: 1.1, st60: 2.1, T: 3.8 }, { st: 0.6, st60: 1.3, T: 3.6 }); A.leads.V3.R = 1.9; d = run(A, { sesso: '', eta: '' }); }
+  t('… caso 18 (OMI IVA vero): V3 R 1,9 mm senza S con ST60 1,3 (≥ 25% della R) e V2 2,1 mm → distorsione terminale proposta', d.pattern && d.pattern.distorsioneTerminale === true);
+  d = run(mkA({ st: 1.2, st60: 1.4, T: 4 }, { st: 1.5, st60: 1.6, T: 4 }), { sesso: 'F', eta: '60' });
+  t('… donna: V3 senza S con ST 1,6 mm (soglia femminile 1,5 mm) → proposta', d.pattern && d.pattern.distorsioneTerminale === true);
+  d = run(mkA({ st: 1.3, st60: 1.5, T: 3.8 }, { st: 0.9, st60: 1.0, T: 4.2 }, { pvc: 1, ectopic: 1 }));
+  r = C.analizza(d);
+  t('… 1 extrasistole senza bigeminismo → «occasionali» come prima', /prematuri ventricolari occasionali/.test(r.sintesi.conclusione.join(' ')) && !d.ritmo.bigeminismo);
+}
+// 1.9.3 (Daily ECG 33): STE sotto soglia solo in V2–V3 → DD dello STE solo informativa, scheda Funzione VS coerente con «ECG normale»
+{
+  const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '87', rr: '690' }; d.intervalli = { pr: '166', qrs: '85', qt: '371', p: '100' }; d.asse = { gradi: '40' };
+  d.leads = normali(); d.leads.V2 = lead(7, 13, 1.0, 1.7, 7); d.leads.V3 = lead(14, 4, 1.2, 1.3, 8.6);
+  d.lowConf = { 'asse.gradi': 'asse calcolato dalla foto' };
+  const r = C.analizza(d), dd = r.reperti.find(f => f.id === 'ddx-ste');
+  t('1.9.3 caso 33: STE 1,7/1,3 mm solo in V2–V3 (uomo 60 anni, soglia 2 mm) → DD dello STE solo informativa', !dd || dd.livello === 'info');
+  const lv = LV.stima(r, d);
+  t('… scheda Funzione VS non più «ECG non normale» (coerente con la classificazione)', lv.ecg.cat !== 'indeterminata');
+  const ax = r.reperti.find(f => /^Asse/.test(f.titolo) && f.dettagli && f.dettagli.some(x => /^Asse QRS/.test(x)));
+  t('… asse dalla lettura automatica non etichettato «inserito»', !ax || !ax.dettagli.some(x => /\(inserito\)/.test(x)));
+  d.leads.V2 = lead(7, 13, 2.2, 2.6, 7); d.leads.V3 = lead(14, 4, 2.0, 2.3, 8.6);
+  const r2 = C.analizza(d), dd2 = r2.reperti.find(f => f.id === 'ddx-ste');
+  t('… controllo: STE sopra soglia in V2–V3 → la DD resta un reperto non informativo', !!dd2 && dd2.livello !== 'info');
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

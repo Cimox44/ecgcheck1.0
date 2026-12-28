@@ -253,6 +253,17 @@ const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /
   o = read2({ px: 8, hr: 73, phase: -500, leads: mk2() }, 'eli280');
   t('… senza battito prematuro → nessuna extrasistole', !ev(o) && !has(o, 'extrasistoli'), info(o));
 }
+/* ---------------- 1.9.3 (Daily ECG 34): bigeminismo ventricolare nella colonna delle precordiali ---------------- */
+{
+  const W = (v, J, T) => ({ v, qrs: v[v.length - 1][0], J, T });
+  const pvcP = { V1: W([[0, 0], [40, 9], [110, 1], [140, null]], -1, -3), V2: W([[0, 0], [40, 16], [110, 2], [140, null]], -1, -3), V3: W([[0, 0], [40, 16], [110, 2], [140, null]], -0.8, -2),
+    V4: W([[0, 0], [40, 9], [110, 1], [140, null]], -0.5, -1.5), V5: W([[0, 0], [35, -6], [110, -1], [140, null]], 0.5, 1.5), V6: W([[0, 0], [35, -7], [110, -1], [140, null]], 0.5, 2) };
+  let o = read2({ px: 8, hr: 60, phase: -150, leads: mk2(), pvc: { idx: [6, 8], pre: 450, leads: pvcP } }, 'eli280');
+  t('1.9.3 · bigeminismo ventricolare nelle precordiali (N–EV–N–EV–N, accoppiamento 450 ms) → extrasistoli e bigeminismo riconosciuti', !!(o.d.ritmo && o.d.ritmo.ev && o.d.ritmo.bigeminismo) && /bigeminismo/.test(o.r.sintesi.conclusione.join(' ')), info(o));
+  t('… FC del ritmo sinusale di base (60 ± 4), nessuno STEMI/OMI né distorsione terminale', Math.abs(o.r.misure.fc - 60) <= 4 && !o.r.reperti.some(f => f.tag === 'omi' || f.id === 'distorsione'), info(o));
+  o = read2({ px: 8, hr: 60, phase: -150, leads: mk2(), pvc: { idx: [6, 8], pre: 450, leads: {} } }, 'eli280');
+  t('… battiti prematuri alternati con QRS UGUALE ai sinusali → nessun bigeminismo ventricolare', !(o.d.ritmo && o.d.ritmo.bigeminismo) && !(o.d.ritmo && o.d.ritmo.ev), info(o));
+}
 /* ---------------- 1.9.0 (modulo «Aritmie»): tachicardia a QRS largo sintetica ---------------- */
 {
   const W = (v, T) => ({ v, qrs: v[v.length - 1][0], P: 0, pAbsent: true, T, tPeak: 200, tW: 30 });

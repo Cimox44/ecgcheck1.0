@@ -1727,6 +1727,7 @@
         accN.sort((a, b) => a.t - b.t);
         const ends = list.map(o => { const sg = segs.find(x => x.name === o.nm); return sg ? (sg.x1 / pxmm / speed * 1000 - offOf(o.nm) / pxmm / speed * 1000) : null; }).filter(v => v !== null);
         colAcc[ci] = { acc: accN.map(a => a.t), end: ends.length ? median(ends) : null };
+        ectopic.colAcc = colAcc; // 1.9.3: battiti di consenso per l'RR di base N–N
         if (opts.debug) console.log('ect col', ci, 'fine', colAcc[ci].end && Math.round(colAcc[ci].end), list.map(o => o.nm + ':' + o.ts.map(Math.round).join('/')).join(' '));
       });
       Object.keys(byCol).forEach(ci => {
@@ -1760,8 +1761,27 @@
             if (opts.debug) console.log('  ectopico candidato a fine colonna', Math.round(tL), 'pre', Math.round(preL), 'post', post === null ? '-' : Math.round(post), 'fine colonna', Math.round(cEnd));
           }
         }
-        if (!ect.length || ect.length > acc.length * 0.34) return; // bigeminismo/FA: non si escludono battiti
+        /* 1.9.3 (Daily ECG 34, ELI 280 «ritmo sinusale con frequenti extrasistoli ventricolari»: nella colonna delle
+           precordiali battiti N–EV–N–EV–N con accoppiamento 560–580 ms e pausa 1010–1030 ms): con più di 1/3 di battiti
+           prematuri la colonna veniva scartata («bigeminismo/FA: non si escludono battiti») → extrasistoli non dichiarate e
+           QRS/ST delle extrasistoli mescolati alle misure di V1–V6 (R alta senza S in V3 → falsa distorsione terminale).
+           BIGEMINISMO accettato solo se: battiti prematuri ALTERNATI ai battiti di base (indici i, i+2, …), accoppiamenti e
+           pause coerenti (max ≤ 1,2 × min), accoppiamento < 80% della pausa, al massimo metà dei battiti, e QRS
+           VENTRICOLARE in tutti (sotto); nella FA e nella TA a conduzione variabile i cicli non alternano in modo regolare
+           e il QRS non cambia (casi 10 e 17 invariati). */
+        let bigem = false;
+        if (ect.length > acc.length * 0.34) {
+          const idx = ect.map(t => acc.indexOf(t));
+          const pres = idx.map(i => acc[i] - acc[i - 1]), posts = idx.map(i => acc[i + 1] - acc[i]);
+          const coer = a => Math.max.apply(null, a) <= Math.min.apply(null, a) * 1.2;
+          bigem = ect.length >= 2 && ect.length <= Math.ceil(acc.length / 2) && !Object.keys(lastOnly).length &&
+            idx.every((i, k) => k === 0 || i - idx[k - 1] === 2) && coer(pres) && coer(posts) && Math.max.apply(null, pres) < Math.min.apply(null, posts) * 0.8;
+          if (opts.debug) console.log('  bigeminismo?', bigem, 'accoppiamenti', pres.map(Math.round).join('/'), 'pause', posts.map(Math.round).join('/'));
+          if (!bigem) return; // FA / TA a conduzione variabile / battiti mal riconosciuti: non si escludono battiti
+        }
+        if (!ect.length) return;
         // morfologia: per ogni derivazione confronto del battito ectopico con la mediana dei battiti di base
+        const cls = {};
         ect.forEach(te => {
           let diff = 0, nCmp = 0;
           list.forEach(o => {
@@ -1778,10 +1798,17 @@
           const vent = nCmp >= 3 && (diff >= nCmp * 0.75 || (fullC[te] && diff >= nCmp * 0.5));
           const sopra = !vent && nCmp >= 3 && diff <= 1 && preI < md * 0.8;
           if (opts.debug) console.log('  ectopico', Math.round(te), 'confronti', nCmp, 'diversi', diff, 'pausa compensatoria', !!fullC[te], vent ? 'ventricolare' : sopra ? 'sopraventricolare' : 'incerto');
+          cls[te] = { vent, sopra, nCmp, diff };
+        });
+        // 1.9.3: il bigeminismo vale solo se TUTTI i battiti prematuri hanno QRS ventricolare
+        if (bigem && !ect.every(te => cls[te] && cls[te].vent)) { if (opts.debug) console.log('  bigeminismo scartato: QRS non ventricolare in tutti'); return; }
+        ect.forEach(te => {
+          const { vent, sopra, nCmp, diff } = cls[te];
           // 1.8.5: il candidato a fine colonna vale solo come extrasistole ventricolare (QRS diverso in ≥ 75% dei confronti)
           if (lastOnly[te] && !(nCmp >= 3 && diff >= nCmp * 0.75)) { lastOnly[te] = 'no'; return; }
           ectopic.n++; if (vent) ectopic.nV++; else if (sopra) ectopic.nS++;
         });
+        if (bigem) ectopic.bigem = true;
         for (let k = ect.length - 1; k >= 0; k--) if (lastOnly[ect[k]] === 'no') ect.splice(k, 1);
         if (!ect.length) return;
         ectopic.times[ci] = ect;
@@ -1899,10 +1926,19 @@
       // 1.6.2: le extrasistoli si dichiarano solo su un ritmo con onde P riconosciute (ritmo sinusale di base): nel flutter/
       // nella TA a conduzione variabile e nella FA i cicli «prematuri» non sono extrasistoli (caso 10)
       const ectOk = ectopic.n && pInfo && pInfo.pPresenti;
-      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + '), ectopic: ectOk ? ectopic.n : 0, pvc: ectOk ? ectopic.nV : 0, esv: ectOk ? ectopic.nS : 0 };
+      rhythm = { rr: useRR, rrMean: m, hr: 60000 / m, rrVar: useRR.length >= 3 ? pctl(useRR, 0.9) - pctl(useRR, 0.1) : 0, pPresenti: pInfo ? pInfo.pPresenti : false, pSrc: pInfo ? pInfo.src : null, pr, prSpread: pInfo ? pInfo.prSpread : null, pkSpread: pInfo ? pInfo.pkSpread : null, pDur: pInfo && pInfo.pPresenti ? pInfo.pDur : null, lead: rhythmSources.map(s => s.name).join(' + '), ectopic: ectOk ? ectopic.n : 0, pvc: ectOk ? ectopic.nV : 0, esv: ectOk ? ectopic.nS : 0, bigem: !!(ectOk && ectopic.bigem) };
       // 1.6.2: con extrasistoli l'RR di base esclude il battito prematuro e la pausa che lo segue (RR entro ± 15% dell'RR
       // del ritmo già stimato: mai un RR di base costruito su battiti persi, caso 20 alla risoluzione originale)
-      if (ectOk && cons && cons.rr.length >= 4) { const base = cons.rr.filter(v => v > m * 0.85 && v < m * 1.15); if (base.length >= 3) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); } }
+      /* 1.9.3 (Daily ECG 34, bigeminismo nelle precordiali): l'RR «del ritmo» mescolava cicli sinusali (790–800 ms) e pause
+         post-extrasistoliche (1010–1030 ms) → mediana 1007 ms, FC 60 invece di 74–75. Prima scelta: i soli intervalli N–N
+         dei battiti di consenso (nessuno dei due battiti ectopico), entro ± 15% della loro mediana; altrimenti la regola 1.6.2 */
+      let nnDone = false;
+      if (ectOk && ectopic.colAcc) {
+        const nn = [];
+        Object.keys(ectopic.colAcc).forEach(ci => { const a = ectopic.colAcc[ci].acc || [], et = ectopic.times[ci] || []; const isE = t => et.some(u => Math.abs(u - t) <= 110); for (let i = 1; i < a.length; i++) if (!isE(a[i]) && !isE(a[i - 1])) nn.push(a[i] - a[i - 1]); });
+        if (nn.length >= 2) { const near = (a, c) => a.filter(v => v > c * 0.85 && v < c * 1.15); let base = near(nn, median(nn)); if (base.length >= 2) base = near(base, median(base)); if (base.length >= 2) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); nnDone = true; } }
+      }
+      if (!nnDone && ectOk && cons && cons.rr.length >= 4) { const base = cons.rr.filter(v => v > m * 0.85 && v < m * 1.15); if (base.length >= 3) { rhythm.rr = base; rhythm.rrMean = median(base); rhythm.hr = 60000 / rhythm.rrMean; rhythm.rrVar = pctl(base, 0.9) - pctl(base, 0.1); } }
     }
     if (rrMed) Object.keys(leads).forEach(k => {
       const L = leads[k]; const exp = (L.durS || 0) * 1000 / rrMed;

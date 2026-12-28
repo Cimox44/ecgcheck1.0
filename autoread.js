@@ -222,11 +222,28 @@
        Definizione: assenza sia dell'onda S sia dell'onda J in V2 o V3 (Lee DH, Walsh B, Smith SW. Am J Emerg Med
        2016;34:2182-2185: 0/171 ripolarizzazioni precoci benigne; grado 3 di ischemia di Birnbaum-Sclarovsky). Dalla foto
        l'onda J (notch) non è riconoscibile: proposta come «da verificare». */
-    delete data.autoTQD;
+    delete data.autoTQD; delete data.autoTQDsub;
     if (!unrel && opts.all !== false) {
       const qG = (A.glob || {}).qrs;
-      const tqd = ['V2', 'V3'].filter(k => { const l = A.leads[k]; if (!l || l.unrel || l.sLim || l.rVar || stEsclusi.indexOf(k) >= 0) return false; const ste = Math.max(l.st != null ? l.st : -9, l.st60 != null ? l.st60 : -9); return l.R != null && l.R >= 1 && l.S != null && l.S < 0.3 && ste >= 1; });
-      if (tqd.length && (qG == null || qG < 120)) { set('pattern.distorsioneTerminale', true); lowConf['pattern.distorsioneTerminale'] = 'proposta dalla lettura automatica: S assente con ST sopraslivellato in ' + tqd.join(', ') + ' – verifica che non ci sia un\'onda J (notch)'; data.autoTQD = tqd; }
+      const steOf = l => Math.max(l.st != null ? l.st : -9, l.st60 != null ? l.st60 : -9);
+      const tqd = ['V2', 'V3'].filter(k => { const l = A.leads[k]; if (!l || l.unrel || l.sLim || l.rVar || stEsclusi.indexOf(k) >= 0) return false; return l.R != null && l.R >= 1 && l.S != null && l.S < 0.3 && steOf(l) >= 1; });
+      /* 1.9.3 (Daily ECG 34, ELI 280 «ritmo sinusale con frequenti extrasistoli ventricolari, ECG anormale»): in V3 R alta
+         (~16 mm) con transizione precoce, S assente e ST di ~1 mm con un'INCISURA terminale (onda J) che dalla foto non si
+         vede → «distorsione terminale» proposta in automatico → STEMI «alto», IVA prossimale, rete STEMI: FALSO POSITIVO.
+         La distorsione terminale (Lee, Walsh, Smith. Am J Emerg Med 2016;34:2182) è l'assenza di S E di onda J in V2 o V3
+         in un paziente con STE anteriore: lo ST è così alto da «sollevare» la S. Una S assente con STE ≤ 1–1,5 mm e R alta
+         è anatomia (transizione precoce), non distorsione. Dalla foto la proposta automatica richiede ora STE ≥ 1,5 mm o
+         ≥ 25% della R nella derivazione senza S E STE pari alla soglia di STEMI (IV/V UDMI, per sesso ed età) in almeno una tra V2–V4;
+         altrimenti resta una nota informativa («S assente con STE sotto la soglia») che invita a verificare l'onda J. */
+      if (tqd.length && (qG == null || qG < 120)) {
+        const pz = data.paziente || {}, sx = pz.sesso, et = pz.eta !== undefined && pz.eta !== null && pz.eta !== '' && isFinite(+pz.eta) ? +pz.eta : null;
+        const soglia = k => (k === 'V2' || k === 'V3') ? (sx === 'F' ? 1.5 : (et !== null && et < 40 ? 2.5 : 2.0)) : 1.0;
+        const anteriore = ['V2', 'V3', 'V4'].some(k => { const l = A.leads[k]; return l && !l.unrel && stEsclusi.indexOf(k) < 0 && steOf(l) >= soglia(k); });
+        // ST «forte» rispetto al QRS: ≥ 1,5 mm oppure ≥ 25% della R (caso 18, OMI della IVA vero: V3 R 1,9 mm, ST60 1,3 mm)
+        const forte = tqd.filter(k => { const l = A.leads[k], e = steOf(l); return e >= 1.5 || (l.R > 0 && e / l.R >= 0.25); });
+        if (anteriore && forte.length) { set('pattern.distorsioneTerminale', true); lowConf['pattern.distorsioneTerminale'] = 'proposta dalla lettura automatica: S assente con ST sopraslivellato in ' + forte.join(', ') + ' – verifica che non ci sia un\'onda J (notch)'; data.autoTQD = forte; }
+        else data.autoTQDsub = tqd.map(k => ({ l: k, ste: r1(steOf(A.leads[k])), r: r1(A.leads[k].R) }));
+      }
     }
     // 1.7.0 (richiesta C, sicurezza): PR sottoslivellato rispetto al TP solo con onde P riconosciute, PR ≤ 220 ms (con
     // PR lungo il «TP» cade sulla P), valori plausibili (−0,5…−2,5 mm) in ≥ 3 derivazioni di cui ≥ 1 periferica e ≥ 1
@@ -417,7 +434,9 @@
       if (R0 && !unrel && (R0.pvc || R0.esv)) {
         if (R0.pvc) { set('ritmo.ev', true); lowConf['ritmo.ev'] = R0.pvc + ' extrasistol' + (R0.pvc > 1 ? 'i' : 'e') + ' ventricolar' + (R0.pvc > 1 ? 'i' : 'e') + ' riconosciut' + (R0.pvc > 1 ? 'e' : 'a') + ' dalla lettura automatica (battito prematuro con QRS diverso e pausa): verifica'; }
         if (R0.esv) { set('ritmo.esv', true); lowConf['ritmo.esv'] = R0.esv + ' battit' + (R0.esv > 1 ? 'i prematuri' : 'o prematuro') + ' con QRS simile (sopraventricolare?) dalla lettura automatica: verifica'; }
-        data.autoEct = { pvc: R0.pvc || 0, esv: R0.esv || 0 };
+        // 1.9.3 (Daily ECG 34): bigeminismo ventricolare riconosciuto (EV alternate ai battiti sinusali)
+        if (R0.pvc && R0.bigem) { set('ritmo.bigeminismo', true); lowConf['ritmo.bigeminismo'] = 'bigeminismo ventricolare dalla lettura automatica (extrasistoli alternate ai battiti sinusali): verifica'; }
+        data.autoEct = { pvc: R0.pvc || 0, esv: R0.esv || 0, bigem: !!R0.bigem };
       } else delete data.autoEct;
       // 1.5.4: S di V1–V3 che toccano/attraversano la riga sottostante (valore minimo o derivazione illeggibile):
       // segnale di voltaggi alti da misurare (IVS con BBS, caso 15)
