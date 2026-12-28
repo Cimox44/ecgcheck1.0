@@ -8,10 +8,10 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.9.0',
-    criteriaVersion: '2026.12.27c',
-    lastReview: '2026-12-27',
-    nextReview: '2026-12-28',
+    version: '1.9.1',
+    criteriaVersion: '2026.12.28a',
+    lastReview: '2026-12-28',
+    nextReview: '2027-01-04',
     riferimenti: [
       'Brugada P et al. Circulation 1991;83:1649; Vereckei A et al. Heart Rhythm 2008;5:89; Pava LF et al. Heart Rhythm 2010;7:922; Jastrzębski M et al. Europace 2016;18:578; Moccetti F et al. JACC Clin Electrophysiol 2022;8:831 (diagnosi differenziale della tachicardia a QRS largo, modulo «Aritmie» 1.9.0)',
       'Brugada J et al. 2019 ESC Guidelines SVT (Eur Heart J 2020;41:655); Zeppenfeld K et al. 2022 ESC Guidelines VA/SCD (Eur Heart J 2022;43:3997); Soar J et al. ERC 2025 ALS (modulo «Aritmie» 1.9.0)',
@@ -131,6 +131,19 @@
   function L(d, l) { return (d.leads && d.leads[l]) || {}; }
   function st(d, l) { return n(L(d, l).st); }
   function amp(d, l, k) { return n(L(d, l)[k]); }
+  /* 1.9.1 (caso 1 a 2200 px: ST di III 1,0 mm al punto J ma 0,4 mm a J+60, II 0,9 mm → «STE III > II» e quindi «STE diffuso: elementi
+     CONTRO la pericardite – favorire OMI», STEMI «alto»; alle altre risoluzioni III non era letto). «STE III > II» (Witting 2020, OR 21
+     per STEMI; Almansori 2010) descrive un sopraslivellamento del tratto ST, non un punto J isolato: dalla FOTO (errore di lettura
+     ± 0,2–0,3 mm) conta solo se III supera II di almeno 0,2 mm e lo ST di III resta ≥ 0,5 mm anche a J+60 (caso 10: III 1,2 / J+60 0,8 contro II 1,0 → valido). Con ST inseriti
+     o corretti a mano vale la regola semplice. */
+  function steIIIgtII(d, min) {
+    const a = st(d, 'III'), b = st(d, 'II'); min = min == null ? 0.5 : min;
+    if (a === null || b === null || !(a > b) || a < min) return false;
+    const man = d.manual || {};
+    if (!d.fotoDaVerificare || man['leads.III.st'] || man['leads.II.st']) return true;
+    const a60 = n(L(d, 'III').st60);
+    return a - b >= 0.2 - 1e-9 && (a60 === null || a60 >= 0.5);
+  }
   function qrsAmp(d, l) {
     const r = amp(d, l, 'r'), s = amp(d, l, 's');
     if (r === null && s === null) return null;
@@ -917,6 +930,15 @@
         'AHA/ACCF/HRS 2009');
     }
     ctx.rbbb = rbbb; ctx.lbbb = lbbb;
+    // 1.9.1 (Daily ECG 30): rSr′ in V1 con QRS < 110 ms dalla lettura automatica → ritardo di conduzione destro minore / variante normale
+    if (!rbbb && !lbbb && d.autoRsrV1 && !F.has('bbdx-inc') && (qrs === null || qrs < 110) && !(d.manual || {})['morfologia.rsrV1']) {
+      const a = d.autoRsrV1;
+      F.add(CAT.COND, 'rsr-v1', 'rSr′ in V1 con QRS stretto: ritardo di conduzione destro minore / variante normale', LIV.INFO,
+        ['R′ ' + f1(a.rp) + ' mm dopo S ' + f1(a.s) + ' mm (r iniziale ' + f1(a.r) + ' mm) con QRS ' + (qrs !== null ? r0(qrs) : a.qrs) + ' ms: NON è un blocco di branca destra incompleto, che richiede QRS 110–119 ms (AHA/ACCF/HRS 2009).',
+          'Frequente nei soggetti sani (≈ 2–3%), negli atleti e con petto escavato; DD: elettrodi V1–V2 posizionati troppo in alto (r′ con P negativa in V1), IVD o sovraccarico destro (R′ alta, asse destro), Brugada tipo 2 (r′ ampia «a sella» con ST sopraslivellato ≥ 0,5 mm), estensione posteriore di un IM (R larga in V1–V2).',
+          'Valore letto dalla foto: verifica la morfologia di V1 sul tracciato.'],
+        'Surawicz B et al. AHA/ACCF/HRS 2009 parte III (Circulation 2009;119:e235); Baranchuk A et al. Brugada 2012 (r′ di V1–V2)');
+    }
 
     // Emiblocchi
     const asse = m.asse;
@@ -952,13 +974,19 @@
     }
   }
 
-  function analizzaAsse(d, m, F) {
+  function analizzaAsse(d, m, F, ctx) {
     const a = m.asse;
     if (a === undefined || a === null) return;
     const det = ['Asse QRS ' + a + '° (' + m.asseFonte + ').'];
+    // 1.9.1 (Daily ECG 30: IM inferiore pregresso con asse −32°): con onde Q patologiche inferiori l'emiblocco anteriore sinistro NON è
+    // diagnosticabile – le Q da necrosi inferiore spostano da sole l'asse a sinistra (AHA/ACCF/HRS 2009 parte III: i criteri dell'EAS
+    // valgono in assenza di IM inferiore; Elizari MV et al. Circulation 2007;115:1154)
+    const qInf = !!(ctx && (ctx.qPat || []).some(t => /inferiore/.test(t.nome)));
+    if (qInf && F.has('eas') && !F.has('bifasc') && !F.has('bifasc-bav1')) { F.list = F.list.filter(f => f.id !== 'eas'); ctx.easNonDiagn = true; }
+    if (qInf && a < -30 && a >= -90) det.push('Onde Q patologiche inferiori: la deviazione assiale sinistra può essere dovuta alla necrosi inferiore; l\'emiblocco anteriore sinistro non è diagnosticabile con IM inferiore (AHA/ACCF/HRS 2009 parte III; Elizari 2007).');
     if (a >= -30 && a <= 90) F.add(CAT.ASSE, 'asse-n', 'Asse normale', LIV.NORM, det, 'AHA/ACCF/HRS 2009');
     // 1.6.2: con emiblocco anteriore sinistro riconosciuto la deviazione assiale è spiegata (non ripetuta in conclusione)
-    else if (a < -30 && a >= -90) F.add(CAT.ASSE, 'asse-sx', 'Deviazione assiale sinistra' + (F.has('eas') ? ' (da emiblocco anteriore sinistro)' : ''), F.has('eas') ? LIV.INFO : LIV.ALTO, det.concat(['Cause: EAS, IVS, IM inferiore, pre-eccitazione.']), 'AHA/ACCF/HRS 2009');
+    else if (a < -30 && a >= -90) F.add(CAT.ASSE, 'asse-sx', 'Deviazione assiale sinistra' + (F.has('eas') ? ' (da emiblocco anteriore sinistro)' : qInf ? ' (onde Q inferiori: emiblocco anteriore sinistro non diagnosticabile)' : ''), F.has('eas') ? LIV.INFO : LIV.ALTO, det.concat(['Cause: EAS, IVS, IM inferiore, pre-eccitazione.']), 'AHA/ACCF/HRS 2009');
     else if (a > 90 && a <= 180) F.add(CAT.ASSE, 'asse-dx', 'Deviazione assiale destra', LIV.ALTO, det.concat(['Cause: IVD, EPS, EP acuta, IM laterale, BPCO, destrocardia/inversione elettrodi.']), 'AHA/ACCF/HRS 2009');
     else F.add(CAT.ASSE, 'asse-estremo', 'Deviazione assiale estrema (asse "nord-ovest")', LIV.CRIT, det.concat(['Fortemente suggestiva di TV se QRS largo; escludere inversione degli elettrodi.']), 'AHA/ACCF/HRS 2009');
   }
@@ -1376,7 +1404,11 @@
       // la S di V4 non si leggeva): in un RS di transizione la «concordanza» non è definita; dalla foto uno STE < 1,5 mm accanto a
       // una derivazione con S dominante e STE proporzionato non è un criterio positivo, ma va misurato
       const iV = ['V1', 'V2', 'V3', 'V4', 'V5'].indexOf(l), pv = iV > 0 ? ['V1', 'V2', 'V3', 'V4', 'V5'][iV - 1] : null;
-      const trans = d.fotoDaVerificare && !man['leads.' + l + '.st'] && pos && iV > 1 && ss >= 0.3 * rr && stv >= 1 && stv < 1.5 && (amp(d, pv, 's') || 0) > (amp(d, pv, 'r') || 0) && st(d, pv) !== null && st(d, pv) >= stv;
+      // 1.9.1 (caso 14 a 1800 px: la S di V3, profonda 25,7 mm, scende fino alla linea di base di V4 e il tracciatore di V4 la risale →
+      // R di V4 letta 21,5 mm invece di ≈ 6,7 e «Smith-Sgarbossa positivo» falso): con la S della derivazione precedente ≥ 15 mm la R
+      // letta dalla foto non è attendibile (tratto d'inchiostro condiviso con la riga sopra) e vale la stessa regola della transizione RS
+      const sovrSopra = d.fotoDaVerificare && !man['leads.' + l + '.r'] && iV > 1 && (amp(d, pv, 's') || 0) >= 15;
+      const trans = d.fotoDaVerificare && !man['leads.' + l + '.st'] && pos && iV > 1 && (ss >= 0.3 * rr || sovrSopra) && stv >= 1 && stv < 1.5 && (amp(d, pv, 's') || 0) > (amp(d, pv, 'r') || 0) && st(d, pv) !== null && st(d, pv) >= stv;
       if (trans) { riga.esito = 'transizione RS: ST da misurare'; transiz.push(l + ' (R ' + f1(rr) + ' / S ' + f1(ss) + ', ST ' + f1(stv) + ' mm)'); righe.push(riga); return; }
       if (pos && stv >= 1) { hits.push(l + ': STE concordante ' + f1(stv) + ' mm'); c5 = true; riga.esito = 'POSITIVO (STE concordante)'; }
       if (!pos && stv <= -1 && ['V1', 'V2', 'V3'].includes(l)) { hits.push(l + ': STD concordante ' + f1(stv) + ' mm in V1–V3'); c3 = true; riga.esito = 'POSITIVO (STD concordante V1–V3)'; }
@@ -2012,7 +2044,7 @@
     const recip = LEADS.filter(l => !['aVR', 'V1'].includes(l) && stv[l] !== null && stv[l] <= -0.5);
     const inf = ['II', 'III', 'aVF'].some(l => ste.includes(l));
     const stdAVL = stv.aVL !== null && stv.aVL <= -0.5;
-    const iii = stv.III !== null && stv.II !== null && stv.III > stv.II && stv.III >= 0.5;
+    const iii = steIIIgtII(d, 0.5); // 1.9.1: dalla foto con margine (vedi steIIIgtII)
     const iiGt = stv.III !== null && stv.II !== null && stv.II >= 0.5 && stv.II > stv.III;
     const sh = d.autoSTShape || {};
     const concavi = (sh.concavo || []).filter(l => ste.includes(l)), convessi = (sh.convesso || []).filter(l => ste.includes(l));
@@ -2150,7 +2182,7 @@
       if (pericSegni.length && (diffuse.length >= 5 || p.prDep || p.prAVR)) {
         const contro = [];
         if (reciproci.length) contro.push('sottoslivellamenti reciproci in ' + reciproci.join(', '));
-        if (stv.III !== null && stv.II !== null && stv.III > stv.II && stv.III >= 0.5) contro.push('STE III > II');
+        if (steIIIgtII(d, 0.5)) contro.push('STE III > II');
         // 1.3.3: STD in aVL ≥ 0,5 mm (valori minori sono nel rumore di misura, soprattutto da foto)
         if (stv.aVL !== null && stv.aVL <= -0.5) contro.push('STD in aVL');
         else if (stv.aVL !== null && stv.aVL < 0 && pericSegni.length) pericSegni.push('STD minimo in aVL (' + f1(stv.aVL) + ' mm): verificalo sul tracciato, se reale favorisce l\'IMA inferiore');
@@ -2172,7 +2204,9 @@
         // territori, oppure con PR sottoslivellato / segno di Spodick (solo pericardite)
         const ste1 = diffuse.filter(l => stv[l] >= (/^V[23]$/.test(l) ? 2 : 1));
         const steForte = ste1.length >= 4 && territorioDi(ste1).length >= 2;
-        const recForte = reciproci.filter(l => stv[l] <= -1).length > 0 || (stv.III !== null && stv.II !== null && stv.III > stv.II && stv.III >= 1);
+        const recForte = reciproci.filter(l => stv[l] <= -1).length > 0 || steIIIgtII(d, 1) ||
+          // 1.9.1: STD in aVL (≥ 0,5 mm) con STE inferiore ≥ 1 mm in ≥ 2 derivazioni (Bischof & Smith 2016: 154/154 STEMI inferiori, 0/49 pericarditi)
+          (stv.aVL !== null && stv.aVL <= -0.5 && ['II', 'III', 'aVF'].filter(l => stv[l] !== null && stv[l] >= 1).length >= 2);
         // 1.8.4 (Daily ECG 30: bradicardia sinusale con IM inferiore pregresso, falso «Pattern ECG di pericardite acuta»): il segno di
         // Spodick PROPOSTO dalla lettura automatica (TP discendente letto dalla foto, non confermato a mano) è un indizio debole
         // (29% delle pericarditi; imitato da linea di base inclinata, bradicardia e T lunghe) e da solo non trasforma uno STE lieve
@@ -2793,7 +2827,7 @@
     // RVH prima dell'EPS (diagnosi di esclusione)
     analizzaIV(d, m, F, ctx);
     analizzaQ(d, m, F, ctx);
-    analizzaAsse(d, m, F);
+    analizzaAsse(d, m, F, ctx);
     analizzaCamere(d, m, F, ctx);
     if (ctx.rvhProbabile && F.has('eps')) {
       F.list.find(f => f.id === 'eps').dettagli.push('ATTENZIONE: criteri di IVD presenti, l\'EPS potrebbe non essere diagnosticabile.');
@@ -2888,13 +2922,16 @@
     // «ECG ai limiti della norma»), dichiarata solo quando la conclusione contiene il ritmo sinusale e al più reperti
     // minori (alterazioni aspecifiche di ST-T, QRS ai limiti, ripolarizzazione precoce senza caratteristiche di rischio)
     const MINORI = ['st-t-aspec', 'rp', 'std-iso', 'std-asc', 'bassi-volt-lim', 'scarsa-r', 'ivd-poss', 'pr-corto'];
-    const sinNorm = ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF;
+    // 1.9.1 (caso 29: «bradicardia sinusale … ECG ai limiti della norma» stampato dall'ELI 280, come nel caso 25; l'app non dava alcuna
+    // classificazione): la bradicardia sinusale ≥ 40/min senza altri reperti è classificata «ai limiti della norma» (mai «normale»)
+    const bradiSin = !!(ritmoF && /^Bradicardia sinusale/.test(ritmoF.titolo) && !esF && m.fc !== null && m.fc >= 40);
+    const sinNorm = (ritmoF && /^(Ritmo sinusale|Aritmia sinusale)/.test(ritmoF.titolo) && !esF) || bradiSin;
     const anom = F.list.some(f => f !== ritmoF && f.cat !== CAT.QUALITA && f.cat !== CAT.RITMO && f.id !== 'ddx-ste' && [LIV.CRIT, LIV.ALTO, LIV.MOD].indexOf(f.livello) >= 0 && MINORI.indexOf(f.id) < 0);
     const minori = F.list.filter(f => ['st-t-aspec', 'bassi-volt-lim', 'qt-lim'].indexOf(f.id) >= 0 || (f.id === 'rp' && f.livello === LIV.NORM));
     // 1.8.0 (caso 11, screenshot: III, aVF e V6 non lette → «ECG normale» con Q inferiori non valutate): nessuna classificazione
     // complessiva se dalla foto mancano due derivazioni contigue o più di 2 derivazioni
     const nlT = d.fotoDaVerificare ? nonLette : [], territ = nlT.length > 2 || CONTIG.some(c => nlT.indexOf(c[0]) >= 0 && nlT.indexOf(c[1]) >= 0);
-    const classe = !sinNorm || territ || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length ? 'limiti' : 'normale';
+    const classe = !sinNorm || territ || anom || (auto && auto.livello === 'insufficiente') ? null : minori.length || bradiSin ? 'limiti' : 'normale';
     return {
       meta: META,
       misure: m,

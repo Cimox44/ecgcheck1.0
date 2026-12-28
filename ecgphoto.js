@@ -2097,6 +2097,7 @@
         const nJ = Object.values(leads).filter(l => !l.unrel && l.jw >= 1).length; // con onde J in ≥ 2 derivazioni: durata dalle sole derivazioni senza onda J
         if (q0 != null && pxmm / upK >= 4.5 && nJ < 2) glob.qrs = Math.round(0.7 * q0 + 0.3 * median(q1));
         if (tq.length >= 3) glob.qt = Math.round(median(tq));
+        glob.prOnDelay = dP.length >= 3 ? Math.round(median(dP)) : null; // ritardo dell'inizio del QRS nella derivazione delle P rispetto all'inizio globale
         if (glob.pr != null && glob.qrs >= 120 && dP.length >= 3) { const d = median(dP); if (d > 0 && d <= 40) { glob.pr = Math.round(glob.pr - d); if (rhythm) rhythm.pr = glob.pr; } }
         if (opts.debug) console.log('intervalli globali: QRS', q0, '→', glob.qrs, 'QT', t0g, '→', glob.qt, 'PR', glob.pr);
       }

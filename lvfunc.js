@@ -51,7 +51,10 @@
     const segni = [];
     GRUPPI.forEach(g => {
       const hit = g.tag ? R.some(f => f.tag === g.tag) : g.ids.some(has);
-      if (hit) segni.push({ k: g.k, nome: g.nome, magg: g.magg });
+      if (!hit) return;
+      // 1.9.1 (Daily ECG 30): con onde Q inferiori la deviazione assiale sinistra è spiegata dalla necrosi e l'EAS non è diagnosticabile
+      if (g.k === 'asse' && !has('eas') && R.some(f => (f.id === 'q-pat-auto' || f.id === 'q-pat') && /inferiore/.test(f.titolo))) { segni.push({ k: g.k, nome: 'Deviazione assiale sinistra (con onde Q inferiori: emiblocco anteriore sinistro non diagnosticabile, AHA 2009)', magg: g.magg }); return; }
+      segni.push({ k: g.k, nome: g.nome, magg: g.magg });
     });
     const qrs = num(m.qrs);
     if (qrs !== null && qrs >= 120 && !segni.some(x => x.k === 'bb' || x.k === 'tv')) segni.push({ k: 'qrs', nome: 'QRS ' + Math.round(qrs) + ' ms', magg: true });

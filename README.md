@@ -1,4 +1,4 @@
-# ECGcheck 1.9.0 — Analisi ECG assistita (PWA)
+# ECGcheck 1.9.1 — Analisi ECG assistita (PWA)
 
 Applicazione web installabile (Android/iOS/desktop) per l'analisi **assistita a regole** dell'ECG a 12 derivazioni:
 **fotografa** o carica il **PDF** del tracciato → l'app raddrizza la foto, trova griglia e impulso di taratura,
@@ -33,6 +33,21 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `sw.js` | Service worker: funzionamento offline e aggiornamenti |
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
+
+## Novità 1.9.1 (28/12/2026)
+
+Revisione settimanale: 33 foto reali (casi 1–29 e 31; «ECG 30» su Drive è un file vuoto) lette in Chromium come sul telefono (decodifica, profilo colore e ridimensionamento del canvas dell'app) a 4 risoluzioni (originale, 2600, 2200, 1800 px), confronto con la 1.9.0.
+
+| Area | Prima (1.9.0) | Ora (1.9.1) |
+|---|---|---|
+| «STE III > II» dalla foto | Bastava III > II di 0,1 mm al punto J (caso 1 a 2200 px: III 1,0 mm ma 0,4 mm a J+60) → «STE diffuso: elementi contro la pericardite – favorire OMI», STEMI «alto», IVA prossimale | III ≥ II + 0,2 mm e ST di III ≥ 0,5 mm anche a J+60 (con ST inseriti a mano: regola semplice); STD in aVL con STE inferiore resta un segno forte (Bischof 2016). Caso 1: «STE senza segni di occlusione – non conclusivo» a tutte le risoluzioni |
+| Smith-Sgarbossa | Caso 14 a 1800 px: la S di V3 (25,7 mm) scende alla linea di base di V4, R di V4 letta 21,5 mm → «STE concordante» e STEMI-equivalente falso | Con S della derivazione precedente ≥ 15 mm la R letta dalla foto non decide la concordanza (stessa regola della transizione RS): BBS con Smith-Sgarbossa negativo; STE concordante vero in V5–V6 sempre positivo (test) |
+| Classificazione | Bradicardia sinusale esclusa da «normale / ai limiti» (caso 29) | Bradicardia sinusale ≥ 40/min senza altri reperti → «ECG ai limiti della norma» (come l'ELI 280 nei casi 25 e 29) |
+| Emiblocco anteriore sinistro | Diagnosticato anche con onde Q inferiori | Con Q patologiche inferiori: EAS non diagnosticabile (AHA/ACCF/HRS 2009), nota nella deviazione assiale e nella scheda Funzione VS (Daily ECG 30; caso 12) |
+| rSr′ in V1 | Nessuna nota con QRS < 110 ms | «rSr′ in V1 con QRS stretto: ritardo di conduzione destro minore / variante normale» (INFO, mai BBDx incompleto, che richiede 110–119 ms) |
+| Criteri | — | Onda T: definizione HATW pubblicata (Meyers 2025, eleggibilità per derivazione, media ≥ 0,7 in 2 contigue; coefficienti solo nella figura 2); anteprima dei criteri internazionali 2026 dell'ECG dell'atleta (ACC 29/10/2026) |
+
+Test: `tests/criteria_test.js` 139/139 (11 nuovi), altre suite invariate. Limiti: la ricostruzione del 6×2 resta instabile ad alcune risoluzioni (casi 4, 10, 14, 21, 28), il PR è sovrastimato di ~30 ms nei casi 11 e 31, il QT del caso 29 di ~30 ms; dettagli nella pull request.
 
 ## Novità 1.9.0 (27/12/2026)
 

@@ -338,6 +338,11 @@
         if (mo.rbbb) { set('morfologia.rsrV1', true); set('morfologia.sLarga', true); lowConf['morfologia.rsrV1'] = why; lowConf['morfologia.sLarga'] = why; }
         data.autoMorph = mo;
       } else delete data.autoMorph;
+      // 1.9.1 (Daily ECG 30: rSr′/qR in V1 con QRS 104 ms, stampato «possibile disturbo di conduzione destro»): rSr′ in V1 (R′ ≥ 1 mm dopo
+      // una S ≥ 0,5 mm, r iniziale presente) con QRS < 110 ms → nota «ritardo di conduzione destro minore / variante», mai BBDx
+      // incompleto (AHA/ACCF/HRS 2009: richiede QRS 110–119 ms)
+      delete data.autoRsrV1;
+      { const LV = (A.leads || {}).V1; if (!unrel && LV && !LV.unrel && qrsUse != null && qrsUse < 110 && LV.Rp != null && LV.Rp >= 1 && LV.S != null && LV.S >= 0.5 && LV.R != null && LV.R >= 0.3) data.autoRsrV1 = { rp: Math.round(LV.Rp * 10) / 10, r: Math.round(LV.R * 10) / 10, s: Math.round(LV.S * 10) / 10, qrs: Math.round(qrsUse) }; }
       // 1.7.0 – RITMO STIMOLATO dal ventricolo (richiesta A): spike visibili prima del QRS largo in ≥ 2 derivazioni
       delete data.autoPaced;
       if (!unrel && R0 && R0.paced && R0.paced.length >= 3 && (qrsUse == null || qrsUse >= 120) && !(data.ritmo || {}).pacing) {
