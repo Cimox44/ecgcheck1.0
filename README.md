@@ -34,6 +34,24 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
 
+## Novità 1.9.4 (28/12/2026)
+
+Correzione dei limiti rimasti aperti dopo i Daily ECG 32–34 (richiesta di Cimox: «senza procrastinare»).
+
+- **QT dalla foto**: fine della T solo dalle derivazioni con T ampia (|T| ≥ 1,5 mm e ≥ 30% della T più ampia della colonna) e +25 ms (la tangente anticipa la fine della T rispetto al ritorno alla linea di base degli elettrocardiografi; Postema & Wilde 2014). Scarto medio dal QT stampato sui casi reali 21–34: da 17,6 a 5,5 ms (caso 32: 414 → 431 vs 437; caso 33: 348 → 371 vs 371; caso 28: 454 → 465 vs 463). Con T piccole in tutte le derivazioni resta la regola precedente (caso 27); in FA/flutter (P non riconosciute) nessuna correzione. Formula IVA con QT dalla foto: margine ± 10 ms invece di + 30 ms; positiva solo entro questo margine con Aslanger negativa → «al limite» (caso 28: niente falso «OMI della IVA non escludibile»).
+- **Extrasistoli ventricolari larghe nelle periferiche** (caso 34: forti solo in III e aVL, «deboli» in I, II, aVR, aVF): il rilevatore conserva i battiti con energia 12–30% fuori dalla zona della T come conferma; un QRS forte in ≥ 2 derivazioni simultanee e debole nelle altre entra nel consenso della colonna e viene cercato in tutte le derivazioni → extrasistole riconosciuta e classificata (caso 34: 3 BEV invece di 2).
+- **PR**: se l'inizio della P è misurato in ≥ 3 battiti il PR si calcola solo su quelli (caso 33 a 2600 px: 132 → 176 ms, come alla risoluzione originale; stampato 166).
+- Test: criteria 155/155, foto sintetiche 66/66 (extrasistole larga «debole»).
+
+## Novità 1.9.3 (28/12/2026)
+
+Daily ECG 34 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale con frequenti extrasistoli ventricolari, ECG anormale»: FC 74, PR 127, QRS 95, QT/QTc 418/445, assi P-R-T 48/63/75) letto dall'app 1.9.2 come **«Distorsione terminale del QRS in V2–V3 – STEMI anterolaterale, IVA prossimale – attivare la rete STEMI»** (falso positivo grave) senza riconoscere le extrasistoli.
+
+- **Bigeminismo ventricolare**: con più di 1/3 di battiti prematuri la colonna veniva scartata («bigeminismo/FA: non si escludono battiti») → extrasistoli non dichiarate e QRS/ST delle extrasistoli mescolati alle misure di V1–V6. Ora i battiti prematuri ALTERNATI ai sinusali (accoppiamenti e pause coerenti, accoppiamento < 80% della pausa) con QRS VENTRICOLARE in tutti sono riconosciuti come bigeminismo, esclusi dalle misure e dichiarati («Ritmo sinusale con complessi prematuri ventricolari frequenti (bigeminismo ventricolare)»); FA e TA a conduzione variabile non soddisfano questi criteri. FC dagli intervalli N–N (non più dalla mediana con le pause post-extrasistoliche: 60 → 75/min).
+- **Distorsione terminale** (Lee/Walsh/Smith 2016: assenza di S E di onda J in V2 o V3 con STE anteriore): proposta automatica solo con ST ≥ 1,5 mm (o ≥ 25% della R) nella derivazione senza S e ST alla soglia di STEMI (per sesso ed età) in almeno una tra V2–V4. Una S assente in V3 con R alta e ST ~1 mm (transizione precoce, spesso con incisura J non visibile dalla foto) diventa una nota informativa.
+- **Daily ECG 33**: STE sotto soglia solo in V2–V3 → DD dello STE solo informativa (la scheda Funzione VS non dice più «ECG non normale» su un ECG normale); durata della P dalla foto ≥ 150 ms non mostrata (implausibile); asse proposto dalla lettura automatica non più etichettato «inserito».
+- Test: criteria 152/152, foto sintetiche 64/64 (bigeminismo sintetico).
+
 ## Novità 1.9.2 (28/12/2026)
 
 Daily ECG 32 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale, moderata anomalia dell'onda T, considerare ischemia inferiore [T −0,1+ mV in DII/aVF]»: FC 81, PR 141, QRS 102, QT/QTc 437/475, assi P-R-T 49/−4/−67, QTcB 510, QTcF 484).

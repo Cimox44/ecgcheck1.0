@@ -45,7 +45,7 @@
           ['South African flag', 'STE I, aVL, V2 con STD in III (± aVF)', 'D1 / marginale'],
           ['Inferiore + aVL', 'STE inferiore anche < 1 mm con STD reciproco in aVL', 'raro in pericardite / ripolarizzazione precoce'],
           ['aVR + STD diffuso', 'STE aVR ≥ 1 mm con STD ≥ 1 mm in ≥ 6–8 derivazioni', 'ischemia subendocardica diffusa (TC/3 vasi): NSTEMI alto rischio, non occlusione'],
-          ['Distorsione terminale QRS', 'assenza di S e di onda J in V2 o V3', 'IVA (esclude variante normale)'],
+          ['Distorsione terminale QRS', 'assenza di S e di onda J in V2 o V3 con STE anteriore (Lee/Smith 2016); dalla foto proposta solo con ST ≥ 1,5 mm o ≥ 25% della R nella derivazione senza S e ST alla soglia di STEMI in V2–V4 (l\'onda J non è visibile): S assente con R alta e ST ~1 mm = transizione precoce, solo nota (1.9.3)', 'IVA (esclude variante normale)'],
           ['Formula a 4 variabili', '0,052·QTcB − 0,151·QRSV2 − 0,268·RV4 + 1,062·STE60V3', '≥ 18,2 → occlusione IVA (sens. 83%, spec. 88%)'],
           ['Formula semplificata di Aslanger', '(RV4 + QRSV2) − (QT in mm + STE60V3)', '< 12 → occlusione IVA']
         ]) +
@@ -381,6 +381,7 @@
         ['QTc prolungato', '≥ 450 ms uomo, ≥ 460 ms donna'], ['LQTS (ESC 2022)', 'QTc ≥ 480 ms su ECG ripetuti, o score di Schwartz > 3, o ≥ 460 ms con sincope inspiegata (1.8.0: 480–499 ms da una sola foto = «QTc prolungato» da confermare)'], ['Rischio di torsione', 'QTc ≥ 500 ms o aumento ≥ 60 ms'],
         ['QT corto', '≤ 360 ms con anamnesi/familiarità; ≤ 340 ms'], ['Formule', 'Framingham QT + 154·(1 − RR); Fridericia QT/∛RR; Bazett QT/√RR (inaffidabile fuori 60–90/min); Hodges QT + 1,75·(FC − 60)'],
         ['QRS largo', 'QT modificato (Bogossian): QT − 50% QRS; oppure JT'],
+        ['QT dalla foto (1.9.4)', 'inizio QRS globale → fine della T con il metodo della tangente, solo dalle derivazioni con T ampia (|T| ≥ 1,5 mm e ≥ 30% della T più ampia), + 25 ms (la tangente anticipa la fine della T rispetto al ritorno alla linea di base usato dagli elettrocardiografi; Postema & Wilde 2014); scarto medio dal QT stampato 5,5 ms sui casi reali 21–34. Con T piccole in tutte le derivazioni il QT resta meno preciso: inserisci il QT stampato'],
         ['Iperkaliemia', 'T appuntite → P piatte/PR lungo → QRS largo → onda sinusoidale → FV/asistolia'], ['Ipokaliemia', 'onde U, STD, T piatte, QU lungo'], ['Ipercalcemia / ipocalcemia', 'QT corto / QT lungo (ST allungato)'], ['Ipotermia', 'onde J di Osborn, bradicardia, QT lungo']
       ])
     }

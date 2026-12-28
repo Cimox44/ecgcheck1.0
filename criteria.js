@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.9.2',
-    criteriaVersion: '2026.12.28b',
+    version: '1.9.4',
+    criteriaVersion: '2026.12.28d',
     lastReview: '2026-12-28',
     nextReview: '2027-01-04',
     riferimenti: [
@@ -225,7 +225,8 @@
     }
 
     const ag = n((d.asse || {}).gradi);
-    if (ag !== null) { m.asse = ag; m.asseFonte = 'inserito'; }
+    // 1.9.3 (Daily ECG 33): l'asse proposto dalla lettura automatica (foto/PDF) non è un valore «inserito»
+    if (ag !== null) { m.asse = ag; m.asseFonte = d.lowConf && d.lowConf['asse.gradi'] ? 'dalla lettura automatica del tracciato' : 'inserito'; }
     else if (d.asseNonProposto && d.fotoDaVerificare && !Object.keys(d.asseCalc || {}).some(k => n(d.asseCalc[k]) !== null)) {
       // 1.5.7: QRS periferici molto piccoli letti dalla foto → asse non calcolato (instabile), come «asse indeterminato»
       m.asseFonte = 'non determinabile dalla foto (QRS periferici piccoli o incerti)';
@@ -1861,7 +1862,7 @@
       const anteriorSTE = ['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= 1);
       if (anteriorSTE && ste60 !== null && rv4 !== null && qrsv2 !== null && !ctx.lvh && !ctx.rbbb) {
         const det = [];
-        let pos = false, qtLim = false, v4F = null, simF = null;
+        let pos = false, qtLim = false, qtLimPos = false, v4F = null, simF = null;
         const recipSTD = ['II', 'III', 'aVF'].filter(l => stv[l] !== null && stv[l] <= -0.5).length > 0;
         // 1.7.3 (caso 25): il QT letto dalla FOTO tende a essere sottostimato (20–45 ms nei casi 23–25) e un QTcB più
         // basso sposta la formula verso il NEGATIVO → con QT dalla foto non confermato la formula è «negativa» solo se lo
@@ -1872,15 +1873,21 @@
           const v4 = 0.052 * m.qtcBazett - 0.151 * qrsv2 - 0.268 * rv4 + 1.062 * ste60;
           v4F = v4; det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
           if (v4 >= 18.2) pos = true;
-          else if (qtFoto && v4 + 0.052 * 30 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (spesso sottostimato): con QTcB + 30 ms la formula sarebbe ' + f2(v4 + 0.052 * 30) + ' → risultato al limite, inserisci il QT stampato.'); }
+          // 1.9.4: QT dalla foto ora calibrato (scarto medio 5,5 ms dal QT stampato) → margine ± 10 ms (± 0,52 punti) invece di + 30 ms
+          else if (qtFoto && v4 + 0.052 * 10 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (± 10 ms): con QTcB + 10 ms la formula sarebbe ' + f2(v4 + 0.052 * 10) + ' → risultato al limite, inserisci il QT stampato.'); }
+          if (v4 >= 18.2 && qtFoto && v4 - 0.052 * 10 < 18.2) { qtLimPos = true; det.push('QT letto dalla foto (± 10 ms): con QTcB − 10 ms la formula sarebbe ' + f2(v4 - 0.052 * 10) + ' → positiva solo di poco, entro l\'errore di lettura del QT.'); }
           if (Math.abs(v4 - 18.2) < 0.5) det.push('Valore vicino al cut-off: accuratezza ridotta.');
         }
         if (m.qtMm) {
           const sim = (rv4 + qrsv2) - (m.qtMm + ste60);
           simF = sim; det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
-          else if (qtFoto && sim - 30 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 30 ms la formula di Aslanger sarebbe ' + f1(sim - 0.75) + ' → al limite.'); }
+          else if (qtFoto && sim - 10 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 10 ms la formula di Aslanger sarebbe ' + f1(sim - 0.25) + ' → al limite.'); }
         }
+        /* 1.9.4 (caso 28: QT lungo ora letto correttamente, 465 contro 463 stampato → formula 18,5 «positiva di poco» → falso «OMI della
+           IVA non escludibile»): positiva SOLO entro l'errore del QT dalla foto (± 10 ms), con la formula di Aslanger negativa, come
+           unico dato → al limite (informativo), come la negativa al limite */
+        if (pos && qtLimPos && !(simF !== null && simF < 12)) { pos = false; qtLim = true; }
         if (pos) qtLim = false;
         // 1.6.2 (caso 13 alla risoluzione originale: falso «OMI della IVA»): con R/S di V2–V4 lette dalla foto come valori
         // minimi o non proposte (tracce sovrapposte, R/S variabili) l'ampiezza del QRS è SOTTOSTIMATA e la formula è
@@ -2017,6 +2024,15 @@
     if (p.distorsioneTerminale) F.add(CAT.OMI, 'distorsione', 'Distorsione terminale del QRS in V2–V3', LIV.CRIT,
       ['Assenza sia di onda S sia di onda J in V2 o V3: non compatibile con ripolarizzazione precoce, depone per occlusione IVA.'],
       'Lewis M, Smith SW et al.; Armstrong EJ 2012', 'Trattare come OMI della IVA.', 'omi');
+    // 1.9.3 (Daily ECG 34): S assente in V2/V3 con STE sotto la soglia di STEMI → solo nota informativa (vedi autoread)
+    else if (Array.isArray(d.autoTQDsub) && d.autoTQDsub.length && !(m.qrs !== null && m.qrs >= 120)) F.add(CAT.OMI, 'distorsione-sub',
+      'S assente in ' + d.autoTQDsub.map(x => x.l).join(', ') + ' con ST sotto la soglia di STEMI: non è distorsione terminale',
+      LIV.INFO,
+      [d.autoTQDsub.map(x => x.l + ': R ' + f1(x.r) + ' mm, S assente, ST ' + f1(x.ste) + ' mm').join('; ') + '.',
+        'La distorsione terminale è l\'assenza sia di onda S sia di onda J in V2 o V3 in presenza di sopraslivellamento ST anteriore (Lee/Smith 2016): lo ST è così alto da «sollevare» la S. Una S assente con R alta e ST ≤ 1–1,5 mm è di solito una transizione precoce (variante anatomica), spesso con un\'incisura terminale (onda J) che dalla foto non si vede.',
+        'Proposta automatica solo con ST ≥ 1,5 mm (o ≥ 25% della R) nella derivazione senza S e ST alla soglia di STEMI in almeno una tra V2–V4 (soglie per sesso ed età): qui non soddisfatta.',
+        'Se il sospetto clinico è alto e all\'ingrandimento manca anche l\'onda J, spunta «Distorsione terminale» nella scheda Pattern: il referto si ricalcola.'],
+      'Lee DH, Walsh B, Smith SW. Am J Emerg Med 2016;34:2182; IV/V UDMI');
     if (p.wellensA || p.wellensB) F.add(CAT.OMI, 'wellens', 'NSTEMI ad alto rischio: sindrome di Wellens (riperfusione) — tipo ' + (p.wellensA ? 'A' : 'B'), LIV.ALTO,
       [p.wellensA ? 'Tipo A: T bifasiche (+/−) in V2–V3.' : 'Tipo B: T negative profonde e simmetriche in V2–V3 (± V1–V6).',
         'Paziente spesso senza dolore, R conservate, assenza di Q, STE < 1 mm: IVA critica transitoriamente riaperta.'],
@@ -2151,7 +2167,16 @@
     else if (sospF.length) { concl = 'OMI NON ESCLUDIBILE (' + sospF[0].titolo + '): pericardite e RP non vanno ipotizzate prima di aver escluso l\'occlusione'; liv = LIV.ALTO; }
     else if (pericSegni && diffuso && !recip.length && !(inf && stdAVL) && !iii && scoreP >= 2) { concl = 'Pericardite acuta più probabile (pattern ECG): STE diffuso concavo senza reciprocità con alterazioni del PR/TP – diagnosi clinica (ESC 2025: dolore tipico + ≥ 2 tra sfregamento, ECG, PCR, versamento, RM)'; liv = LIV.MOD; }
     else if ((jWave || concavi.length || formulaNeg) && !recip.length && !p.prDep && scoreR >= 1 && !convessi.length) { concl = 'Ripolarizzazione precoce / variante normale più probabile: STE concavo senza reciprocità' + (jWave ? ', con onda J' : '') + ' – solo se la clinica è compatibile; con dolore toracico ECG seriati'; liv = LIV.INFO; }
-    else { concl = 'Nessuna ipotesi prevalente dal solo ECG: STE da interpretare con la clinica, ECG seriati (ogni 15–30 min con sintomi) e troponina'; liv = ste.length >= 2 ? LIV.MOD : LIV.INFO; }
+    else {
+      /* 1.9.3 (Daily ECG 33, ELI 280 «ECG normale»): STE 1–1,7 mm solo in V2–V3, sotto la soglia di STEMI per sesso ed età
+         (IV/V UDMI: ≥ 2 mm uomo ≥ 40 anni, ≥ 2,5 mm uomo < 40, ≥ 1,5 mm donna) → reperto «moderato» nascosto che rendeva la
+         scheda Funzione VS «ECG non normale» in contrasto con «ECG normale». Lo STE sotto soglia in V2–V3 è il pattern normale
+         maschile (presente nella maggioranza degli uomini giovani): solo informativo. */
+      const pz = d.paziente || {}, etaP = n(pz.eta);
+      const sottoSoglia = ste.length && ste.every(l => (l === 'V2' || l === 'V3') && stv[l] < sogliaSTE(l, pz.sesso, etaP));
+      if (sottoSoglia) { concl = 'STE solo in ' + ste.join('–') + ' sotto la soglia di STEMI per sesso ed età: pattern normale frequente (soprattutto nell\'uomo), nessuna ipotesi patologica dal solo ECG – con sintomi ECG seriati e troponina'; liv = LIV.INFO; }
+      else { concl = 'Nessuna ipotesi prevalente dal solo ECG: STE da interpretare con la clinica, ECG seriati (ogni 15–30 min con sintomi) e troponina'; liv = ste.length >= 2 ? LIV.MOD : LIV.INFO; }
+    }
     if (ctx.postCCH) concl += '. Post-cardiochirurgia: la pericardite post-pericardiotomica è frequente, ma uno STE localizzato con reciprocità o nuove onde Q impone di escludere l\'occlusione di un graft (IM correlato a procedura, V UDMI 2026)';
     const lst = a => a.length ? a.join('; ') : '—';
     const tab = [
@@ -2948,7 +2973,7 @@
     // 1.6.2 (caso 20): extrasistoli nella stessa riga del ritmo, come la lettura stampata («ritmo sinusale con occasionali
     // extrasistoli ventricolari»)
     const esF = F.list.find(f => f.id === 'extrasistoli');
-    const ritmoT = ritmoF ? ritmoF.titolo + (esF ? ' con ' + esF.titolo.charAt(0).toLowerCase() + esF.titolo.slice(1) + (d.autoEct && (d.autoEct.pvc + d.autoEct.esv) <= 3 ? ' occasionali' : '') : '') : null;
+    const ritmoT = ritmoF ? ritmoF.titolo + (esF ? ' con ' + esF.titolo.charAt(0).toLowerCase() + esF.titolo.slice(1) + ((d.ritmo || {}).bigeminismo && (d.ritmo || {}).ev ? ' frequenti (bigeminismo ventricolare)' : d.autoEct && (d.autoEct.pvc + d.autoEct.esv) <= 3 ? ' occasionali' : '') : '') : null; // 1.9.3: bigeminismo (Daily ECG 34)
     // IVD «possibile» con un solo criterio letto dalla foto: non in conclusione (rumore di misura frequente)
     const noConcl = d.fotoDaVerificare ? ['ivd-poss'] : [];
     // 1.7.5 (caso 27): classificazione complessiva come la lettura stampata dell'elettrocardiografo («ECG normale» /
