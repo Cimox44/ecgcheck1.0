@@ -254,14 +254,22 @@
       if (dt < 360 && c.e < 0.5 * last.e) return;
       peaks.push(c);
     });
-    return peaks.map(pk => {
-      const p = pk.i;
+    const refine = p => {
       const lo = Math.max(0, p - 30), hi = Math.min(n - 1, p + 30);
       const loc = median(s.slice(Math.max(0, p - 150), Math.min(n, p + 150)));
       let best = p, bv = -1;
       for (let k = lo; k <= hi; k++) { const v = Math.abs(s[k] - loc); if (v > bv) { bv = v; best = k; } }
       return best;
-    });
+    };
+    const out = peaks.map(pk => refine(pk.i));
+    /* 1.9.4 (Daily ECG 34): battiti «DEBOLI» (energia della pendenza 12–30% del massimo: extrasistoli ventricolari larghe e
+       lente in I, II, aVR, aVF, 13–30% contro ≤ 8% di T e rumore), lontani dai battiti accettati (≥ 200 ms prima, ≥ 360 ms
+       dopo: fuori dalla zona della T). Non diventano battiti qui: servono solo come conferma nel consenso della colonna
+       (ecgphoto: accettati se lo stesso QRS è forte in ≥ 2 derivazioni simultanee). */
+    const weak = [];
+    { let k = 1; while (k < n - 1) { if (ec[k] > 0.12 * mx && ec[k] <= thr) { let j = k, b = k; while (j < n && ec[j] > 0.06 * mx && ec[j] <= thr) { if (ec[j] > ec[b]) b = j; j++; } if (j >= n || ec[j] <= thr) { const okP = peaks.every(pk => { const dt = (b - pk.i) * DT; return dt <= -200 || dt >= 360; }); if (okP) weak.push(refine(b)); } k = j + 1; } else k++; } }
+    out.weak = weak;
+    return out;
   }
   function slope(s, i) { return (s[Math.min(s.length - 1, i + 1)] - s[Math.max(0, i - 1)]) / 2; }
 
@@ -618,6 +626,7 @@
       sig = out;
     }
     let peaks = detectBeats(sig, opts.smooth > 1);
+    const weakIdx = peaks.weak || [];
     // 1.5.0: QRS suggeriti (ascisse in mm dei battiti di consenso delle derivazioni simultanee): picco locale ±60 ms
     if (opts.hintX && opts.hintX.length) {
       const nS = sig.length;
@@ -704,6 +713,7 @@
       jw: (() => { const v = use.filter(b => b.jw > 0); return v.length >= 2 && v.length >= use.length * 0.6 ? median(v.map(b => b.jw)) : 0; })(),
       stShape: (() => { const c = {}; use.forEach(b => { if (b.stShape) c[b.stShape] = (c[b.stShape] || 0) + 1; }); const k = Object.keys(c).sort((p, q) => c[q] - c[p])[0]; return k && c[k] >= 2 && c[k] >= use.length * 0.6 ? k : null; })(),
       marks: use.map(b => ({ j: toX(b.jt != null ? b.jt : b.off), on: toX(b.on), r: toX(b.rI), base: b.base, jy: sig[b.jt != null ? b.jt : b.off], ry: sig[b.rI] })),
+      weakX: opts.hintX && opts.hintX.length ? [] : weakIdx.map(i => toX(i)), // 1.9.4: battiti deboli (mm), solo per il consenso
       toX
     };
   }
@@ -788,14 +798,20 @@
       // se l'inizio della P non è definibile (linea di base rumorosa, immagini a bassa risoluzione) il PR si
       // stima dal picco della P (+ 50 ms, metà della durata tipica)
       const pk = (b.on - pi) * DT; let pr = (b.on - st) * DT, dur = (en - st) * DT;
-      if (st <= lo || pr - pk < 15 || pr - pk > 90) { pr = pk + 50; dur = null; }
-      ps.push({ amp: pv, pr, dur, pk });
+      let stima = false;
+      if (st <= lo || pr - pk < 15 || pr - pk > 90) { pr = pk + 50; dur = null; stima = true; }
+      ps.push({ amp: pv, pr, dur, pk, stima });
     });
     let valid = ps.filter(Boolean);
     // 1.3.4: un singolo battito con picco anomalo (coda della T, rumore) non deve annullare il riconoscimento
     // delle P: si tengono le P in posizione coerente (± 40 ms dalla mediana del picco)
     if (valid.length >= 3) { const mk = median(valid.map(p => p.pk)); const coh = valid.filter(p => Math.abs(p.pk - mk) <= 40); if (coh.length >= Math.max(3, ps.length * 0.6)) valid = coh; }
     const prs = valid.map(p => p.pr), pks = valid.map(p => p.pk);
+    /* 1.9.4 (caso 33 a 2600 px: PR 132 ms con la stima fissa «picco + 50 ms» in 4 battiti su 7, contro 174–188 ms misurati negli
+       altri 3; 178 ms alla risoluzione originale, 166 stampato): se l'inizio della P è MISURATO in ≥ 3 battiti, il PR si calcola
+       solo su quelli (la stima resta solo quando l'inizio non è misurabile nella maggior parte dei battiti) */
+    const prMis = valid.filter(p => !p.stima).map(p => p.pr);
+    const prUse = prMis.length >= 3 ? prMis : prs;
     // coerenza: P presenti in ≥ 70% dei battiti e in posizione costante rispetto al QRS
     const spreadPk = pks.length ? Math.max.apply(null, pks) - Math.min.apply(null, pks) : 999, spreadPr = prs.length ? Math.max.apply(null, prs) - Math.min.apply(null, prs) : 999;
     // 1.5.2: P riconosciute anche se mancano in 1–2 battiti su 6 (inizio del QRS mal individuato), ma solo con
@@ -805,7 +821,7 @@
     return {
       rr, rrMean: mean(rr), hr: 60000 / mean(rr), rrVar: Math.max.apply(null, rr) - Math.min.apply(null, rr),
       pPresenti: consistent, pAmp: valid.length ? median(valid.map(p => p.amp)) : null,
-      pr: consistent ? median(prs) : null, prSpread: consistent ? spreadPr : null, pkSpread: consistent ? spreadPk : null, nP: valid.length, pDur: consistent && valid.some(p => p.dur) ? median(valid.map(p => p.dur).filter(v => v)) : null
+      pr: consistent ? median(prUse) : null, prSpread: consistent ? spreadPr : null, pkSpread: consistent ? spreadPk : null, nP: valid.length, pDur: consistent && valid.some(p => p.dur) ? median(valid.map(p => p.dur).filter(v => v)) : null
     };
   }
 

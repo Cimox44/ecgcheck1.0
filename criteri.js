@@ -381,6 +381,7 @@
         ['QTc prolungato', '≥ 450 ms uomo, ≥ 460 ms donna'], ['LQTS (ESC 2022)', 'QTc ≥ 480 ms su ECG ripetuti, o score di Schwartz > 3, o ≥ 460 ms con sincope inspiegata (1.8.0: 480–499 ms da una sola foto = «QTc prolungato» da confermare)'], ['Rischio di torsione', 'QTc ≥ 500 ms o aumento ≥ 60 ms'],
         ['QT corto', '≤ 360 ms con anamnesi/familiarità; ≤ 340 ms'], ['Formule', 'Framingham QT + 154·(1 − RR); Fridericia QT/∛RR; Bazett QT/√RR (inaffidabile fuori 60–90/min); Hodges QT + 1,75·(FC − 60)'],
         ['QRS largo', 'QT modificato (Bogossian): QT − 50% QRS; oppure JT'],
+        ['QT dalla foto (1.9.4)', 'inizio QRS globale → fine della T con il metodo della tangente, solo dalle derivazioni con T ampia (|T| ≥ 1,5 mm e ≥ 30% della T più ampia), + 25 ms (la tangente anticipa la fine della T rispetto al ritorno alla linea di base usato dagli elettrocardiografi; Postema & Wilde 2014); scarto medio dal QT stampato 5,5 ms sui casi reali 21–34. Con T piccole in tutte le derivazioni il QT resta meno preciso: inserisci il QT stampato'],
         ['Iperkaliemia', 'T appuntite → P piatte/PR lungo → QRS largo → onda sinusoidale → FV/asistolia'], ['Ipokaliemia', 'onde U, STD, T piatte, QU lungo'], ['Ipercalcemia / ipocalcemia', 'QT corto / QT lungo (ST allungato)'], ['Ipotermia', 'onde J di Osborn, bradicardia, QT lungo']
       ])
     }

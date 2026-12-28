@@ -264,6 +264,15 @@ const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /
   o = read2({ px: 8, hr: 60, phase: -150, leads: mk2(), pvc: { idx: [6, 8], pre: 450, leads: {} } }, 'eli280');
   t('… battiti prematuri alternati con QRS UGUALE ai sinusali → nessun bigeminismo ventricolare', !(o.d.ritmo && o.d.ritmo.bigeminismo) && !(o.d.ritmo && o.d.ritmo.ev), info(o));
 }
+/* ---------------- 1.9.4 (Daily ECG 34): extrasistole ventricolare larga «debole» in I, II, aVR, aVF ---------------- */
+{
+  const W = (v, J, T) => ({ v, qrs: v[v.length - 1][0], J, T });
+  const lim = { I: W([[0, 0], [40, -3], [140, null]], 0, 1), II: W([[0, 0], [40, 7], [90, 3], [140, null]], -0.3, -1.5), aVR: W([[0, 0], [40, -2.5], [140, null]], 0.2, 0.3), aVF: W([[0, 0], [40, 7.5], [140, null]], -0.4, -1.8),
+    III: W([[0, 0], [40, 10], [110, 2], [140, null]], -1, -2.5), aVL: W([[0, 0], [35, -9], [140, null]], 1, 2.5) };
+  let o = read2({ px: 8, hr: 75, phase: -150, leads: mk2(), pvc: { idx: 3, pre: 560, leads: lim } }, 'eli280');
+  t('1.9.4 · extrasistole larga a metà colonna, forte solo in III e aVL (pendenza bassa in I, II, aVR, aVF) → riconosciuta', !!(o.d.ritmo && o.d.ritmo.ev), info(o));
+  t('… FC dei battiti di base invariata (75 ± 4)', Math.abs(o.r.misure.fc - 75) <= 4, info(o));
+}
 /* ---------------- 1.9.0 (modulo «Aritmie»): tachicardia a QRS largo sintetica ---------------- */
 {
   const W = (v, T) => ({ v, qrs: v[v.length - 1][0], P: 0, pAbsent: true, T, tPeak: 200, tW: 30 });

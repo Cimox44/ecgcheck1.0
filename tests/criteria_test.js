@@ -317,11 +317,14 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
     V2: { r: '3', s: '6', st: '3', st60: '3.5', t: '8' }, V3: { r: '5', s: '4', st: '3.5', st60: '4', t: '9' }, V4: { st: '3', st60: '3', t: '8' }, V5: lead(10, 1, 2, 2, 6) };
   r = C.analizza(mk(wrap, {}, ['II', 'aVF', 'V2', 'V3', 'V5']));
   t('… IVA «wrap-around» (STE V2–V5 + II/III/aVF, I isoelettrica, formula non calcolabile) → resta STEMI «alto»', omiTags(r).includes('stemi'));
-  // QT dalla FOTO: la formula negativa vicino al cut-off diventa «al limite» (QTcB + 30 ms)
+  // QT dalla FOTO: la formula negativa vicino al cut-off diventa «al limite» (1.9.4: QT calibrato, margine ± 10 ms)
   const dq = mk(Object.assign({}, c25, { V4: lead(12, 0.5, 2.5, 2.3, 10) }), {}, null, { fotoDaVerificare: true, lowConf: { 'intervalli.qt': 'foto' }, manual: {} });
-  dq.intervalli.qt = '405';
+  dq.intervalli.qt = '412';
   r = C.analizza(dq);
-  t('… formula con QT dalla foto e R di V4 12 mm: negativa con QTcB misurato ma ≥ 18,2 con + 30 ms → «al limite», non negativa', r.reperti.some(f => f.id === 'formula-iva-lim') && !r.reperti.some(f => f.id === 'formula-iva-neg'));
+  t('… formula con QT dalla foto e R di V4 12 mm: negativa con QTcB misurato ma ≥ 18,2 con + 10 ms → «al limite», non negativa', r.reperti.some(f => f.id === 'formula-iva-lim') && !r.reperti.some(f => f.id === 'formula-iva-neg'));
+  dq.intervalli.qt = '385';
+  r = C.analizza(dq);
+  t('… 1.9.4: con il QT 27 ms più corto la formula resta negativa anche con + 10 ms → «favorisce variante normale»', r.reperti.some(f => f.id === 'formula-iva-neg'));
 }
 // 1.7.4 – QRS non catturato dalla foto (T più ampia del QRS): niente falsi «bassi voltaggi» (caso 26)
 {
@@ -519,6 +522,16 @@ const normali = () => ({ I: lead(6, 1, 0.2), II: lead(9, 1, 0.3), III: lead(4, 2
   d.leads.V2 = lead(7, 13, 2.2, 2.6, 7); d.leads.V3 = lead(14, 4, 2.0, 2.3, 8.6);
   const r2 = C.analizza(d), dd2 = r2.reperti.find(f => f.id === 'ddx-ste');
   t('… controllo: STE sopra soglia in V2–V3 → la DD resta un reperto non informativo', !!dd2 && dd2.livello !== 'info');
+}
+// 1.9.4 (caso 28): formula IVA positiva SOLO entro l'errore del QT letto dalla foto (± 10 ms), Aslanger negativa → «al limite»
+{
+  const mkF = foto => { const d = base(); d.ritmo = { ondeP: 'sinusali', rapportoPQRS: '1:1', fc: '75', rr: '800' }; d.intervalli = { pr: '160', qrs: '90', qt: '386' }; d.asse = { gradi: '50' };
+    d.leads = normali(); d.leads.V2 = lead(4, 12, 1.2, 1.5, 6); d.leads.V3 = lead(8, 6, 1.6, 2.0, 6); d.leads.V4 = lead(14, 3, 0.8, 0.8, 5);
+    if (foto) { d.fotoDaVerificare = true; d.lowConf = { 'intervalli.qt': 'QT dalla foto' }; } return d; };
+  let r = C.analizza(mkF(true)), fF = r.reperti.find(f => /^formula/.test(f.id));
+  t('1.9.4 caso 28: formula 18,4 con QT dalla foto (− 10 ms → negativa), Aslanger negativa → «Formula IVA al limite», nessun «OMI non escludibile»', fF && fF.id === 'formula-iva-lim' && !r.reperti.some(f => f.id === 'formula-iva-inc' || f.id === 'formula-iva'));
+  r = C.analizza(mkF(false)); fF = r.reperti.find(f => /^formula/.test(f.id));
+  t('… stessi valori con il QT inserito → formula positiva come prima («OMI della IVA sospetta»)', fF && fF.id === 'formula-iva');
 }
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

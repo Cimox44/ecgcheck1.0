@@ -1555,6 +1555,7 @@
     const startX = pEnds.length ? median(pEnds) + pxmm * 1.2 : null;
     const rEnds = pulseRight ? pulses.filter(o => o.p).map(o => o.p.xStart) : [];
     const endX = rEnds.length ? median(rEnds) - pxmm * 0.8 : null;
+    let forcedX = {}; // 1.9.4: battiti accettati nel consenso grazie ai battiti deboli (per colonna)
     const pass = hints => {
     leads = {}; overlay = []; segs = []; limLeads = []; rhythmPts = null; rhythmName = null;
     rows.slice(0, prof.mappa.length).forEach((r, ri) => {
@@ -1593,7 +1594,9 @@
           // 1.5.8 (caso 18: V2 con QRS piccolo e T alta, «battiti» riconosciuti sulle onde T): conta solo i battiti
           // ALLINEATI ai QRS sincroni (± 2 mm = 80 ms); se sono meno dell'80% si rianalizza sulle ascisse di consenso
           const aligned = L.beats.filter(bt => bt.complete && hx.some(x => Math.abs(L.toX(bt.c) * pxmm - x) <= pxmm * 2)).length;
-          if (hx.length >= 2 && (good0 < hx.length * 0.8 || aligned < hx.length * 0.8)) {
+          // 1.9.4: rilettura anche se manca un battito accettato nel consenso grazie ai battiti deboli (extrasistole larga)
+          const missF = (forcedX[ci] || []).map(x => x + offOf(nm)).some(x => x >= a + pxmm * 2 && x <= b - pxmm * 2 && !L.beats.some(bt => Math.abs(L.toX(bt.c) * pxmm - x) <= pxmm * 2));
+          if (hx.length >= 2 && (good0 < hx.length * 0.8 || aligned < hx.length * 0.8 || missF)) {
             const L2 = S.analyzeLead(pts, pxmm, speed, gain, { smooth: 5, jSharp: true, ink: !!traceInfo, pxMs: 1000 / speed / (pxmm / upK), hintX: hx.map(x => x / pxmm) });
             const g2 = L2.beats.filter(bt => bt.complete).length;
             if (g2 > good0 || (aligned < good0 * 0.8 && g2 >= good0)) { L = L2; L.consenso = true; }
@@ -1689,7 +1692,8 @@
     let consX = null;
     const hints = (() => {
       const byCol = {};
-      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; (byCol[sg.ci] = byCol[sg.ci] || []).push(L.beats.map(bt => L.toX(bt.c) * pxmm - offOf(sg.name))); });
+      const weakC = {};
+      segs.forEach(sg => { const L = leads[sg.name]; if (!L) return; (byCol[sg.ci] = byCol[sg.ci] || []).push(L.beats.map(bt => L.toX(bt.c) * pxmm - offOf(sg.name))); (weakC[sg.ci] = weakC[sg.ci] || []).push((L.weakX || []).map(xm => xm * pxmm - offOf(sg.name))); });
       const out = {}; let need = false;
       Object.keys(byCol).forEach(ci => {
         const list = byCol[ci]; if (list.length < 3) return;
@@ -1698,6 +1702,18 @@
         const minL = Math.max(2, Math.ceil(list.length * 0.4));
         const acc = [];
         cl.filter(c => c.l.size >= minL).sort((p, q) => q.l.size - p.l.size).forEach(c => { const x = median(c.xs); if (acc.every(u => Math.abs(u - x) >= pxmm * 6.25)) acc.push(x); });
+        /* 1.9.4 (Daily ECG 34: extrasistole ventricolare larga delle periferiche forte solo in III e aVL, debole – 13–30%
+           dell'energia dei QRS sinusali – in I, II, aVR, aVF → esclusa dal consenso e poi persa in tutte le derivazioni riletto
+           con i suggerimenti): un gruppo FORTE in ≥ 2 derivazioni è accettato se, contando i battiti deboli simultanei (± 3 mm)
+           delle altre derivazioni, raggiunge il consenso + 1, e solo fuori dalla zona della T dei battiti accettati
+           (≥ 360 ms dopo, ≥ 200 ms prima: un'onda T sincrona non diventa un battito). */
+        const wk = weakC[ci] || [], msPx = 1000 / speed / pxmm;
+        cl.filter(c => c.l.size >= 2 && c.l.size < minL).forEach(c => {
+          const x = median(c.xs); let nW = 0;
+          wk.forEach((xs, li) => { if (!c.l.has(li) && xs.some(w => Math.abs(w - x) <= pxmm * 3)) nW++; });
+          const libero = acc.every(u => { const dt = (x - u) * msPx; return dt >= 360 || dt <= -200; });
+          if (libero && c.l.size + nW >= minL + 1) { acc.push(x); (forcedX[ci] = forcedX[ci] || []).push(x); if (list.some(xs => !xs.some(v => Math.abs(v - x) <= pxmm * 2))) need = true; if (opts.debug) console.log('consenso col', ci, 'battito forte in', c.l.size, '+ deboli', nW, 'a', Math.round(x * msPx), 'ms'); }
+        });
         acc.sort((p, q) => p - q);
         out[ci] = acc;
         if (list.some(xs => xs.length < acc.length * 0.8)) need = true;
@@ -2127,7 +2143,21 @@
       const ev = []; segs.forEach(sg => { const L = leads[sg.name]; if (!L || L.unrel) return; const o = offOf(sg.name) / pxmm / speed * 1000, ms = i => L.toX(i) / speed * 1000 - o; L.beats.forEach(b => { if (b.complete && (b.R || 0) + (b.S || 0) >= 1.5) ev.push({ n: sg.name, t: ms(b.c), on: ms(b.on) + 4, off: ms(b.off) - 4, te: b.tEnd != null && Math.abs(b.T) >= 1 ? ms(b.tEnd) : null, jw: L.jw > 0 }); }); });
       ev.sort((p, q) => p.t - q.t); const cl = []; ev.forEach(e => { const c = cl[cl.length - 1]; if (c && e.t - c[0].t <= 110 && !c.some(x => x.n === e.n)) c.push(e); else cl.push([e]); });
       const g = cl.filter(c => c.length >= 4), q1 = [], tq = [], dP = [], rN = pInfo && pInfo.src ? pInfo.src : 'II';
-      g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), nj = c.filter(e => !e.jw), off = (nj.length >= 4 ? nj : c).map(e => e.off).sort((p, q) => q - p); /* le derivazioni con onda J non allungano il QRS (Macfarlane 2015) */ q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) tq.push(Math.min(te[1], median(te) + 20) - on[1]); /* mai oltre 20 ms dopo la fine mediana della T: una P o un'onda U in una derivazione non allunga il QT (caso 13) */ const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
+      g.forEach(c => { const on = c.map(e => e.on).sort((p, q) => p - q), nj = c.filter(e => !e.jw), off = (nj.length >= 4 ? nj : c).map(e => e.off).sort((p, q) => q - p); /* le derivazioni con onda J non allungano il QRS (Macfarlane 2015) */ q1.push(off[0] - on[0]); const te = c.map(e => e.te).filter(v => v != null).sort((p, q) => q - p); if (te.length >= 3) {
+          /* 1.9.4 (revisione dei casi 21–34: QT dalla foto sottostimato in media di 12 ms, fino a −25 ms nei casi 32–33 con QTc
+             475 non riconosciuto come lungo): (1) fine della T solo dalle derivazioni con T ampia (|T| ≥ 1,5 mm e ≥ 30% della T
+             più ampia della colonna): con T piccole la tangente è quasi orizzontale e la sua intersezione con la linea di base è
+             instabile (caso 27: T ≤ 1 mm in II/III/aVF, QT 366–443 ms tra le derivazioni); (2) +25 ms: il metodo della tangente
+             anticipa la fine della T rispetto al ritorno alla linea di base usato dagli elettrocardiografi (Postema & Wilde, Curr
+             Cardiol Rev 2014;10:287), scarto medio misurato sui casi reali; senza derivazioni con T ampia resta la regola precedente.
+             Errore medio rispetto al QT stampato (16 letture, casi 21–34): da 17,6 a 5,5 ms. */
+          const tA = c.filter(e => e.te != null).map(e => ({ t: e.te, a: leads[e.n] && leads[e.n].T != null ? Math.abs(leads[e.n].T) : 0 }));
+          const mA = tA.reduce((m, x) => Math.max(m, x.a), 0), selT = tA.filter(x => x.a >= Math.max(1.5, 0.3 * mA)).map(x => x.t);
+          // +25 ms solo con onde P riconosciute (calibrato sul ritmo sinusale): in FA/flutter la fine della T è già spostata dalle onde atriali (caso 10)
+          const kQT = pInfo && pInfo.pPresenti ? 25 : 0;
+          tq.push(selT.length ? median(selT) + kQT - on[1] : Math.min(te[1], median(te) + 20) - on[1]); /* regola precedente: mai oltre 20 ms dopo la fine mediana della T (caso 13) */
+        }
+        const e = c.find(x => x.n === rN); if (e) dP.push(e.on - on[1]); });
       if (g.length >= 4) {
         const q0 = glob.qrs, t0g = glob.qt;
         const nJ = Object.values(leads).filter(l => !l.unrel && l.jw >= 1).length; // con onde J in ≥ 2 derivazioni: durata dalle sole derivazioni senza onda J

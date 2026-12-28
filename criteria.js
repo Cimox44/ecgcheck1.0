@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.9.3',
-    criteriaVersion: '2026.12.28c',
+    version: '1.9.4',
+    criteriaVersion: '2026.12.28d',
     lastReview: '2026-12-28',
     nextReview: '2027-01-04',
     riferimenti: [
@@ -1862,7 +1862,7 @@
       const anteriorSTE = ['V2', 'V3', 'V4'].some(l => stv[l] !== null && stv[l] >= 1);
       if (anteriorSTE && ste60 !== null && rv4 !== null && qrsv2 !== null && !ctx.lvh && !ctx.rbbb) {
         const det = [];
-        let pos = false, qtLim = false, v4F = null, simF = null;
+        let pos = false, qtLim = false, qtLimPos = false, v4F = null, simF = null;
         const recipSTD = ['II', 'III', 'aVF'].filter(l => stv[l] !== null && stv[l] <= -0.5).length > 0;
         // 1.7.3 (caso 25): il QT letto dalla FOTO tende a essere sottostimato (20–45 ms nei casi 23–25) e un QTcB più
         // basso sposta la formula verso il NEGATIVO → con QT dalla foto non confermato la formula è «negativa» solo se lo
@@ -1873,15 +1873,21 @@
           const v4 = 0.052 * m.qtcBazett - 0.151 * qrsv2 - 0.268 * rv4 + 1.062 * ste60;
           v4F = v4; det.push('Formula a 4 variabili = ' + f2(v4) + ' (QTcB ' + r0(m.qtcBazett) + ' ms, QRS V2 ' + f1(qrsv2) + ' mm, R V4 ' + f1(rv4) + ' mm, STE60 V3 ' + f1(ste60) + ' mm). Cut-off ≥ 18,2 → occlusione IVA.');
           if (v4 >= 18.2) pos = true;
-          else if (qtFoto && v4 + 0.052 * 30 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (spesso sottostimato): con QTcB + 30 ms la formula sarebbe ' + f2(v4 + 0.052 * 30) + ' → risultato al limite, inserisci il QT stampato.'); }
+          // 1.9.4: QT dalla foto ora calibrato (scarto medio 5,5 ms dal QT stampato) → margine ± 10 ms (± 0,52 punti) invece di + 30 ms
+          else if (qtFoto && v4 + 0.052 * 10 >= 18.2) { qtLim = true; det.push('QT letto dalla foto (± 10 ms): con QTcB + 10 ms la formula sarebbe ' + f2(v4 + 0.052 * 10) + ' → risultato al limite, inserisci il QT stampato.'); }
+          if (v4 >= 18.2 && qtFoto && v4 - 0.052 * 10 < 18.2) { qtLimPos = true; det.push('QT letto dalla foto (± 10 ms): con QTcB − 10 ms la formula sarebbe ' + f2(v4 - 0.052 * 10) + ' → positiva solo di poco, entro l\'errore di lettura del QT.'); }
           if (Math.abs(v4 - 18.2) < 0.5) det.push('Valore vicino al cut-off: accuratezza ridotta.');
         }
         if (m.qtMm) {
           const sim = (rv4 + qrsv2) - (m.qtMm + ste60);
           simF = sim; det.push('Formula semplificata di Aslanger = ' + f1(sim) + ' (< 12 → occlusione IVA).');
           if (sim < 12) pos = true;
-          else if (qtFoto && sim - 30 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 30 ms la formula di Aslanger sarebbe ' + f1(sim - 0.75) + ' → al limite.'); }
+          else if (qtFoto && sim - 10 / 40 < 12) { qtLim = true; det.push('QT letto dalla foto: con QT + 10 ms la formula di Aslanger sarebbe ' + f1(sim - 0.25) + ' → al limite.'); }
         }
+        /* 1.9.4 (caso 28: QT lungo ora letto correttamente, 465 contro 463 stampato → formula 18,5 «positiva di poco» → falso «OMI della
+           IVA non escludibile»): positiva SOLO entro l'errore del QT dalla foto (± 10 ms), con la formula di Aslanger negativa, come
+           unico dato → al limite (informativo), come la negativa al limite */
+        if (pos && qtLimPos && !(simF !== null && simF < 12)) { pos = false; qtLim = true; }
         if (pos) qtLim = false;
         // 1.6.2 (caso 13 alla risoluzione originale: falso «OMI della IVA»): con R/S di V2–V4 lette dalla foto come valori
         // minimi o non proposte (tracce sovrapposte, R/S variabili) l'ampiezza del QRS è SOTTOSTIMATA e la formula è
