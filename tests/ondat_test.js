@@ -118,5 +118,17 @@ const morf = (L, sym) => { const o = {}; Object.keys(L).forEach(k => { const l =
   d.manual = { 'pattern.spodick': true };
   t('… lo stesso segno di Spodick CONFERMATO a mano → pattern di pericardite valutato come prima', ids(C.analizza(d)).includes('pericardite'));
 }
+// 12) 1.9.2 – Daily ECG 32 (sintetico): T negative in II, III, aVF con QRS inferiori qR/rS (asse ~0°), asse T −64°
+{
+  const c32 = () => { const L = normali(); L.I = lead(3.2, 0, 0.1, 0.9); L.II = lead(3.8, 1.5, 0.4, -1.3); L.III = lead(1, 3.5, 0.4, -2.1); L.aVR = lead(0, 3.5, -0.4, 0); L.aVL = lead(3.3, 0.1, -0.1, 1.7); L.aVF = lead(2.8, 3, 0.4, -1.9); return L; };
+  let d = base(); d.leads = c32(); d.asse = { gradi: '-4' }; let r = C.analizza(d), o = r.ondaT;
+  t('1.9.2 · T negative II −1,3, III −2,1, aVF −1,9 con aVF rS → «t-neg-inf», classe «T patologiche»', ids(r).includes('t-neg-inf') && o.classe === 'patologiche');
+  t('… III e aVF «negativa (territorio inferiore…)» invece di «variabile», titolo con asse della T anormale', /territorio inferiore/.test(o.per.find(p => p.l === 'aVF').stato) && /territorio inferiore/.test(o.per.find(p => p.l === 'III').stato) && /asse della T -\d+°/.test(r.reperti.find(f => f.id === 't-neg-inf').titolo));
+  t('… nessun doppione «t-inv» e nessuna «st-t-aspec»', !ids(r).includes('t-inv') && !ids(r).includes('st-t-aspec'));
+  d = base(); d.leads = c32(); d.leads.II = lead(3.8, 1.5, 0, 1.2); r = C.analizza(d);
+  t('… T negative solo in III e aVF con QRS negativo (II positiva) → nessuna «t-neg-inf» (T variabili)', !ids(r).includes('t-neg-inf'));
+  d = base(); d.leads = c32(); d.morfologia = { rsrV1: true, sLarga: true }; d.intervalli.qrs = '140'; r = C.analizza(d);
+  t('… con BBDx/QRS ≥ 120 ms → nessuna «t-neg-inf» (T secondarie)', !ids(r).includes('t-neg-inf'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);

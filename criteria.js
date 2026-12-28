@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.9.1',
-    criteriaVersion: '2026.12.28a',
+    version: '1.9.2',
+    criteriaVersion: '2026.12.28b',
     lastReview: '2026-12-28',
     nextReview: '2027-01-04',
     riferimenti: [
@@ -1804,7 +1804,7 @@
       if (tInv.includes('III') && !tInv.includes('aVF') && !tInv.includes('II')) tInv = tInv.filter(l => l !== 'III');
       const tStrain = (ctx.strain || ctx.strainNoVolt) && tInv.every(l => (ctx.strainLeads || []).includes(l) || l === 'V4');
       if (tInv.length >= 2 && CONTIG.some(c => tInv.includes(c[0]) && tInv.includes(c[1])) && !ctx.rbbb && !tStrain) {
-        F.add(CAT.RIPOL, 't-inv', 'Inversione dell\'onda T', LIV.MOD,
+        F.add(CAT.RIPOL, 't-inv', 'Inversione dell\'onda T (' + tInv.join(', ') + ')', LIV.MOD,
           ['T negativa ≥ 1 mm in ' + tInv.join(', ') + ' con R prominente.', 'DD: ischemia/riperfusione (Wellens), IVS/strain, cardiomiopatia, EP, pattern giovanile, memoria cardiaca, emorragia cerebrale.'],
           'IV UDMI 2018');
       }
@@ -1826,6 +1826,31 @@
               'DD: riperfusione della IVA (Wellens tipo B: dolore recente, R conservate, nessuna Q), sovraccarico/embolia polmonare (tachicardia, S1Q3T3, BBDx), cardiomiopatia aritmogena (T negative V1–V3 dopo i 14 anni senza BBDx: criterio maggiore Task Force 2010 / Padova 2020), cardiomiopatia ipertrofica, Takotsubo, memoria cardiaca, evento cerebrale, post-cardiochirurgia.'],
             'AHA/ACCF/HRS 2009 parte IV; Sharma S, Drezner JA et al. Eur Heart J 2018 / Br J Sports Med 2017 (criteri internazionali); IC25 2025; Marcus FI Circulation 2010; Corrado D Int J Cardiol 2020',
             'Confronto con ECG precedenti; troponina hs ed ECG seriati se dolore recente (Wellens: evitare il test da sforzo); ecocardiogramma; RMN cardiaca se persistenti senza causa.');
+        }
+      }
+
+      /* 1.9.2 (Daily ECG 32: ELI 280 «moderata anomalia dell'onda T, considerare ischemia inferiore [T −0,1+ mV in DII/aVF]»,
+         assi P-R-T 49/−4/−67; l'app leggeva bene T II −1,3, III −2,1, aVF −1,9 mm e asse T −64°, ma concludeva «T normale»):
+         T NEGATIVE INFERIORI. In II la T deve essere positiva (AHA/ACCF/HRS 2009 parte IV); III e aVF sono a T variabile solo da
+         sole: con II negativa formano un quadro di territorio inferiore. L'inversione «con R prominente» della UDMI ('t-inv') le
+         perde quando il QRS inferiore è rS/RS (asse QRS vicino a 0°). Regola: T ≤ −1 mm in II e in aVF o III, QRS stretto, nessun
+         blocco di branca/stimolazione/WPW, nessun OMI già riconosciuto, nessuna onda Q inferiore (lì vale la T nel territorio
+         delle Q), non spiegate dallo strain da IVS. */
+      if (!ctx.rbbb && !ctx.lbbb && !ctx.paced && !ctx.wpw && !(m.qrs !== null && m.qrs >= 120) && !F.list.some(f => f.tag === 'omi')) {
+        const tI3 = ['II', 'III', 'aVF'].filter(l => amp(d, l, 't') !== null && amp(d, l, 't') <= -1);
+        const qInf = (ctx.qPat || []).some(tq => /inferiore/.test(tq.nome));
+        const strInf = (ctx.strain || ctx.strainNoVolt) && tI3.every(l => (ctx.strainLeads || []).includes(l));
+        if (tI3.includes('II') && (tI3.includes('aVF') || tI3.includes('III')) && !qInf && !strInf) {
+          // l'inversione «con R prominente» limitata alle inferiori è descritta qui (con III/aVF e asse della T): si toglie il doppione
+          if (F.has('t-inv') && tInv.every(l => ['II', 'III', 'aVF'].indexOf(l) >= 0)) F.list = F.list.filter(f => f.id !== 't-inv');
+          const aT = m.asseT, rs = l => { const r = amp(d, l, 'r') || 0, s2 = amp(d, l, 's') || 0; return r > 0 && r >= s2; };
+          const udmi = tI3.filter(rs);
+          F.add(CAT.RIPOL, 't-neg-inf', 'T negative inferiori (' + tI3.join(', ') + ')' + (aT !== null && aT !== undefined && aT < -15 ? ', asse della T ' + r0(aT) + '°' : '') + ': ischemia inferiore da considerare', LIV.MOD,
+            ['T negativa ≥ 1 mm in ' + tI3.map(l => l + ' ' + f1(amp(d, l, 't')) + ' mm').join(', ') + ', con QRS stretto' + (aT !== null && aT !== undefined ? '; asse della T ' + r0(aT) + '°' + (aT < -15 ? ' (anormale: < −15°, Kors 1998)' : '') + (m.angoloQRST !== null && m.angoloQRST !== undefined ? ', angolo QRS-T ' + r0(m.angoloQRST) + '°' : '') : '') + '.',
+              'In II la T deve essere positiva (AHA/ACCF/HRS 2009): con II negativa anche III e aVF, da sole a T variabile, delineano il territorio inferiore. Criterio UDMI dell\'ischemia (T negativa > 1 mm in ≥ 2 contigue con R prominente o R/S > 1): ' + (udmi.length >= 2 ? 'soddisfatto (' + udmi.join(', ') + ').' : 'soddisfatto solo in ' + (udmi.join(', ') || 'nessuna derivazione') + ' (QRS inferiori rS/RS).'),
+              'DD: ischemia o riperfusione nel territorio inferiore (CDx/Cx), soprattutto se NUOVE o dinamiche; IM inferiore pregresso senza onde Q; pericardite/miocardite in fase di T negative; dopo cardiochirurgia (frequenti, spesso aspecifiche); memoria cardiaca (dopo stimolazione ventricolare o tachicardia); cardiomiopatie; farmaci/elettroliti (soprattutto con QT lungo); T inferiori modeste che si positivizzano in inspirazione (posizionali).'],
+            'Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV; Thygesen K et al. IV UDMI 2018; Kors JA et al. Lancet 1998; Byrne RA et al. ESC 2023 ACS',
+            'Confronto con gli ECG precedenti (pre-operatorio); troponina hs ed ECG seriati se sintomi o se nuove; ecocardiogramma (cinetica inferiore e versamento); K+, Mg2+ e farmaci se QT lungo.');
         }
       }
 
@@ -2314,7 +2339,7 @@
      viene calcolata. Asse della T stimato da T in I e aVF e angolo QRS-T frontale (normale ≤ 45°, > 90° anormale).
      ===================================================================== */
   function stTAspecifiche(d, m, F, ctx) {
-    const SPEC = ['stemi', 'stemi-gap', 'stemi-nv', 'stdmax-v14', 'stdmax-v14-1', 'stdmax-v14-sec', 'std', 't-inv', 't-neg-ant', 'iperk', 'ipok', 'digitale',
+    const SPEC = ['stemi', 'stemi-gap', 'stemi-nv', 'stdmax-v14', 'stdmax-v14-1', 'stdmax-v14-sec', 'std', 't-inv', 't-neg-ant', 't-neg-inf', 'iperk', 'ipok', 'digitale',
       'osborn', 'ep', 'brugada1', 'brugada2', 'ripol-sec-bbs', 'ripol-sec-bbd', 'pericardite', 'tamponamento', 'wpw-st', 'ivs', 'ivs-bbs'];
     if (ctx.lbbb || ctx.rbbb || ctx.paced || ctx.wpw || ctx.wide || (m.qrs && m.qrs >= 120)) return;
     if (ctx.strain || ctx.strainNoVolt || ctx.steVariante) return;
@@ -2411,6 +2436,8 @@
     // dell'infarto (necrosi), anche in III/aVF dove la T sarebbe «variabile»
     const qTL = [];
     (ctx.qPat || []).forEach(tq => { (/inferiore/.test(tq.nome) ? ['II', 'III', 'aVF'] : /laterale alta/.test(tq.nome) ? ['I', 'aVL'] : tq.q).forEach(l => { if (qTL.indexOf(l) < 0) qTL.push(l); }); });
+    // 1.9.2 (Daily ECG 32): con T negative inferiori ('t-neg-inf') III e aVF non sono più «variabili»: fanno parte del quadro
+    const infL = F.has('t-neg-inf') ? ['II', 'III', 'aVF'] : [];
     const per = [];
     const tvAt = l => amp(d, l, 't');
     LEADS.forEach(l => {
@@ -2432,6 +2459,7 @@
       else if (t <= -10) { stato = 'negativa gigante (≥ 10 mm)'; cls = 'crit'; }
       else if (t <= -5) { stato = 'negativa profonda (≥ 5 mm)'; cls = 'bad'; }
       else if (qTL.indexOf(l) >= 0 && t <= -tFl) { stato = 'negativa nel territorio delle onde Q'; cls = 'bad'; }
+      else if (infL.indexOf(l) >= 0 && t <= -tFl) { stato = 'negativa (territorio inferiore con T negativa in II)'; cls = 'bad'; }
       else if (VAR.indexOf(l) >= 0) { stato = t <= -tFl ? 'negativa (ammessa: T variabile)' : t < tFl ? 'piatta (ammessa: T variabile)' : 'positiva (T variabile)'; cls = 'var'; }
       else if (l === 'aVF' && qrsNeg && t < tFl) { stato = (t <= -tFl ? 'negativa' : 'piatta') + ' con QRS negativo (ammessa)'; cls = 'var'; }
       else if (l === 'V2' && t <= -tFl) { const v3 = tvAt('V3'); const ext = v3 !== null && v3 <= -1; stato = ext ? 'negativa' : 'negativa isolata in V2 (ammessa)'; cls = ext ? 'bad' : 'var'; }
@@ -2446,7 +2474,7 @@
     const lette = per.filter(p => p.cls !== 'nd').length;
     const P = l => per.find(p => p.l === l) || {};
     const iperF = F.list.filter(f => ['iperacute', 'dewinter', 'tiper-auto', 'tiper-morf'].indexOf(f.id) >= 0);
-    const patF = F.list.filter(f => ['wellens', 'iperk', 'brugada1', 't-inv', 't-neg-ant', 'ipok', 'digitale', 'ep', 'brugada2', 'osborn'].indexOf(f.id) >= 0);
+    const patF = F.list.filter(f => ['wellens', 'iperk', 'brugada1', 't-inv', 't-neg-ant', 't-neg-inf', 'ipok', 'digitale', 'ep', 'brugada2', 'osborn'].indexOf(f.id) >= 0);
     const grave = patF.filter(f => ['wellens', 'iperk', 'brugada1'].indexOf(f.id) >= 0);
     const giant = sec ? [] : per.filter(p => p.cls === 'crit' && /gigante/.test(p.stato)).map(p => p.l);
     const rpN = F.list.some(f => f.id === 'rp' && f.livello === LIV.NORM);
@@ -2502,6 +2530,11 @@
         spieg.push('IV UDMI 2018: T negative ≥ 1 mm in ≥ 2 derivazioni contigue con R prominente o R/S > 1 = alterazione compatibile con ischemia; simmetriche e profonde in un territorio coronarico depongono per ischemia/riperfusione, asimmetriche con ST sottoslivellato discendente per strain.');
         dd.push('Ischemia o riperfusione (Wellens A: bifasiche +/− in V2–V3; B: negative profonde simmetriche V2–V3).', 'Strain da IVS (asimmetriche, laterali, con QRS ampi).', 'Cardiomiopatie (ipertrofica, aritmogena: T negative V1–V3 dopo i 14 anni senza BBDx), miocardite, pericardite in fase tardiva.', 'Embolia polmonare / sovraccarico destro (V1–V4 e III, tachicardia).', 'Memoria cardiaca (dopo pacing, BBS intermittente, ablazione di WPW), evento cerebrale, Takotsubo, farmaci, elettroliti.');
         fonti.push('Thygesen K et al. IV UDMI 2018', 'de Zwaan C et al. Am Heart J 1982;103:730', 'Sharma S, Drezner JA et al. criteri internazionali dell\'atleta 2017; IC25 2025', 'Marcus FI et al. Circulation 2010;121:1533; Corrado D et al. Int J Cardiol 2020;319:106');
+      }
+      if (F.has('t-neg-inf')) {
+        spieg.push('T negative inferiori: in II la T deve essere positiva; con II negativa, anche le T negative di III e aVF (da sole «variabili») fanno parte del quadro. Un asse della T < −15° (Kors 1998) conferma che il vettore della T è diretto verso l\'alto.');
+        dd.push('Ischemia/riperfusione inferiore (CDx/Cx) se nuove o dinamiche.', 'IM inferiore pregresso senza onde Q; pericardite o miocardite in fase di T negative; post-cardiochirurgia (frequenti, spesso aspecifiche).', 'Memoria cardiaca (dopo stimolazione ventricolare o tachicardie), cardiomiopatie, farmaci/elettroliti (con QT lungo).');
+        fonti.push('Rautaharju PM et al. AHA/ACCF/HRS 2009 parte IV', 'Kors JA et al. Lancet 1998;352:601');
       }
       if (F.has('iperk')) { dd.push('Iperkaliemia: sequenza T appuntite → PR lungo e P piatte → QRS largo → onda sinusoidale; l\'ECG può essere normale anche con potassio alto.'); fonti.push('Montague BT et al. Clin J Am Soc Nephrol 2008;3:324'); }
       if (F.has('ipok')) dd.push('Ipokaliemia/ipomagnesiemia: T appiattite con onde U e QT(U) apparentemente lungo.');
