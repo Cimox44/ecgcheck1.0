@@ -8,8 +8,8 @@
 
   const META = {
     app: 'ECGcheck',
-    version: '1.9.4',
-    criteriaVersion: '2026.12.28d',
+    version: '1.9.5',
+    criteriaVersion: '2026.12.29a',
     lastReview: '2026-12-28',
     nextReview: '2027-01-04',
     riferimenti: [
@@ -1977,15 +1977,32 @@
     // il motore usa quindi una soglia OPERATIVA sul rapporto di ampiezza T/QRS, dichiarata come non validata.
     if (!hyp.length && !ctx.lbbb && !ctx.paced && !ctx.wpw && !ctx.lvh && !(m.qrs !== null && m.qrs >= 110)) {
       const prec = ['V1', 'V2', 'V3', 'V4', 'V5', 'V6'];
-      const tq = {};
+      const tq = {}, asim = {};
+      /* 1.9.5 (Daily ECG 35, STE diffuso con T alte in V2–V3 e QRS piccolo: a 1700 px T/QRS di V2 1,02 → «T iperacute
+         anteriori» → falso STEMI anterolaterale «IVA prossimale»; a 2000–2600 px 0,98 → nessun reperto): con la morfologia
+         della T letta (foto/PDF), una T ASIMMETRICA (picco oltre il 72% dell'intervallo J–fine T dalla foto, oltre il 67% dal
+         PDF) non soddisfa la definizione oggettiva di T iperacuta (Meyers, Smith et al. 2025: T voluminosa E simmetrica) e
+         non conta per la sola regola di ampiezza; con i valori inseriti a mano (senza morfologia) la regola resta invariata */
+      const symLim = d.fotoDaVerificare ? TMORF.symFoto : TMORF.sym;
       LEADS.forEach(l => {
         if (l === 'aVR') return;
         const T = amp(d, l, 't'), R = amp(d, l, 'r'), S = amp(d, l, 's');
         if (T === null || R === null || T <= 0) return;
         const qrs = Math.abs(R) + Math.abs(S || 0); if (qrs < 1) return;
         const lim = prec.includes(l) ? { rat: 1.0, min: 6 } : { rat: 0.75, min: 2.5 };
-        if (T >= lim.min && T / qrs >= lim.rat) tq[l] = T / qrs;
+        if (T >= lim.min && T / qrs >= lim.rat) {
+          const a = (d.autoT || {})[l];
+          if (a && a.sym != null && a.sym > symLim) asim[l] = { rat: T / qrs, sym: a.sym }; else tq[l] = T / qrs;
+        }
       });
+      const aPairs = CONTIG.filter(c => (tq[c[0]] || asim[c[0]]) && (tq[c[1]] || asim[c[1]]) && (asim[c[0]] || asim[c[1]]));
+      if (aPairs.length && !CONTIG.some(c => tq[c[0]] && tq[c[1]])) {
+        const la = Array.from(new Set([].concat.apply([], aPairs))).filter(l => asim[l]);
+        F.add(CAT.OMI, 'tiper-asim', 'T ampie rispetto al QRS ma asimmetriche in ' + la.join(', ') + ': non soddisfano la definizione di T iperacute', LIV.INFO,
+          ['T/QRS ' + la.map(l => l + ' ' + f2(asim[l].rat) + ' (picco al ' + Math.round(asim[l].sym * 100) + '% di J–fine T)').join(', ') + ': la T sale lentamente e scende rapidamente (forma normale), mentre la T iperacuta è voluminosa, larga alla base e SIMMETRICA (picco ≤ 67% dell\'intervallo J–fine T).',
+            'Un rapporto T/QRS alto con QRS piccolo (bassi voltaggi in V2–V3) è frequente nella ripolarizzazione precoce e nella pericardite. Non esclude un OMI: confronta con l\'ECG precedente e ripeti l\'ECG se ci sono sintomi o troponina in aumento.'],
+          'Meyers HP, Smith SW et al. JACC Adv 2025 (doi:10.1016/j.jacadv.2025.102120); Koechlin L et al. Ann Emerg Med 2023');
+      }
       const pairs = CONTIG.filter(c => tq[c[0]] && tq[c[1]]);
       if (pairs.length) {
         const ll = Array.from(new Set([].concat.apply([], pairs)));
@@ -2735,7 +2752,9 @@
     if (r.esg) es.push('giunzionali');
     if (r.ev) es.push('ventricolari');
     if (es.length) F.add(CAT.RITMO, 'extrasistoli', 'Complessi prematuri ' + es.join(' e '), LIV.MOD,
-      [r.esg ? 'Giunzionali: QRS prematuro uguale a quello di base, senza P o con P retrograda (negativa in II, III, aVF) vicina al QRS (RP < 120 ms o PR < 120 ms).' : '', r.bigeminismo ? 'Bigeminismo.' : '', r.trigeminismo ? 'Trigeminismo.' : '', r.coppie ? 'Coppie.' : '', r.evPolimorfi ? 'Extrasistoli ventricolari polimorfe.' : '', r.rsuT ? 'Fenomeno R su T.' : ''].filter(Boolean).concat(['Correggere K+/Mg2+.']),
+      [r.esg ? 'Giunzionali: QRS prematuro uguale a quello di base, senza P o con P retrograda (negativa in II, III, aVF) vicina al QRS (RP < 120 ms o PR < 120 ms).' : '', r.bigeminismo ? 'Bigeminismo.' : '', r.trigeminismo ? 'Trigeminismo.' : '', r.coppie ? 'Coppie.' : '', r.evPolimorfi ? 'Extrasistoli ventricolari polimorfe.' : '', r.rsuT ? 'Fenomeno R su T.' : '',
+        // 1.9.5 (Daily ECG 35): extrasistole ventricolare interpolata riconosciuta dalla lettura automatica
+        r.ev && d.autoEct && d.autoEct.interp ? 'Interpolata (lettura automatica): l\'extrasistole cade tra due battiti sinusali senza pausa compensatoria; il battito sinusale successivo ha PR allungato (conduzione retrograda occulta nel nodo AV) e il ciclo seguente è più breve. La FC indicata è quella sinusale: l\'elettrocardiografo conta anche i QRS interpolati nella FC media dei 10 s, che risulta quindi più alta (e il QTc calcolato su quella FC più lungo).' : ''].filter(Boolean).concat(['Correggere K+/Mg2+.']),
       'AHA/ACCF/HRS 2009; ESC 2022 VA');
     if (r.tvns) F.add(CAT.RITMO, 'tvns', 'Tachicardia ventricolare non sostenuta', LIV.ALTO,
       ['≥ 3 battiti ventricolari consecutivi a > 100/min, durata < 30 s.'], 'ESC 2022 VA', 'Ricercare cardiopatia strutturale, ischemia, disionie.');

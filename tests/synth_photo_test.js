@@ -273,6 +273,18 @@ const sgInfo = o => o.r.ctx && o.r.ctx.sgarb ? o.r.ctx.sgarb.righe.filter(x => /
   t('1.9.4 · extrasistole larga a metà colonna, forte solo in III e aVL (pendenza bassa in I, II, aVR, aVF) → riconosciuta', !!(o.d.ritmo && o.d.ritmo.ev), info(o));
   t('… FC dei battiti di base invariata (75 ± 4)', Math.abs(o.r.misure.fc - 75) <= 4, info(o));
 }
+/* ---------------- 1.9.5 (Daily ECG 35): extrasistole ventricolare INTERPOLATA nelle periferiche ---------------- */
+{
+  const W = (v, J, T) => ({ v, qrs: v[v.length - 1][0], J, T });
+  const lim = { I: W([[0, 0], [40, -3], [140, null]], 0, 1), II: W([[0, 0], [40, 7], [90, 3], [140, null]], -0.3, -1.5), aVR: W([[0, 0], [40, -2.5], [140, null]], 0.2, 0.3), aVF: W([[0, 0], [40, 7.5], [140, null]], -0.4, -1.8),
+    III: W([[0, 0], [40, 10], [110, 2], [140, null]], -1, -2.5), aVL: W([[0, 0], [35, -9], [140, null]], 1, 2.5) };
+  let o = read2({ px: 8, hr: 63, phase: -150, leads: mk2(), pvc: { idx: 3, pre: 580, interp: 180, leads: lim } }, 'eli280');
+  const fEs = o.r.reperti.find(f => f.id === 'extrasistoli');
+  t('1.9.5 · extrasistole ventricolare interpolata (accoppiamento 580 ms, nessuna pausa, PR successivo +180 ms) → riconosciuta', !!(o.d.ritmo && o.d.ritmo.ev) && !!(o.d.autoEct && o.d.autoEct.interp), info(o));
+  t('… FC sinusale invariata (63 ± 4) e reperto con la nota «Interpolata»', Math.abs(o.r.misure.fc - 63) <= 4 && !!fEs && fEs.dettagli.some(x => /Interpolata/.test(x)), info(o));
+  o = read2({ px: 8, hr: 63, phase: -150, leads: mk2(), pvc: { idx: 3, pre: 580, interp: 180, leads: {} } }, 'eli280');
+  t('… battito interpolato con QRS UGUALE ai sinusali → nessuna extrasistole ventricolare dichiarata', !(o.d.ritmo && o.d.ritmo.ev), info(o));
+}
 /* ---------------- 1.9.0 (modulo «Aritmie»): tachicardia a QRS largo sintetica ---------------- */
 {
   const W = (v, T) => ({ v, qrs: v[v.length - 1][0], P: 0, pAbsent: true, T, tPeak: 200, tW: 30 });

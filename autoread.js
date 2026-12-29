@@ -436,7 +436,9 @@
         if (R0.esv) { set('ritmo.esv', true); lowConf['ritmo.esv'] = R0.esv + ' battit' + (R0.esv > 1 ? 'i prematuri' : 'o prematuro') + ' con QRS simile (sopraventricolare?) dalla lettura automatica: verifica'; }
         // 1.9.3 (Daily ECG 34): bigeminismo ventricolare riconosciuto (EV alternate ai battiti sinusali)
         if (R0.pvc && R0.bigem) { set('ritmo.bigeminismo', true); lowConf['ritmo.bigeminismo'] = 'bigeminismo ventricolare dalla lettura automatica (extrasistoli alternate ai battiti sinusali): verifica'; }
-        data.autoEct = { pvc: R0.pvc || 0, esv: R0.esv || 0, bigem: !!R0.bigem };
+        // 1.9.5 (Daily ECG 35): extrasistole ventricolare INTERPOLATA (senza pausa compensatoria)
+        if (R0.pvc && R0.interp) lowConf['ritmo.ev'] = (lowConf['ritmo.ev'] || '') + ' – ' + (R0.interp > 1 ? R0.interp + ' interpolate' : 'interpolata') + ' (nessuna pausa compensatoria: battito sinusale successivo in orario, con PR allungato)';
+        data.autoEct = { pvc: R0.pvc || 0, esv: R0.esv || 0, bigem: !!R0.bigem, interp: R0.interp || 0 };
       } else delete data.autoEct;
       // 1.5.4: S di V1–V3 che toccano/attraversano la riga sottostante (valore minimo o derivazione illeggibile):
       // segnale di voltaggi alti da misurare (IVS con BBS, caso 15)

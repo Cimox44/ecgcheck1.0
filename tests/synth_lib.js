@@ -73,8 +73,12 @@ function render(opt) {
   // prematuro (pre ms dopo il precedente) con QRS/T propri e senza P; il battito successivo resta → pausa compensatoria
   const pvcT = new Set();
   // 1.9.3: idx può essere un elenco (bigeminismo: battiti prematuri alternati ai sinusali)
-  if (opt.pvc) [].concat(opt.pvc.idx).forEach(ix => { if (beats[ix] != null && ix > 0) { const tP = beats[ix - 1] + opt.pvc.pre; beats[ix] = tP; pvcT.add(tP); } });
-  const beatL = (LL, nmX, b) => pvcT.has(b) ? Object.assign({}, LL, { P: 0, pAbsent: true, prSeg: 0 }, (opt.pvc.leads || {})[nmX] || {}) : LL;
+  // 1.9.5: extrasistole INTERPOLATA (opt.pvc.interp = allungamento del PR in ms): battito prematuro AGGIUNTO tra due sinusali,
+  // la P sinusale successiva resta in orario e conduce con PR allungato (conduzione retrograda occulta) → nessuna pausa
+  const prX = new Map();
+  if (opt.pvc && opt.pvc.interp != null) { const ix = opt.pvc.idx; if (beats[ix] != null && ix > 0) { const tP = beats[ix - 1] + opt.pvc.pre, nb = beats[ix] + opt.pvc.interp; beats.splice(ix, 1, tP, nb); pvcT.add(tP); prX.set(nb, opt.pvc.interp); } }
+  else if (opt.pvc) [].concat(opt.pvc.idx).forEach(ix => { if (beats[ix] != null && ix > 0) { const tP = beats[ix - 1] + opt.pvc.pre; beats[ix] = tP; pvcT.add(tP); } });
+  const beatL = (LL, nmX, b) => pvcT.has(b) ? Object.assign({}, LL, { P: 0, pAbsent: true, prSeg: 0 }, (opt.pvc.leads || {})[nmX] || {}) : prX.has(b) ? Object.assign({}, LL, { PR: (LL.PR == null ? 160 : LL.PR) + prX.get(b) }) : LL;
   rowsL.forEach((row, ri) => {
     const yb = gy0 + (topMm + ri * stepMm) * PX;
     if (opt.pulse !== false) { const c = r0; line(x0 - 8 * PX, yb, x0 - 6 * PX, yb, c); line(x0 - 6 * PX, yb, x0 - 6 * PX, yb - 10 * PX, c); line(x0 - 6 * PX, yb - 10 * PX, x0 - 1 * PX, yb - 10 * PX, c); line(x0 - 1 * PX, yb - 10 * PX, x0 - 1 * PX, yb, c); line(x0 - 1 * PX, yb, x0, yb, c); }
