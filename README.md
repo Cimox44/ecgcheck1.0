@@ -34,6 +34,14 @@ separa le 12 derivazioni, misura R/S/ST/T, FC, PR, QRS, QT, asse → applica i c
 | `manifest.json` | Installazione come app |
 | `icons/` | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` |
 
+## Novità 1.9.5 (29/12/2026)
+
+Daily ECG 35 di Cimox (ELI 280 6×2, cardiochirurgia; stampato «ritmo sinusale con occasionali extrasistoli ventricolari, sopraslivellamento marcato di ST, considerare lesione anteriore»: FC 70, PR 144, QRS 98, QT/QTc 422/442).
+
+- **Extrasistole ventricolare interpolata**: nessuna pausa compensatoria (il battito sinusale successivo arriva in orario con PR allungato per conduzione retrograda occulta nel nodo AV, poi il ciclo seguente è più breve) → non riconosciuta dalla regola «prematuro + pausa». Ora: accoppiamento < 75% e ciclo successivo < 85% dell'RR, somma 0,9–1,45 × RR, somma + ciclo seguente ≈ 2 RR (± 15%), accoppiamento ≥ 400 ms e ≥ 90% del QT di base, sincrona in ≥ 3 derivazioni; dichiarata solo con QRS ventricolare. Nel consenso della colonna basta anche una derivazione forte con ≥ 3 battiti deboli simultanei. La FC indicata resta quella sinusale (62–63/min): l'elettrocardiografo conta anche i QRS interpolati nella FC media dei 10 s (70/min, QTcB 456).
+- **Falso STEMI anterolaterale**: con QRS piccolo in V2–V3 il rapporto T/QRS di V2 oscillava intorno alla soglia 1,0 con la risoluzione (1700 px: «T iperacute anteriori» → «STEMI anterolaterale, IVA prossimale»; 2000–2600 px: «STE senza segni di occlusione, non conclusivo»). La regola di ampiezza non conta più le T **asimmetriche** (picco > 72% di J–fine T dalla foto, > 67% dal PDF), come la definizione oggettiva di T iperacuta (Meyers, Smith et al. JACC Adv 2025: voluminosa **e** simmetrica); nuovo reperto informativo «T ampie rispetto al QRS ma asimmetriche». Con i valori inseriti a mano la regola è invariata.
+- Regressione su 30 letture reali (casi 1–35): cambiano solo le due letture del caso 35. Test: criteria 155/155, onda T 43/43, foto sintetiche 69/69 (extrasistole interpolata sintetica).
+
 ## Novità 1.9.4 (28/12/2026)
 
 Correzione dei limiti rimasti aperti dopo i Daily ECG 32–34 (richiesta di Cimox: «senza procrastinare»).

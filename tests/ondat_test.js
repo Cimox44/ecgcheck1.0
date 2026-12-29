@@ -130,5 +130,15 @@ const morf = (L, sym) => { const o = {}; Object.keys(L).forEach(k => { const l =
   d = base(); d.leads = c32(); d.morfologia = { rsrV1: true, sLarga: true }; d.intervalli.qrs = '140'; r = C.analizza(d);
   t('… con BBDx/QRS ≥ 120 ms → nessuna «t-neg-inf» (T secondarie)', !ids(r).includes('t-neg-inf'));
 }
+// 1.9.5 (Daily ECG 35): T alte rispetto a un QRS piccolo in V2–V3 ma ASIMMETRICHE → la regola di ampiezza non le conta
+{
+  const c35 = () => { const L = normali(); L.V2 = lead(2.9, 3.4, 2, 6.4); L.V3 = lead(7.4, 0.8, 3.7, 12); return L; };
+  let d = base(); d.leads = c35(); d.autoT = morf(d.leads, 0.76); d.fotoDaVerificare = true; let r = C.analizza(d);
+  t('1.9.5 · V2 T 6,4/QRS 6,3 e V3 T 12/QRS 8,2 asimmetriche (picco 76%) dalla foto → nessuna «tiper-auto», reperto informativo «tiper-asim»', !ids(r).includes('tiper-auto') && ids(r).includes('tiper-asim') && r.reperti.find(f => f.id === 'tiper-asim').livello === 'info');
+  d = base(); d.leads = c35(); d.autoT = morf(d.leads, 0.60); d.fotoDaVerificare = true; r = C.analizza(d);
+  t('… stesse ampiezze ma SIMMETRICHE (picco 60%) → «T iperacute» (ampiezza o morfologia)', ids(r).includes('tiper-auto') || ids(r).includes('tiper-morf'));
+  d = base(); d.leads = c35(); r = C.analizza(d);
+  t('… valori inseriti a mano senza morfologia → regola di ampiezza invariata («tiper-auto»)', ids(r).includes('tiper-auto') && !ids(r).includes('tiper-asim'));
+}
 console.log(ok + '/' + tot);
 process.exit(ok === tot ? 0 : 1);
